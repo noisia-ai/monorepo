@@ -98,11 +98,28 @@ export async function acquisitionCatalog(
   };
 }
 
+// Versions belong to the workspace, even when a draft never went live.
+// Only take counters and lineage from history, never unpublished content.
+export async function acquisitionSequence(
+  db: Parameters<typeof acquisitionCatalog>[0], workspace: string,
+) {
+  const versions = await db.query<{ next: number }>(
+    "SELECT coalesce(max(plan_version),0)+1 AS next FROM signal_acquisition_plans WHERE workspace_id=$1",
+    [workspace],
+  );
+  const heads = await db.query<{ id: string; slot_key: string; slot_version: number }>(
+    `SELECT DISTINCT ON (slot_key) id,slot_key,slot_version FROM signal_acquisition_slots
+     WHERE workspace_id=$1 ORDER BY slot_key,slot_version DESC`, [workspace],
+  );
+  return { version: versions.rows[0]!.next, slots: new Map(heads.rows.map(row => [row.slot_key, row])) };
+}
+
 export function buildDesiredSlots(
   workspace: Workspace,
   live: Awaited<ReturnType<typeof acquisitionCatalog>> & { profile: { digest: string } },
   existing: SlotRow[],
   draftPlanId: string,
+  heads: Awaited<ReturnType<typeof acquisitionSequence>>["slots"],
 ) {
   const latest = new Map(latestSlots(existing).map((slot) => [slot.slot_key, slot]));
   const target: Array<
@@ -119,6 +136,7 @@ export function buildDesiredSlots(
     referenceDecisionHash?: string | null;
   }) => {
     const prior = latest.get(input.slotKey);
+    const head = heads.get(input.slotKey);
     const unchanged =
       prior?.plan_id === draftPlanId &&
       prior.scope === input.scope &&
@@ -135,7 +153,7 @@ export function buildDesiredSlots(
     }
     const definition: SignalAcquisitionSlotDefinitionV1 = {
       slot_key: input.slotKey,
-      slot_version: (prior?.slot_version ?? 0) + 1,
+      slot_version: (head?.slot_version ?? 0) + 1,
       scope: input.scope,
       entity_type: input.entityType,
       entity_ref_hash: sha256(input.entityId),
@@ -156,7 +174,7 @@ export function buildDesiredSlots(
       position: target.length,
       reference_decision_id: input.referenceDecisionId ?? null,
       definition_hash: signalAcquisitionSlotDigestV1(definition),
-      supersedes_slot_id: prior?.id ?? null,
+      supersedes_slot_id: head?.id ?? null,
     });
   };
   push({
@@ -210,9 +228,10 @@ export function buildDesiredSlots(
   }
   for (const old of latest.values())
     if (!target.some((slot) => slot.slot_key === old.slot_key)) {
+      const head = heads.get(old.slot_key) ?? old;
       const definition: SignalAcquisitionSlotDefinitionV1 = {
         slot_key: old.slot_key,
-        slot_version: old.slot_version + 1,
+        slot_version: head.slot_version + 1,
         scope: old.scope,
         entity_type: old.entity_type,
         entity_ref_hash: sha256(old.entity_id),
@@ -223,10 +242,10 @@ export function buildDesiredSlots(
       };
       target.push({
         ...old,
-        slot_version: old.slot_version + 1,
+        slot_version: head.slot_version + 1,
         desired_state: "retired",
         position: target.length,
-        supersedes_slot_id: old.id,
+        supersedes_slot_id: head.id,
         definition_hash: signalAcquisitionSlotDigestV1(definition),
       });
     }

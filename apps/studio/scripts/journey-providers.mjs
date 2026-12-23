@@ -28,7 +28,7 @@ for (const flag of [
   "NOISIA_CONNECTOR_TRAFFIC_ENABLED",
 ])
   process.env[flag] = "true";
-for (const first of ["Monid", "SentiOne", "Monid before category", "Daily reservation"])
+for (const first of ["Monid", "SentiOne", "Old draft", "Initial draft", "Monid before category", "Daily reservation"])
   test(first + " first keeps the approved network connections and daily grants", async () => {
     const concurrent = first === "Daily reservation";
     const pool = new pg.Pool({
@@ -102,7 +102,14 @@ for (const first of ["Monid", "SentiOne", "Monid before category", "Daily reserv
                 rights: { storage_and_analysis: true, external_ai_processing: false, retention_until: null },
               },
             });
-          if (first === "SentiOne") await manual();
+          if (first === "SentiOne" || first === "Old draft") await manual();
+          if (first === "Old draft" || first === "Initial draft") {
+            const result = await reconcileSignalAcquisitionPlanDraftV1({
+              ...context, idempotencyKey: randomUUID(),
+              expectedCurrentVersion: first === "Old draft" ? 1 : null, expectedBrandOsRevision: null,
+            });
+            assert.ok(result.draft_plan && result.slots.length);
+          }
           await approveBrandEngagementBriefV1({
             database,
             actor_user_id: actor,
@@ -111,6 +118,11 @@ for (const first of ["Monid", "SentiOne", "Monid before category", "Daily reserv
             revision: 1,
             chat: true,
           });
+          if (first === "Old draft" || first === "Initial draft") {
+            const plans = await db.query("SELECT status FROM signal_acquisition_plans WHERE workspace_id=$1 ORDER BY plan_version", [workspace]);
+            assert.deepEqual(plans.rows.map(p => p.status), first === "Old draft"
+              ? ["retired", "discarded", "current"] : ["discarded", "current"]);
+          }
           await setIngestion(database, scope, true);
           const connections = async () =>
             (
@@ -258,6 +270,50 @@ for (const first of ["Monid", "SentiOne", "Monid before category", "Daily reserv
           assert.deepEqual(setup.plan_blockers, []);
           assert.ok(setup.configured);
           assert.equal(setup.sources.length, 1);
+          if (first === "SentiOne") {
+            const { discardSignalAcquisitionPlanDraftV1: discard } = await import("../src/lib/data-os/signal-acquisition-plan.ts");
+            assert.equal(typeof discard, "function", "the team can discard the draft");
+            const { rows: [pending] } = await db.query(
+              "SELECT plan_version,draft_revision,draft_digest FROM signal_acquisition_plans WHERE workspace_id=$1 AND status='draft'",
+              [workspace],
+            );
+            const command = {
+              queryable: db, workspace: context.workspace, actor: context.actor, idempotencyKey: randomUUID(),
+              expectedDraftVersion: pending.plan_version, expectedDraftRevision: pending.draft_revision,
+              expectedDraftDigest: pending.draft_digest,
+            };
+            await assert.rejects(discard({ ...command, actor: { ...context.actor, userType: "client" } }),
+              { code: "acquisition_management_forbidden" });
+            await db.query("BEGIN");
+            try {
+              await assert.rejects(discard({ ...command, expectedDraftRevision: pending.draft_revision + 1 }),
+                { code: "draft_cas_conflict" });
+            } finally {
+              await db.query("ROLLBACK");
+            }
+            await db.query("BEGIN");
+            try {
+              await assert.rejects(db.query(`UPDATE signal_acquisition_plans SET status='discarded',
+                draft_revision=draft_revision+1,retired_at=clock_timestamp(),retired_by_user_id=$2
+                WHERE workspace_id=$1 AND status='draft'`, [workspace, actor]), { code: "23514" });
+            } finally {
+              await db.query("ROLLBACK");
+            }
+            const result = await discard(command);
+            assert.deepEqual(result, { plan_version: 3, status: "discarded" });
+            assert.deepEqual(await discard(command), result);
+            const next = await reconcileSignalAcquisitionPlanDraftV1({
+              ...context, idempotencyKey: randomUUID(), expectedCurrentVersion: 2, expectedBrandOsRevision: null,
+            });
+            assert.equal(next.draft_plan.version, 4);
+            await db.query("BEGIN");
+            try {
+              await assert.rejects(discard({ ...command, idempotencyKey: randomUUID() }), { code: "draft_cas_conflict" });
+            } finally {
+              await db.query("ROLLBACK");
+            }
+            assert.deepEqual(await connections(), before);
+          }
           assert.deepEqual(setup.slots.map((s) => s.scope).sort(), ["category", "primary_brand"]);
         },
       });

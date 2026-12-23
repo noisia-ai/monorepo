@@ -5805,7 +5805,7 @@ export const signalAcquisitionPlans = pgTable(
     unique("uq_signal_acquisition_plan_version").on(table.workspaceId, table.planVersion),
     unique("uq_signal_acquisition_plan_creation").on(table.workspaceId, table.creationIdempotencyKey),
     uniqueIndex("uq_signal_acquisition_plan_current").on(table.workspaceId).where(sql`${table.status} = 'current'`),
-    uniqueIndex("uq_signal_acquisition_plan_open_draft").on(table.workspaceId).where(sql`${table.status} = 'draft'`),
+    // 0408 enforces one open draft with a deferrable partial exclusion constraint (signal_one_open_draft).
     index("idx_signal_acquisition_plans_workspace").on(table.workspaceId, table.status, table.planVersion)
   ]
 );

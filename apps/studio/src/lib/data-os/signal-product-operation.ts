@@ -12,6 +12,7 @@ export type SignalProductOperationActionV1 =
   | "promote-strategic-authority"
   | "reconcile-acquisition-plan"
   | "promote-acquisition-plan"
+  | "discard-acquisition-plan"
   | "create-acquisition-query"
   | "review-acquisition-query"
   | "seal-acquisition-brief"

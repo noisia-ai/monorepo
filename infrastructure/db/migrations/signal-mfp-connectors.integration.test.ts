@@ -11,8 +11,8 @@ import {createSignalSentioneCsvIngester} from "../sentione-csv-ingest";
 import type { ConnectorAdapter } from "../signal-connector-contract";
 const sha=(value:string)=>"sha256:"+createHash("sha256").update(value).digest("hex");
 
-for(const scenario of ["inFlight","disabledQueue","noContext","badTerm","badTag","overlap","partialManual","legacyInvalid","invalidManual","retiredSlot","dailyHuman","human","draft","recovery","noAccount","manyAccounts","missingProfile","missingSnapshot","newPlan","sentione","monid","client","multiple","cadence","over","review","supersede","unverified","clientWait","running","rejected","oversized"] as const) {
-const human=scenario==="retiredSlot" || scenario==="dailyHuman" || scenario==="human" || scenario==="draft" || scenario==="recovery";
+for(const scenario of ["inFlight","disabledQueue","noContext","badTerm","badTag","overlap","partialManual","legacyInvalid","invalidManual","retiredSlot","dailyHuman","human","draft","newerDraft","oldDraft","brandDraft","recovery","noAccount","manyAccounts","missingProfile","missingSnapshot","newPlan","sentione","monid","client","multiple","cadence","over","review","supersede","unverified","clientWait","running","rejected","oversized"] as const) {
+const human=scenario==="retiredSlot" || scenario==="dailyHuman" || scenario==="human" || scenario==="newerDraft" || scenario==="oldDraft" || scenario==="brandDraft" || scenario==="draft" || scenario==="recovery";
 const provider=human || scenario==="sentione"?"sentione":"monid";
 const cases={
   disabledQueue:"skip nine disabled brands before limiting recovery",
@@ -27,7 +27,10 @@ const cases={
   dailyHuman:"retain and renew an approved daily SentiOne grant across replacements",
   inFlight:"finish paid pages of a superseded plan during send and import",
   human:"carry human SentiOne queries through two Monid approvals",
-  draft:"wait for publication of the human draft",
+  draft:"preserve a newer human draft",
+  newerDraft:"recover without touching a draft written after approval",
+  oldDraft:"recover an approved brief despite an older draft",
+  brandDraft:"unblock a draft from a superseded brand version",
   recovery:"retry an older approval once without asking the person again",
   noAccount:"explain missing account",
   manyAccounts:"explain ambiguous accounts",
@@ -121,8 +124,8 @@ test(scenario+": "+cases[scenario],{
         await client.query(`INSERT INTO signal_governance_control_operations(workspace_id,actor_user_id,action,request_digest,idempotency_key,status)
           VALUES($1,$2,'reconcile-acquisition-plan',$3,$3,'in_progress')`,[workspace,actor,sha("plan")]);
         await client.query(`INSERT INTO signal_acquisition_plans(id,workspace_id,plan_version,status,brand_os_profile_id,
-          brand_os_profile_version,brand_os_digest,identity_catalog_digest,draft_digest,created_by_user_id,creation_idempotency_key,request_digest)
-          VALUES($1,$2,1,'draft',$3,1,$4,$5,$5,$6,$5,$5)`,[plan,workspace,profile,sha("profile"),sha("plan"),actor]);
+          brand_os_profile_version,brand_os_digest,identity_catalog_digest,draft_digest,created_by_user_id,creation_idempotency_key,request_digest,created_at)
+          VALUES($1,$2,1,'draft',$3,1,$4,$5,$5,$6,$5,$5,now()+$7::interval)`,[plan,workspace,profile,sha("profile"),sha("plan"),actor,scenario==="draft"?"1 hour":"0"]);
         await client.query(`INSERT INTO signal_acquisition_slots(id,workspace_id,plan_id,slot_key,slot_version,scope,entity_type,entity_id,
           entity_revision_digest,label,desired_state,position,definition_hash,created_by_user_id)
           VALUES($1,$2,$3,'primary-brand',1,'primary_brand','brand',$4,$5,'Synthetic',$7,1,$5,$6)`,[slot,workspace,plan,brand,sha("slot"),actor,scenario==="retiredSlot"?"retired":"active"]);
@@ -208,7 +211,23 @@ test(scenario+": "+cases[scenario],{
             if(human || scenario==="manyAccounts")await client.query(`INSERT INTO signal_connector_accounts(id,provider,account_key,credential_fingerprint,active,
               cycle_start,cycle_end,request_limit,delivery_limit,byte_limit,window_limit,parallelism,page_micro_usd,tranche_micro_usd,tariff_revision)
               VALUES(gen_random_uuid(),'monid',$1,$2,true,now()-interval '1 day',now()+interval '1 day',100,10000,1000000000,100,2,1000,7200,1)`,[randomUUID(),sha("monid").slice(7)]);
-            if(scenario==="recovery")process.env.NOISIA_AGENT_SOURCES_ENABLED="false";
+            async function addDraft(offset: string) {
+              await client.query(`INSERT INTO signal_governance_control_operations(workspace_id,actor_user_id,action,request_digest,idempotency_key,status)
+                VALUES($1,$2,'reconcile-acquisition-plan',$3,$3,'in_progress')`,[workspace,actor,sha("edit")]);
+              await client.query(`INSERT INTO signal_acquisition_plans(workspace_id,plan_version,status,brand_os_profile_id,
+                brand_os_profile_version,brand_os_digest,identity_catalog_digest,draft_digest,created_by_user_id,creation_idempotency_key,request_digest,supersedes_plan_id,created_at)
+                VALUES($1,2,'draft',$2,1,$3,$4,$4,$5,$4,$4,$6,clock_timestamp()+$7::interval)`,
+                [workspace,profile,sha("profile"),sha("edit"),actor,plan,offset]);
+            }
+            if(scenario==="oldDraft" || scenario==="brandDraft"){
+              await addDraft(scenario==="oldDraft"?"-2 days":"1 hour");
+              if(scenario==="brandDraft"){
+                await client.query("UPDATE brand_os_profiles SET status='retired' WHERE id=$1",[profile]);
+                await client.query(`INSERT INTO brand_os_profiles(organization_id,brand_id,name,status,version,metadata)
+                  VALUES($1,$2,'Synthetic','active',2,jsonb_build_object('snapshot_hash',$3::text))`,[organization,brand,sha("v2")]);
+              }
+            }
+            if(scenario==="recovery" || scenario==="oldDraft" || scenario==="newerDraft")process.env.NOISIA_AGENT_SOURCES_ENABLED="false";
             const approval={database:pool,actor_user_id:owner,brand_id:brand,engagement_id:engagement,revision:1,chat:true};
             if(scenario==="badTag" || scenario==="badTerm"){
               process.env.NOISIA_AGENT_SOURCES_ENABLED="false";
@@ -345,6 +364,44 @@ test(scenario+": "+cases[scenario],{
                 assert.deepEqual((await client.query("SELECT status,page FROM signal_connector_runs WHERE source_revision_id=$1",[revision])).rows,[{status:"accepted",page:1}]);
                 await client.query("ROLLBACK");
               }
+              return;
+            }
+            if(scenario==="newerDraft"){
+              await addDraft("0");
+              const pending = () => client.query("SELECT * FROM signal_acquisition_plans WHERE workspace_id=$1 AND status='draft'", [workspace]);
+              const before = await pending();
+              process.env.NOISIA_AGENT_SOURCES_ENABLED="true";
+              await advanceSourcePlans(pool);
+              await advanceSourcePlans(pool);
+              assert.deepEqual((await pending()).rows,before.rows);
+              // Even if the current plan is retired in the same transaction,
+              // a stale browser must not publish over a newer version.
+              await client.query("BEGIN");
+              try {
+                await client.query(`UPDATE signal_acquisition_plans SET status='retired',retired_at=clock_timestamp(),
+                  retired_by_user_id=$2,effective_to=clock_timestamp() WHERE workspace_id=$1 AND status='current'`,[workspace,actor]);
+                await assert.rejects(client.query(`UPDATE signal_acquisition_plans SET status='current',definition_hash=draft_digest,
+                  promoted_at=clock_timestamp(),promoted_by_user_id=$2,effective_from=clock_timestamp()
+                  WHERE workspace_id=$1 AND status='draft'`,[workspace,actor]),{code:"40001"});
+              } finally { await client.query("ROLLBACK"); }
+              assert.equal((await client.query("SELECT FROM signal_connector_runs WHERE source_revision_id=$1 AND status='queued'",[revision])).rowCount,1);
+              return;
+            }
+            if(scenario==="oldDraft" || scenario==="brandDraft"){
+              if(scenario==="oldDraft"){
+                assert.equal((await client.query("SELECT FROM signal_source_plans WHERE revision_id=$1",[revision])).rowCount,0);
+                process.env.NOISIA_AGENT_SOURCES_ENABLED="true";
+                await advanceSourcePlans(pool);
+                await advanceSourcePlans(pool);
+              }
+              const started=await client.query("SELECT FROM signal_connector_runs WHERE source_revision_id=$1 AND status='queued'",[revision]);
+              assert.equal(started.rowCount,1,"Fuentes starts once without manual publication");
+              const {sourceActor}=await import("../source-authority");
+              const history=await client.query(`SELECT plan_version,status,retired_by_user_id,promoted_at FROM signal_acquisition_plans
+                WHERE workspace_id=$1 ORDER BY plan_version`,[workspace]);
+              assert.deepEqual(history.rows.map(r=>[r.plan_version,r.status]),[[1,"retired"],[2,"discarded"],[3,"current"]]);
+              assert.equal(history.rows[1].retired_by_user_id,sourceActor);
+              assert.equal(history.rows[1].promoted_at,null);
               return;
             }
             if(scenario==="noAccount" || scenario==="manyAccounts" || scenario==="missingProfile" || scenario==="missingSnapshot" || scenario==="draft"){

@@ -1,3 +1,4 @@
+import { canManageCorpus } from "@/lib/auth/roles";
 import {canManageSources} from "@noisia/db/source-authority";
 import {SourceDiscovery} from "@/components/admin/SourceDiscovery";
 import { requireBrandSection } from "@/lib/auth/app-guards";
@@ -25,6 +26,7 @@ export default async function BrandSourcesPage({ params }: { params: Promise<{ s
           <SourceDiscovery key={"discovery-"+identity.workspaceId} workspace={identity.workspaceId} timezone={identity.timezone??"UTC"}/>:null}
         <AcquisitionPlanManager
           surface="searches" brandName={identity.brandName}
+          canProcess={session.appUser.userType==="noisia_internal" && canManageCorpus(session.appUser.primaryRole)}
           searchLinks={{imports:`/brands/${slug}/sources/imports`,briefs:`/brands/${slug}/briefs`,
             connectors:process.env.NOISIA_CONNECTORS_ENABLED==="true" && session.appUser.userType==="noisia_internal"}}
           key={identity.workspaceId}
