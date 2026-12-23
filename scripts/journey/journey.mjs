@@ -80,15 +80,24 @@ export async function journey(db, browser, origin, width, dir, output) {
     const admin=clients[0].context.request;
     const drafts="/api/brands/"+scope.brand+"/engagements";
     assert.equal((await admin.get(drafts+"/"+engagement+"/chat")).status(),404);
-    const own=await admin.post(drafts,{data:{kind:"brand_study",title:"Private draft",
-      answers:{comments:["yes"],top_posts:"10",comments_per_post:"20"}}});
+    const comments={comments:["yes"],top_posts:"10",comments_per_post:"20"};
+    const title="Private draft";
+    const denied=await admin.post(drafts,{data:{kind:"brand_study",title,answers:comments}});
+    assert.equal(denied.status(),403,"clients cannot switch on comments during creation");
+    const own=await admin.post(drafts,{data:{kind:"brand_study",title,answers:{comments:["no"]}}});
     assert.equal(own.status(),201);
     const draft=(await own.json()).data;
     const ownUrl=drafts+"/"+draft.id;
+    const commentEdit={data:{expected_revision:1,expected_title:title,answers:comments}};
+    assert.equal((await admin.put(ownUrl,commentEdit)).status(),403,"clients cannot switch on comments during editing");
+    const saved=await team.context.request.put(ownUrl,commentEdit);
+    assert.equal(saved.status(),200);
+    assert.equal((await saved.json()).data.revision,2);
     const owner=clients[0];
     await owner.visit(base+"/briefs/"+draft.id,draft.title,"02-own-draft");
     if(width===390)await owner.press(owner.main.getByRole("tab",{name:"Document"}));
     assert.ok(await owner.button("Approve brief").isDisabled());
+    await owner.main.getByText(/Comments can multiply volume/).first().waitFor();
     await owner.press(owner.button("Edit by hand"));
     await owner.button("Back to chat").waitFor();
     assert.ok(await owner.button("Approve brief").isDisabled());
@@ -96,7 +105,7 @@ export async function journey(db, browser, origin, width, dir, output) {
     await owner.snap("02-own-manual");
     await owner.verify();
     assert.deepEqual(await (await admin.get(ownUrl+"/chat")).json(),{data:{messages:[]}});
-    assert.equal((await admin.post(ownUrl+"/approve",{data:{revision:1}})).status(),403);
+    assert.equal((await admin.post(ownUrl+"/approve",{data:{revision:2}})).status(),403);
     assert.equal((await clients[1].context.request.get(ownUrl+"/chat")).status(),403);
     log("2 brief");
     await sources(team, db, scope, base, run);

@@ -427,14 +427,12 @@ export async function approveBrandEngagementBriefV1(args: Scope & { engagement_i
     if(collection.comments){
       // Manual approval otherwise accepts all team editors. The extra
       // collection authority must hold in both the form and chat paths.
-      const manager=access ? access.team && canManageSources(access.actor) &&
-        (!access.actor.organizationId || access.actor.organizationId===access.actor.organization) :
-        (await client.query(`SELECT 1 FROM users u JOIN brands b ON b.id=$2
-          WHERE u.id=$1 AND u.status='active' AND u.user_type='noisia_internal'
-            AND u.primary_role IN ('noisia_admin','admin','insights_manager')
-            AND (u.organization_id IS NULL OR u.organization_id=b.organization_id) FOR SHARE OF u,b`,
-          [args.actor_user_id,args.brand_id])).rows.length>0;
-      if(!manager)fail("comments_require_manager",403);
+      const actor=access?.actor ?? (await client.query<{userType:string; primaryRole:string;
+        organizationId:string|null; organization:string}>(`SELECT u.user_type "userType",u.primary_role "primaryRole",
+          u.organization_id "organizationId",b.organization_id organization FROM users u JOIN brands b ON b.id=$2
+          WHERE u.id=$1 AND u.status='active' FOR SHARE OF u,b`,[args.actor_user_id,args.brand_id])).rows[0];
+      if(!actor || !canManageSources(actor) || (actor.organizationId && actor.organizationId!==actor.organization))
+        fail("comments_require_manager",403);
     }
     if(access){
       const conversation=await ensureBriefLink(client,engagement(row),args.actor_user_id,access.actor.locale);
