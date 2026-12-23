@@ -12,7 +12,7 @@ type Scope = {
   workspace: Workspace;
   mode: string;
   visibleSource: "legacy_corpus" | "governed_population";
-  descriptor: Pick<SignalOperationalReadScopeDescriptorV1, "policy_key">;
+  descriptor: Pick<SignalOperationalReadScopeDescriptorV1, "policy_key" | "workspace_id" | "legacy_corpus_id">;
   legacyCorpus: { id: string } | null;
   population: { id: string; version: number; definition_hash: string } | null;
 };
@@ -115,7 +115,16 @@ export type LiveWatermarkRow = {
   stale_after: Date | null;
 };
 
+function assertReadScope(scope: Scope) {
+  if (scope.workspace.id !== scope.descriptor.workspace_id ||
+      (scope.visibleSource === "legacy_corpus" && scope.legacyCorpus?.id !== scope.descriptor.legacy_corpus_id) ||
+      (scope.visibleSource === "governed_population" && !Number.isSafeInteger(scope.population?.version))) {
+    throw new SignalBackendContractError("invalid_filter", "Operational scope does not match the workspace.");
+  }
+}
+
 function operationalDbScope(scope: Scope) {
+  assertReadScope(scope);
   const id = scope.visibleSource === "governed_population"
     ? scope.population?.id
     : scope.legacyCorpus?.id;
@@ -186,8 +195,8 @@ export async function readWorkspaceBootstrap(pool: Database, scope: Scope) {
         MAX((published_at AT TIME ZONE $2)::date)::text AS date_through,
         COUNT(*)::int AS mentions
       FROM mentions mention
-      WHERE ${ownership.mentionSql("mention", 1)}
-    `, [ownership.id, workspace.timezone]),
+      WHERE ${ownership.mentionSql("mention", 1)} AND mention.workspace_id = $3::uuid
+    `, [ownership.id, workspace.timezone, workspace.id]),
     pool.query<{
       data_freshness_state: DataFreshnessStateV1;
       data_watermark_hash: string | null;
@@ -253,6 +262,7 @@ export async function readWorkspaceBootstrap(pool: Database, scope: Scope) {
 }
 
 export async function readWorkspaceFacets(pool: Database, readScope: Scope, filter: SignalFilterV1, isInternalUser: boolean) {
+  assertReadScope(readScope);
   const predicate = buildSignalOperationalMentionReadPredicateV1(readScope, filter);
   const params = [...predicate.params];
   const featureDimensions = ["signal", "signal_lifecycle", "audience", "demographic", "journey_stage", "campaign", "product"];

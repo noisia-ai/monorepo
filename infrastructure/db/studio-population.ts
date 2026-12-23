@@ -81,7 +81,7 @@ export function readPopulationComparison(pool: Database, workspace: Workspace, p
             SELECT mention.id, mention.canonical_mention_id, mention.published_at
             FROM mentions mention
             JOIN import_batches batch ON batch.id = mention.source_file_id
-            WHERE mention.study_corpus_id = $1::uuid
+            WHERE mention.study_corpus_id = $1::uuid AND mention.workspace_id = $3::uuid AND batch.workspace_id = $3::uuid
               AND mention.inclusion_status = 'included'
               AND (
                 batch.mention_type = 'brand'
