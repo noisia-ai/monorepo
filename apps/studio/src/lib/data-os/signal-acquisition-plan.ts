@@ -1,4 +1,4 @@
-import { acquisitionCatalog, buildDesiredSlots, latestSlots, identityKey, type AcquisitionSlotRow as SlotRow } from "@noisia/db";
+import { acquisitionCatalog, acquisitionSequence, buildDesiredSlots, latestSlots, identityKey, type AcquisitionSlotRow as SlotRow } from "@noisia/db";
 import { assertWorkspaceImportAuthorityV1 } from "./workspace-import-authority";
 import { createHash } from "node:crypto";
 
@@ -92,7 +92,8 @@ export async function loadSignalAcquisitionPlanV1(args: {
     : [];
   const blockers = [
     ...acquisitionBlockers(draft,slots,queries,live),
-    ...draftPolicyBlockers
+    ...draftPolicyBlockers,
+    ...(draft && current && draft.plan_version < current.plan_version ? ["newer_plan_published"] : [])
   ];
   const selectedPlan=draft??current;
   const selectedSlots=selectedPlan
@@ -211,6 +212,7 @@ export async function reconcileSignalAcquisitionPlanDraftV1(args: {
     throw new SignalAcquisitionPlanError("current_plan_version_conflict",409);
   }
   let draft = plans.rows.find((row) => row.status === "draft") ?? null;
+  const sequence = await acquisitionSequence(args.queryable,args.workspace.id);
   if (!draft) {
     const emptyDigest = sha256(`signal-acquisition-empty-draft\u001f${args.workspace.id}\u001f${live.profile.digest}`);
     const inserted = await args.queryable.query<PlanRow>(`
@@ -224,7 +226,7 @@ export async function reconcileSignalAcquisitionPlanDraftV1(args: {
         brand_os_digest,identity_catalog_digest,acquisition_brief_contract_version,
         acquisition_brief,acquisition_brief_digest,draft_revision,draft_digest,definition_hash,
         effective_from::text,effective_to::text
-    `,[args.workspace.id,(current?.plan_version ?? 0)+1,live.profile.id,live.profile.version,
+    `,[args.workspace.id,sequence.version,live.profile.id,live.profile.version,
       live.profile.digest,live.catalogDigest,current?.acquisition_brief_contract_version ?? null,
       current?.acquisition_brief ? JSON.stringify(current.acquisition_brief) : null,
       current?.acquisition_brief_digest ?? null,emptyDigest,current?.id ?? null,args.actor.id,
@@ -235,7 +237,7 @@ export async function reconcileSignalAcquisitionPlanDraftV1(args: {
   if (!draft) throw new Error("Acquisition draft could not be created.");
   const existing = await loadSlots(args.queryable,args.workspace.id,[draft.id]);
   const currentSlots = current ? await loadSlots(args.queryable,args.workspace.id,[current.id]) : [];
-  const desired = buildDesiredSlots(args.workspace,live,[...currentSlots,...existing],draft.id);
+  const desired = buildDesiredSlots(args.workspace,live,[...currentSlots,...existing],draft.id,sequence.slots);
   let eventIndex = 0;
   for (const slot of desired) {
     if (existing.some((row) => row.slot_key === slot.slot_key && row.slot_version === slot.slot_version)) continue;
@@ -504,6 +506,34 @@ async function createSignalAcquisitionQueryVersionInternalV1(args: {
   const result = { query_version: target.query_version,slot_key: args.slotKey,source_key: args.input.source_key };
   await completeSignalProductOperationV1({ queryable: args.queryable,workspaceId: args.workspace.id,
     key: operation.key,result });
+  return result;
+}
+
+export async function discardSignalAcquisitionPlanDraftV1(args: {
+  queryable: SignalBrandPolicyQueryable; workspace: ResolvedSignalWorkspace; actor: SignalWorkspaceUser;
+  idempotencyKey: string; expectedDraftVersion: number; expectedDraftRevision: number; expectedDraftDigest: string;
+}) {
+  assertAuthority(args.workspace, args.actor);
+  const operation = await beginSignalProductOperationV1<{ plan_version: number; status: "discarded" }>({
+    ...args, action: "discard-acquisition-plan", input: {
+      expected_draft_version: args.expectedDraftVersion,
+      expected_draft_revision: args.expectedDraftRevision,
+      expected_draft_digest: args.expectedDraftDigest,
+    },
+  });
+  if (operation.replay) return operation.replay;
+  await args.queryable.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
+    `signal-acquisition-plan:${args.workspace.id}`,
+  ]);
+  const closed = await args.queryable.query(`
+    UPDATE signal_acquisition_plans SET status='discarded',retired_at=clock_timestamp(),retired_by_user_id=$2
+    WHERE workspace_id=$1 AND status='draft' AND plan_version=$3 AND draft_revision=$4 AND draft_digest=$5
+    RETURNING plan_version
+  `, [args.workspace.id,args.actor.id,args.expectedDraftVersion,args.expectedDraftRevision,args.expectedDraftDigest]);
+  if (!closed.rows.length) throw new SignalAcquisitionPlanError("draft_cas_conflict",409);
+  const result = { plan_version: args.expectedDraftVersion, status: "discarded" as const };
+  await completeSignalProductOperationV1({ queryable: args.queryable, workspaceId: args.workspace.id,
+    key: operation.key, result });
   return result;
 }
 

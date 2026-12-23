@@ -236,6 +236,7 @@ type DrawerState =
   | { mode: "import";slot: SlotView }
   | { mode: "history";slot: SlotView }
   | { mode: "promote" }
+  | { mode: "discard"; draft: PlanSummary }
   | { mode: "reference";reference: ReferenceCandidate }
   | null;
 
@@ -276,7 +277,7 @@ export function AcquisitionPlanManager({
   const [plan,setPlan] = useState<PlanPayload | null>(null);
   const [brief,setBrief] = useState<AcquisitionBriefContext | null>(null);
   const [connectors,setConnectors] = useState<Connector[]>([]);
-  const canConfigure = surface !== "imports" && (!importsOnly || canProcess);
+  const canConfigure = surface !== "imports" && ((!importsOnly && !searchLinks) || canProcess);
   const [configurationOpen,setShowConfiguration] = useState(!importsOnly);
   const showConfiguration = canConfigure && (surface === "searches" || configurationOpen);
   const [loading,setLoading] = useState(true);
@@ -315,6 +316,7 @@ export function AcquisitionPlanManager({
   const live = useRef(true), revoked = useRef(false), deniedCallback = useRef(onAccessDenied);
   deniedCallback.current = onAccessDenied;
   const [accessDenied, setAccessDenied] = useState(false);
+  const planConflict = spaces("planConflict");
   const guardedFetch = useCallback(async (url:RequestInfo|URL, options?:RequestInit, transfer?:NonNullable<ReturnType<typeof startUpload>>) => {
     const withdrawn=()=>revoked.current || (transfer ? !transfer.valid() : !live.current);
     if (withdrawn()) throw new DOMException("Access withdrawn", "AbortError");
@@ -326,8 +328,11 @@ export function AcquisitionPlanManager({
       setAccessDenied(true); deniedCallback.current?.();
       throw new DOMException("Access withdrawn", "AbortError");
     }
+    if (response.status === 409 && /\/acquisition-plan(?:\/(?:brief|promote))?$/.test(String(url))) {
+      throw new Error(planConflict);
+    }
     return response;
-  }, [scope]);
+  }, [scope,planConflict]);
   const scopedFetch=useCallback<typeof fetch>((url,options)=>guardedFetch(url,options),[guardedFetch]);
   const postJson = useCallback(<T,>(url: string, body: unknown, key = crypto.randomUUID(),send=scopedFetch) => requestJson<T>(url, body, key, send), [scopedFetch]);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
@@ -565,7 +570,7 @@ export function AcquisitionPlanManager({
     try{
       if (brief?.options.countries.length === 0) { setDrawer({mode:"brief"}); return; }
       let next=plan;
-      if(!next?.draft_plan||next.state==="stale"||brief?.status==="stale")next=await reconcile();
+      if(!next?.draft_plan)next=await reconcile();
       if(!next?.draft_plan)return;
       await loadBrief();setDrawer({mode:"brief"});
     }catch(operationError){setError(message(operationError,t("errors.briefLoad")));}
@@ -729,6 +734,23 @@ export function AcquisitionPlanManager({
       setQueryDetail(null);setDrawer({mode:"query",slot:target});
     }catch(operationError){setError(message(operationError,t("errors.query")));}
     finally{setBusy(null);}
+  };
+
+  const discard = async (draft: PlanSummary) => {
+    setBusy("discard");setError(null);
+    try {
+      await postJson(`/api/data-os/signal/${workspaceId}/acquisition-plan`, {
+        action: "discard",
+        expected_draft_version: draft.version,
+        expected_draft_revision: draft.draft_revision,
+        expected_draft_digest: draft.draft_digest,
+      });
+      setDrawer(null);
+      await loadState(true);
+      router.refresh();
+    } catch (failure) {
+      setError(failure instanceof Error && failure.message===planConflict ? planConflict : spaces("discardError"));
+    } finally { setBusy(null); }
   };
 
   const promote = async (form: FormData) => {
@@ -965,15 +987,24 @@ export function AcquisitionPlanManager({
           (plan?.current_plan?.effective_from?" · "+spaces(prepared?"prepared":"since",{date:date(plan.current_plan.effective_from)}):"")}
         actions={canProcess?<UiButton variant="primary" disabled={!!busy} onClick={()=>void openGeneration()}>{spaces("suggest")}</UiButton>:null}>
         {shared?<UiChipRow><SignalSourceIcon platform={assigned[0]?.source?.provider??null}/>{spaces("channel")} · {shared}</UiChipRow>:null}
-        {error?<UiNotice tone="error">{spaces("error")}</UiNotice>:null}
+        {error?<UiNotice tone="error">{error===planConflict?planConflict:spaces("error")}</UiNotice>:null}
         <UiChipRow>
-          {canConfigure && <UiButton variant="quiet" disabled={!!busy} onClick={()=>void openBrief()}>
+          {canConfigure && canProcess && <UiButton variant="quiet" disabled={!!busy} onClick={()=>void openBrief()}>
             {brief && brief.status!=="missing"?t("actions.updateBrief"):t("actions.prepareBrief")}
           </UiButton>}
           <UiLinkButton variant="quiet" href={searchLinks.briefs}>{spaces("brief")}</UiLinkButton>
           {!activeConnectors.length?<UiButton variant="quiet" onClick={()=>setDrawer({mode:"connector"})}>{spaces("source")}</UiButton>:null}
-          {plan?.draft_plan&&plan.readiness.ready_to_promote?<UiButton onClick={()=>setDrawer({mode:"promote"})}>{spaces("apply")}</UiButton>:null}
+          {canProcess && plan?.draft_plan ? <>
+            <UiButton disabled={!!busy || !plan.readiness.ready_to_promote}
+              onClick={()=>{setError(null);setDrawer({mode:"promote"});}}>{spaces("publishDraft")}</UiButton>
+            <UiButton variant="quiet" disabled={!!busy} onClick={()=>{
+              if (plan.draft_plan) {setError(null);setDrawer({mode:"discard",draft:plan.draft_plan});}
+            }}>{spaces("discard")}</UiButton>
+          </> : null}
         </UiChipRow>
+        {canProcess && plan?.draft_plan && !plan.readiness.ready_to_promote ?
+          <UiNotice>{blockers.length ? groupAcquisitionBlockers(blockers).map(({code,count}) =>
+            code==="newer_plan_published"?spaces("newerPlan"):blockerLabel(t,code,count)).join(" ") : spaces("reviewDraft")}</UiNotice> : null}
       </UiSection></UiSheet>
       {canConfigure && plan?.reference_candidates.length ? <UiSheet>
         <UiSection title={t("references.title")} description={t("references.subtitle")}>
@@ -1730,7 +1761,17 @@ export function AcquisitionPlanManager({
         </Overlay>
       ) : null}
 
-      {canConfigure && drawer?.mode === "promote" && plan?.draft_plan ? (
+      {canConfigure && canProcess && drawer?.mode === "discard" ? (
+        <Overlay kind="sheet" open title={spaces("discardTitle",{version:drawer.draft.version})}
+          onOpenChange={(open) => { if (!open && !busy) closeDrawer(); }}>
+          <UiStack>
+            <p>{spaces("discardBody")}</p>
+            {error ? <UiNotice tone="error">{error}</UiNotice> : null}
+            <UiButton disabled={!!busy} onClick={()=>void discard(drawer.draft)}>{spaces("confirmDiscard")}</UiButton>
+          </UiStack>
+        </Overlay>
+      ) : null}
+      {canConfigure && canProcess && drawer?.mode === "promote" && plan?.draft_plan ? (
         <Overlay
           kind="sheet"
           open

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { loadSignalWorkspaceContextForManagement } from "@/app/api/data-os/_lib/load";
 import { loadSignalWorkspaceContextForImport } from "@/app/api/data-os/_lib/load-import";
 import {
+  discardSignalAcquisitionPlanDraftV1,
   loadSignalAcquisitionPlanProductV1,
   reconcileSignalAcquisitionPlanDraftV1,
   withSignalAcquisitionTransactionV1
@@ -14,6 +15,13 @@ export const dynamic = "force-dynamic";
 const reconcile = z.object({
   expected_current_version: z.number().int().positive().nullable(),
   expected_brand_os_revision: z.number().int().positive().nullable()
+}).strict();
+
+const discard = z.object({
+  action: z.literal("discard"),
+  expected_draft_version: z.number().int().positive(),
+  expected_draft_revision: z.number().int().nonnegative(),
+  expected_draft_digest: z.string().regex(/^sha256:[0-9a-f]{64}$/),
 }).strict();
 
 export async function GET(_request: Request,context: { params: Promise<{ workspaceId: string }> }) {
@@ -32,17 +40,22 @@ export async function POST(request: Request,context: { params: Promise<{ workspa
   if ("response" in loaded) return loaded.response;
   const key = idempotencyKey(request);
   if (!key) return missingKey();
-  const parsed = reconcile.safeParse(await request.json().catch(() => ({})));
+  const parsed = z.union([reconcile,discard]).safeParse(await request.json().catch(() => ({})));
   if (!parsed.success) return invalid(parsed.error.flatten());
+  const command = parsed.data;
   try {
-    const result = await withSignalAcquisitionTransactionV1((queryable) => (
-      reconcileSignalAcquisitionPlanDraftV1({ queryable,workspace: loaded.workspace,
-        actor: loaded.session.appUser,idempotencyKey: key,
-        expectedCurrentVersion: parsed.data.expected_current_version,
-        expectedBrandOsRevision: parsed.data.expected_brand_os_revision })
-    ));
+    const result = await withSignalAcquisitionTransactionV1(async (queryable) => {
+      const scope = { queryable,workspace: loaded.workspace,actor: loaded.session.appUser,idempotencyKey: key };
+      if ("action" in command) return discardSignalAcquisitionPlanDraftV1({
+        ...scope, expectedDraftVersion: command.expected_draft_version,
+        expectedDraftRevision: command.expected_draft_revision, expectedDraftDigest: command.expected_draft_digest,
+      });
+      return reconcileSignalAcquisitionPlanDraftV1({ ...scope,
+        expectedCurrentVersion: command.expected_current_version,
+        expectedBrandOsRevision: command.expected_brand_os_revision });
+    });
     return Response.json(result,{ headers: privateHeaders() });
-  } catch { return rejected("acquisition_plan_reconcile_rejected"); }
+  } catch { return rejected("action" in command ? "acquisition_plan_discard_rejected" : "acquisition_plan_reconcile_rejected"); }
 }
 
 async function managed(params: { workspaceId: string }) {
