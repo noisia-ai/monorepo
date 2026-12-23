@@ -134,20 +134,20 @@ async function mapPeriod(db:PoolClient,s:StudyScope,ctx:Context,map:string) {
     if (!counts?.ok) deny();
     const from=ctx.start ?? counts.first,to=ctx.end ?? counts.last;
     if(!from || !to || from>to) unsupported("periodo");
-    return {from,to};
+    return {period:{from,to},first:counts.first,last:counts.last};
 }
 
 export async function studyPeriod(db:PoolClient,s:StudyScope,ctx:Context){
   if(!s.study)deny();
   if(ctx.start && ctx.end)return {from:ctx.start,to:ctx.end};
-  return mapPeriod(db,s,ctx,await requireMap(db,s,ctx));
+  return (await mapPeriod(db,s,ctx,await requireMap(db,s,ctx))).period;
 }
 
 export async function readStudy(database: Database,s: StudyScope,monthly=false) {
   return scoped(database,s,async (db,ctx)=>{
     if (!s.study) deny();
     const map = await requireMap(db,s,ctx);
-    const period=await mapPeriod(db,s,ctx,map);
+    const {period,first,last}=await mapPeriod(db,s,ctx,map);
     const result = await db.query(`SELECT subject,output FROM signal_studies WHERE workspace_id=$1 AND id=$2 AND base_map_id=$3`,
       [s.workspace,s.study,map]);
     const output = projectStudyOutput(result.rows[0]?.output,result.rows[0]?.subject);
@@ -166,9 +166,12 @@ export async function readStudy(database: Database,s: StudyScope,monthly=false) 
       // The worker keeps at most 36 months by volume. Reconstruct all months from
       // the same answers, checking every stored month and the full direction totals.
       const calendar=new Set<string>();
-      const cursor=new Date(period.from);
+      // Only a collected interval can establish a zero. Keep explicit months
+      // from the worker and all reconstructed observations below.
+      const cursor=new Date(first && first>period.from?first:period.from);
       cursor.setUTCDate(1);
-      while (cursor.getTime()<=Date.parse(period.to)) {
+      const through=last && last<period.to?last:period.to;
+      while (first && last && cursor.getTime()<=Date.parse(through)) {
         if (calendar.size>=200) throw Error("demasiadas_filas");
         calendar.add(cursor.toISOString().slice(0,7));
         cursor.setUTCMonth(cursor.getUTCMonth()+1);

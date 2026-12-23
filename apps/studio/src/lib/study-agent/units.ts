@@ -43,10 +43,10 @@ export function sequence(d?: Draft): Stage[] {
     {
       name: "hallazgos",
       eta: 600,
-      prompt: "Lee menciones y contrasta ambas direcciones. En cuanto tengas motivos, direcciones y citas, usa hallazgos.guardar para guardar los hallazgos y las tres frases. Después afina el resultado con otra llamada a hallazgos.guardar.",
+      prompt: "Lee menciones y contrasta ambas direcciones sólo si están disponibles para todos los motivos. Si faltan o hay celdas entre una y cuatro menciones, muestra el volumen por motivo sin afirmar que predominan impulsos o frenos. En cuanto tengas motivos, direcciones y citas, usa hallazgos.guardar para guardar los hallazgos y las tres frases. Después afina el resultado con otra llamada a hallazgos.guardar.",
       approval: "tres_frases",
     },
-    { name: "apertura", eta: 420, prompt: "Genera portada y subportadas antes del índice. Compón portada con foto, índice con miniaturas de las subportadas y las respuestas con cifras. Sigue con panorama de lo recolectado, redes con logos, mes a mes, marcas nombradas y fuentes. Incluye qué motiva y qué desmotiva, todos los motivos mes a mes y marco por capas. Si imagen.generar responde con asset y warnings, usa asset. Ante without_photo usa background tema, omite su miniatura e informa la razón sin repetir la compra. " + openingBase },
+    { name: "apertura", eta: 420, prompt: "Genera portada y subportadas antes del índice. Compón portada con foto, índice con miniaturas de las subportadas y las respuestas en answers con referencias a mentions por motivo y etiquetas del mismo motivo. Sin datos de dos marcas, explica el vacío en una línea y usa barras de menciones por motivo. Sigue con panorama de lo recolectado, redes con logos, mes a mes, marcas nombradas y fuentes. Incluye qué motiva y qué desmotiva, todos los motivos mes a mes y marco por capas. Si imagen.generar responde con asset y warnings, usa asset. Ante without_photo usa background tema, omite su miniatura e informa la razón sin repetir la compra. " + openingBase },
     ...(d?.plan.chapters ?? []).map((c) => ({
       name: "capitulo-" + c.id,
       eta: 480,

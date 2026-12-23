@@ -52,7 +52,7 @@ export function points(chart: ResolvedChart, locale: Locale, other = otherLabel(
     const small = counts.some(c=>{
       if (headline && c.name === "anterior") return false;
       const n=number(original[c.name]);
-      return n !== null && n<5 && !(headline && n===0);
+      return n !== null && n<5 && !(n===0 && (headline || ["up","down","tension"].includes(c.name)));
     });
     const aggregate = table.flags?.includes("agrupado_otros") && Object.values(original).some(v=>key(v)==="otros");
     // A server aggregate has no place on a date axis. Keep actual dates with
@@ -71,7 +71,7 @@ export function points(chart: ResolvedChart, locale: Locale, other = otherLabel(
     const focus = options?.highlight?.key;
     const point:Point = {
       row, index:small || aggregate ? -1 : index,
-      name:label(row[e.label ?? e.time ?? e.x ?? ""]), amount:number(row[field]),
+      name:[label(row[e.label ?? e.time ?? e.x ?? ""]),bars && e.color && e.color!==e.label ? label(row[e.color]) : ""].filter(Boolean).join(" · "), amount:number(row[field]),
       text:small ? "" : label(row[field]) || "–",
       focus:!!focus && Object.values(row).some(v=>key(v)===focus),
     };

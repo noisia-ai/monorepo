@@ -113,6 +113,7 @@ export function validateChart(spec: ChartSpec, dataset: Dataset, options: {
       const n = row[c.name];
       if (typeof n !== "number") continue;
       if (type === "kpi" && enc.value === "mentions" && (c.name === "anterior" || n === 0)) continue;
+      if (n === 0 && ["up","down","tension"].includes(c.name)) continue;
       if (n < 5) return fail("celda_menor_5");
       if (ratio && n < (options.minBase ?? 30) && !dataset.flags?.includes("base_chica")) return fail("base_chica");
     }

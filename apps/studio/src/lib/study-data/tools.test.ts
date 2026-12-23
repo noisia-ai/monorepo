@@ -235,14 +235,13 @@ test("quotes bind their verified original and keep private attribution in the te
   assert.match(JSON.stringify(references(rows,"team")),/Persona privada/);
   assert.doesNotMatch(JSON.stringify(references(rows,"client")),/Persona privada/);
 });
-test("the engine's monthly series keeps both empty and omitted months in order",async()=>{
+test("monthly series retains a collected zero and stops at the last collected month",async()=>{
   const {ctx,source}=fixture();
   source.months.push({key:"2026-02",mentions:0});
   const result=await run("estudio.motivo_por_mes",study,ctx);
   assert.deepEqual(result.rows.map(({mes,mentions,up,down,tension,saldo})=>[mes,mentions,up,down,tension,saldo]),[
     [{k:"2026-01",l:"2026-01"},48,28,20,0,8],
     [{k:"2026-02",l:"2026-02"},0,0,0,0,0],
-    [{k:"2026-03",l:"2026-03"},0,0,0,0,0],
   ]);
   source.months[1]!.mentions=1;
   await assert.rejects(run("estudio.motivo_por_mes",study,ctx),{code:"filtro_no_disponible"});

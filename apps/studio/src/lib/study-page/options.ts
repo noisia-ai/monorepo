@@ -79,6 +79,8 @@ function bars(c: Context) {
   const slot = width / rows.length;
   const long = rows.some(p => p.name.length * font * .6 > slot - font);
   const horizontal = story || chart.type === "diverging" || slot < font * 6 || long;
+  const group = chart.encoding.color;
+  const groups = group ? [...new Set(rows.map(p=>key(p.row[group])))].sort() : [];
   const values = rows.map(p => p.amount ?? 0);
   const min = Math.min(0, ...values), max = Math.max(0, ...values);
   const axis = { ...numeric, min, max: max || (min < 0 ? 0 : 1), show: !story };
@@ -105,7 +107,7 @@ function bars(c: Context) {
         const negative = (p.amount ?? 0) < 0;
         const round = horizontal ? negative ? [radius,0,0,radius] : [0,radius,radius,0] :
           negative ? [0,0,radius,radius] : [radius,radius,0,0];
-        return { ...item(p), value: p.amount, itemStyle: { color: tint(p, 0), borderRadius: round },
+        return { ...item(p), value: p.amount, itemStyle: { color: tint(p, group ? groups.indexOf(key(p.row[group])) : 0), borderRadius: round },
           label: { show: !story, position: horizontal ? negative ? "left" : "right" : negative ? "bottom" : "top",
             formatter: () => p.text, fontSize: figure, color: palette.ink, valueAnimation: true } };
       }) }],

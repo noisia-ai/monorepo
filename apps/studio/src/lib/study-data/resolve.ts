@@ -1,3 +1,5 @@
+import { answerChart, honestComparison } from "./chart-reading";
+import { signalKeyAsWordsV1 } from "../../components/signal-v2/signal-display-text";
 import { mobileChart } from "../study-stories/mobile-chart";
 import {sceneForSlide} from "../study-spec/image-plan";
 import {sanitizeFree} from "../study-page/free";
@@ -264,6 +266,11 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
       const safe=suppress(row,data.columns);
       return Object.fromEntries(data.columns.map(col=>{
         const value=safe[col.name]!;
+        if(value && typeof value==="object" && value.l.includes("_")){
+          const l=value.l==="audio_video" ? locale==="es-MX"?"Audio y video":"Audio and video" :
+            signalKeyAsWordsV1(value.l,locale);
+          return [col.name,{...value,l}];
+        }
         return [col.name,typeof value==="number"?{value,text:formatRef(value,col.format,locale)}:value];
       }));
     });
@@ -331,6 +338,7 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
         else out.tables[k]=table(v);
       }
     }
+    answerChart(b,out,table,locale);
     if (out.component==="cover" && out.text.brand) {
       const mark=refs["brand:"+out.text.brand.trim().toLowerCase()];
       if (typeof mark==="string" && safeAsset(mark,true)) out.assets.logo ??= mark;
@@ -373,7 +381,16 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
     let title=field(s.title,text);
     const blocks:ResolvedBlock[]=[];
     for (const b of s.blocks) {
-      try { blocks.push(block(b,s.id)); }
+      try {
+        const result=block(b,s.id);
+        const reading=honestComparison(result,locale);
+        if(reading) {
+          title=reading.title;
+          bases.add(reading.note);
+        }
+        if(result.chart)charts.set(s.id+"/"+b.id,result.chart);
+        blocks.push(result);
+      }
       catch (error) { report(error,s.id,b.id,"html" in b); }
     }
     if (!bases.size && (s.claims?.length || blocks.some(b=>Object.keys(b.quotes).length ||
