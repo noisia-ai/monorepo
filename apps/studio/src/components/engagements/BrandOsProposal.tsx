@@ -6,7 +6,7 @@ import { UiNotice } from "../ui/UiFeedback";
 import { Toggle } from "../ui/primitives/inputs";
 
 import { useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 
 import type { OperationView } from "@/lib/api/operation-view";
 import type { BrandOsApplyResult, BrandOsProposalEstimate as Estimate, BrandOsProposalResult as Result } from "@/lib/engagements/brand-os-proposal-service";
@@ -30,8 +30,10 @@ const CHARGE_UNKNOWN = ["agent_outcome_unknown", "agent_settle_failed"];
  * brief. A single gesture obtains a fresh estimate and runs only within
  * the limit. The person chooses what to apply.
  */
+export const ManualBriefApproval=createContext<boolean|null>(null);
+
 export function BrandOsProposal({
-  approved,
+  approved: serverApproved,
   brandId,
   engagementId,
 }: {
@@ -39,6 +41,7 @@ export function BrandOsProposal({
   brandId: string;
   engagementId: string;
 }) {
+  const approved = useContext(ManualBriefApproval) ?? serverApproved;
   const t = useTranslations("Engagements.proposal");
   const briefs = useTranslations("Briefs.fields");
   const [busy, setBusy] = useState<Busy>(null);

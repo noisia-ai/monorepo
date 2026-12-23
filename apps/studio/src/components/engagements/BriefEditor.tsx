@@ -10,6 +10,7 @@ import {
   UiNotice,
   UiTag,
 } from "@/components/ui";
+import {ManualBriefApproval} from "./BrandOsProposal";
 import {BriefSharePanel} from "./BriefSharing";
 import {Actions} from "@/components/ui/primitives/surfaces";
 import {briefProgress} from "@/lib/engagements/brief";
@@ -23,7 +24,10 @@ import type { BriefAnswers, BriefField, BriefTemplate } from "@/lib/engagements/
 
 type FieldSource = { by: "human" } | { by: "agent"; quote?: string; run_id?: string; transcript_id?: string; verified?: boolean };
 
+export type ApprovedDocument=Pick<BriefEditorProps,"answers"|"fieldSources"|"revision"|"title">;
+
 export type BriefEditorProps = {
+  onApproved?:(document:ApprovedDocument)=>void;
   client?:boolean;
   backToChat?:()=>void;
   related?: React.ReactNode;
@@ -167,7 +171,10 @@ export function BriefEditor(props: BriefEditorProps) {
       };
       setStatus(data.status);
       setApprovedRevision(data.approved_revision);
-      if (action === "approve") setFeedback({ kind: "approved", revision: saved.revision });
+      if (action === "approve" && data.approved_revision === saved.revision) {
+        setFeedback({ kind: "approved", revision: data.approved_revision });
+        props.onApproved?.({...saved,fieldSources:savedSources});
+      }
       router.refresh();
     } catch {
       setFeedback({ kind: "error" });
@@ -211,7 +218,7 @@ export function BriefEditor(props: BriefEditorProps) {
                     {feedback === null
                 ? approvedRevision ? t("approvedAt", { revision: approvedRevision }) : ""
                 : feedback.kind === "saved" ? t("saved", { revision: feedback.revision })
-                : feedback.kind === "approved" ? t("approvedNow", { revision: feedback.revision })
+                : feedback.kind === "approved" ? t("approvedAt", { revision: feedback.revision })
                 : t(feedback.kind)}
                     {feedback?.kind === "conflict" ? (
                       <UiButton variant="quiet" onClick={() => window.location.reload()} type="button">
@@ -223,7 +230,9 @@ export function BriefEditor(props: BriefEditorProps) {
 
     </UiStack>
   </UiSection></UiSheet>;
-  return <UiReview summary={summary} related={props.related}>
+  return <UiReview summary={summary} related={
+    <ManualBriefApproval.Provider value={!readOnly && current}>{props.related}</ManualBriefApproval.Provider>
+  }>
     {sharing && !dirty && !readOnly && props.shareHref && <BriefSharePanel key={saved.revision}
       engagement={props.engagementId} base={saved.revision} href={props.shareHref} close={()=>setSharing(false)}/>}
     <form onSubmit={event=>{event.preventDefault();void save();}}>

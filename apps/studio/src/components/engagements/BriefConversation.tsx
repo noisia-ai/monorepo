@@ -22,13 +22,13 @@ import {
   UiTag,
 } from "@/components/ui";
 import { UiPage } from "@/components/ui/primitives/surfaces";
-import { BriefEditor, type BriefEditorProps } from "./BriefEditor";
+import { BriefEditor, type ApprovedDocument, type BriefEditorProps } from "./BriefEditor";
 
 export function recoverBriefRefresh(here: string, location: Pick<Location, "href" | "reload">, text: string) {
   if (!text && location.href === here) location.reload();
 }
 
-export function BriefConversation({ initial, subtitle, actions, ...props }: BriefEditorProps & {
+export function BriefConversation({ initial, subtitle, actions, ...server }: BriefEditorProps & {
   initial: BriefMessage[];
   subtitle: string;
   actions: React.ReactNode;
@@ -38,6 +38,13 @@ export function BriefConversation({ initial, subtitle, actions, ...props }: Brie
   const brief = useTranslations("Briefs");
   const locale = useLocale();
   const router = useRouter();
+  // The POST has committed even if the refreshed server tree is still in flight.
+  // A newer server revision or an archive always supersedes this acknowledgement.
+  const [confirmed,confirm]=useState<ApprovedDocument|null>(null);
+  const props=confirmed && server.status!=="archived" && confirmed.revision>=server.revision &&
+    server.approvedRevision!==confirmed.revision
+    ? {...server,...confirmed,approvedRevision:confirmed.revision,status:"approved" as const}
+    : server;
   const [manual, setManual] = useState(false);
   const [panel, setPanel] = useState<"chat" | "document">("chat");
   const [messages, setMessages] = useState(initial);
@@ -53,11 +60,25 @@ export function BriefConversation({ initial, subtitle, actions, ...props }: Brie
   const comments = props.answers.comments?.[0] === "yes";
   const base = `/api/brands/${props.brandId}/engagements/${props.engagementId}`;
   const end = useRef<HTMLDivElement>(null);
-  // Wait for the reply and composer to be in the DOM. A frame scheduled
-  // before the React commit can still see the smaller progress indicator.
+  // WebKit can lay out the reply again after the React commit (fonts,
+  // refresh). The dock stays fixed while the composer moves underneath it.
   useLayoutEffect(() => {
-    if (!manual && !approved && panel === "chat" && messages.length)
-      end.current?.scrollIntoView({ block: "center", behavior: "instant" });
+    const composer = end.current;
+    const thread = composer?.parentElement;
+    if (!composer || !thread || manual || approved || panel !== "chat" || !messages.length) return;
+    const reveal = () => composer.scrollIntoView({ block: "center", behavior: "instant" });
+    reveal();
+    if (busy || !window.matchMedia("(max-width: 979px)").matches) return;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(thread);
+    // Never pull a reader back down after they start navigating the transcript.
+    const stop = () => observer.disconnect();
+    const events = ["pointerdown", "wheel", "keydown", "touchstart"] as const;
+    for (const event of events) window.addEventListener(event, stop, { passive: true });
+    return () => {
+      stop();
+      for (const event of events) window.removeEventListener(event, stop);
+    };
   }, [messages, manual, approved, panel, busy]);
   // WebKit sometimes leaves a completed refresh pending after restoring a page.
   // Recover the saved draft with a GET. Never replay a chat or approval.
@@ -124,6 +145,7 @@ export function BriefConversation({ initial, subtitle, actions, ...props }: Brie
     return frame(
       <BriefEditor
         {...props}
+        onApproved={confirm}
         backToChat={
           props.status === "archived"
             ? undefined

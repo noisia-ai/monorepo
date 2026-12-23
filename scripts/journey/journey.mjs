@@ -1,3 +1,4 @@
+import {manualApproval} from "./brief-approval.mjs";
 import {briefChat} from "../../infrastructure/db/brief-chat.ts";
 import { cycleUsage } from "./cycle-usage.mjs";
 import {flushUsage} from "../../services/workers/src/workers/usage.ts";
@@ -248,6 +249,7 @@ export async function journey(db, browser, origin, width, dir, output) {
     assert.ok(!JSON.stringify(delivered).includes("@"));
     await cycleUsage(db,scope);
     log("8 private usage and simulated delivery");
+    await manualApproval(team,db,scope.brand,base);
     const tx=await db.connect();
     try{
       await tx.query("BEGIN");
