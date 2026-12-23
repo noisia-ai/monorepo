@@ -1,4 +1,3 @@
-import { boardsJourney } from "./boards.mjs";
 import {manualApproval} from "./brief-approval.mjs";
 import {briefChat} from "../../infrastructure/db/brief-chat.ts";
 import { cycleUsage } from "./cycle-usage.mjs";
@@ -7,6 +6,7 @@ import { randomBytes } from "node:crypto";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { actor, grantClients } from "./actors.mjs";
+import { boardsJourney } from "./boards.mjs";
 import { session, onboarding, brief, readBrief, listening, online } from "./browser.mjs";
 import { size, sources } from "./sources.mjs";
 import { blockedEdition } from "./edition.mjs";

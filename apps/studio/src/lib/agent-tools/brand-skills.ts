@@ -37,9 +37,9 @@ async function runSkill(
     csv?:string;
     resume?: boolean;
     screen?:ReturnType<typeof analystScreen>;
+    board?: {cards:ReturnType<typeof import("./insights/boards").reportCards>;binding:string;authorize:()=>Promise<void>};
     sourcePause?: string;
     sourceChat?: boolean;
-    board?: {cards:ReturnType<typeof import("./insights/boards").reportCards>;binding:string;authorize:()=>Promise<void>};
     shared?: {binding:string;fields:string[];authorize:()=>Promise<void>};
     language?: string;
     role: string;
