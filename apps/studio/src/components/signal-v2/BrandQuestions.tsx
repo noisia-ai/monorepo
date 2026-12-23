@@ -62,13 +62,13 @@ function Conversation({ask,filters,initial,team}:{team:boolean;ask:AskBrand;filt
     try{
       const attached=team?file.current?.files?.[0]:undefined;
       const csv=attached?{csv:attached.size>uploadLimit?"invalid":await attached.text()}:{};
-      const response=await ask({...filters,...pending,...csv,language,action:paused?"continue":"ask"});
+      const response=await ask({...filters,...pending,...csv,language,action:paused&&team?"continue":"ask"});
       set({...pending,result:response});
     }catch{set({...pending,result:{state:"unavailable"}});}
     finally{locked.current=false;}
   }
   const action=<UiButton block={!team} variant="primary" disabled={waiting||(!paused&&question.trim().length<2)}
-    onClick={()=>void send()}>{t(paused?"continue":"ask")}</UiButton>;
+    onClick={()=>void send()}>{t(paused?(team?"continue":"checkAnswer"):"ask")}</UiButton>;
   return <UiStack>
     <UiMessage author="agent">{t("intro")}</UiMessage>
     {turn?<UiMessage author="person">{turn.question}</UiMessage>:null}
@@ -77,7 +77,7 @@ function Conversation({ask,filters,initial,team}:{team:boolean;ask:AskBrand;filt
     {result?.aggregate?<UiNotice>{result.aggregate}</UiNotice>:null}
     {result?.answer?<AnswerCard value={result.answer}/>:null}
     {result?.state==="unavailable"?<UiNotice tone="error">{t("error")}</UiNotice>:null}
-    {paused?<UiNotice>{t("pause")}</UiNotice>:null}
+    {paused?<UiNotice>{t(team?"pause":"waiting")}</UiNotice>:null}
     {/* The question comes first and stays in sight on a phone. The optional file sits beside the action, as in any chat. */}
     {!paused&&!waiting?<UiField htmlFor={id} label={t("question")}>
       <UiTextArea id={id} rows={2} maxLength={500} value={question} onChange={edit}/>

@@ -55,6 +55,7 @@ export async function studyChatEnabled(s: PublicationScope) {
 }
 
 export type StudyReply =
+  | { waiting: true }
   | { paused: true; writing?:string; continuation?: string }
   | {
       text: string;
@@ -177,6 +178,7 @@ export async function studyChat(
   const pausedAt = before?.paused ? before.pausedAt : undefined;
   if (s.team && pausedAt && !req.resume)
     return { paused: true, continuation: digest([thread, pausedAt]) };
+  if(!s.team && pausedAt && before?.approvedPause!==pausedAt)return {waiting:true};
   const key = req.resume ? studyContinuation(thread, pausedAt, req, before?.attempts, before?.active ?? before?.recoverable) : req.key;
   const turn = digest(key);
   if (before?.paused)
@@ -358,7 +360,7 @@ export async function studyChat(
       return { data: response.resultado };
     },
   });
-  if (result.estado === "pausa") return s.team ? { paused: true as const, continuation: digest([thread, turn]) } : null;
+  if (result.estado === "pausa") return s.team ? { paused: true as const, continuation: digest([thread, turn]) } : {waiting:true};
   // Provider prose is never a source of truth. Even a replay must pass the
   // current link and actor checks before a result can leave the server.
   const saved = (await storage.read()).data as { tools?: ToolMemory };
@@ -375,7 +377,9 @@ export async function studyChat(
   const { answer, steps } = outcome;
   if (!s.team) {
     check(answer.estado === "lectura" && answer.pagina, "sin_acceso");
-    return { text: answer.texto,prose:readerProse(result.mensaje,language,"study",answer.texto), page: answer.pagina, steps: ["leer"] };
+    const {clientReading}=await import("./client-reading");
+    const verified=clientReading({text:answer.texto,page:answer.pagina,steps:[]});
+    return verified && "text" in verified?{...verified,prose:readerProse(result.mensaje,language,"study",verified.text)}:null;
   }
   const view =
     answer.estado === "vista" && m.study

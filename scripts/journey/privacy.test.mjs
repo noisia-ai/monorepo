@@ -34,6 +34,23 @@ test("reject private fields in JSON, SSR and React flight chunks", () => {
   assert.throws(() => inspectPayload('{"note":"secret-run"}', ["secret-run"]), /identifier/);
 });
 
+test("client chat rejects private details in answers, errors and compressed hydration",async()=>{
+  const {gzipSync}=await import("node:zlib");
+  for(const token of ["muestra","embudo","κ","cobertura interna","total analizado","procesadas",
+      "prompts","costs","estimación","estimada","estimaciones","presupuesto","ceiling","límite de gasto","token count","run_ids","tope","id de corrida","runId","sample_size","internalCoverage",
+      "totalProcessed","funnel","analysisRunId","estimated_micro_usd","cap","kappa","budget"]){
+    for(const field of ["text","error","prose"]){
+      const body=JSON.stringify({[field]:"Result · "+token+" 72"});
+      const encoded=gzipSync(body).toString("base64");
+      const record="b:T"+encoded.length.toString(16)+","+encoded;
+      const flight=value=>"<script>self.__next_f.push("+JSON.stringify([1,value])+")</script>";
+      for(const content of [body,flight(record.slice(0,17))+flight(record.slice(17))])
+        assert.throws(()=>inspectPayload(content),/private/,token);
+    }
+  }
+  inspectPayload(JSON.stringify({text:"The delivery improved",steps:[]}));
+});
+
 test("allow only public metric counts, redacted fields and date ranges", () => {
   inspectPayload(
     '{"coverage":{"mentions":20,"date_from":"2026-12-01"},"assigned_unique":null,"generation_id":"safe"}',

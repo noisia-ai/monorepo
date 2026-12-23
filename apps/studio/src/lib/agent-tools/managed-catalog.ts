@@ -118,6 +118,7 @@ export function studyTools(actor:Actor,legacyEdition=false):CustomTool[]{
 }
 
 export type ToolMemory = {
+  briefField?:{turn:string;field:string};
   fileResult?:{turn:string;data:import("./sandbox").Aggregate};
   readPlan?:{turn:string;plan:import("./insights/plan").Plan};
   prepare?:string;

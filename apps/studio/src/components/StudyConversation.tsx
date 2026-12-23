@@ -24,10 +24,12 @@ type Answer = Extract<StudyReply, { text: string }>;
 type Exchange = { key: string; question: string; answer: StudyReply };
 export function StudyConversation({
   team,
+  brief=false,
   ask,
   onResult,
 }: {
   team: boolean;
+  brief?:boolean;
   ask: AskStudy;
   onResult: (reply: Answer) => Promise<void>;
 }) {
@@ -39,13 +41,14 @@ export function StudyConversation({
   const [copied, copy] = useState("");
   const attachment = useRef<HTMLInputElement>(null);
   const last = messages.at(-1)?.answer;
-  const paused = last && "paused" in last;
+  const pending = brief && !team && last && "waiting" in last ? messages.at(-1) : undefined;
+  const paused = team && last && "paused" in last;
   async function submit() {
-    const question = paused ? t("resume") : text.trim();
+    const question = pending?.question ?? (paused ? t("resume") : text.trim());
     if (locked.current || !question) return;
     locked.current = true;
     sending(true);
-    const key = crypto.randomUUID();
+    const key = pending?.key ?? crypto.randomUUID();
     const fragment = window.location.hash;
     let answer: StudyReply = null;
     try {
@@ -72,13 +75,15 @@ export function StudyConversation({
       locked.current = false;
       sending(false);
     }
-    set((previous) => [...previous.slice(-11), { key, question, answer }]);
+    set((previous) => [...previous.filter(item=>item.key!==key).slice(-11), { key, question, answer }]);
   }
   const history = messages.map(({ key, question, answer }) => (
     <UiStack key={key}>
       <UiMessage author="person">{question}</UiMessage>
       {!answer ? (
         <UiNotice tone="warning">{t("unavailable")}</UiNotice>
+      ) : "waiting" in answer || (!team && "paused" in answer) ? (
+        <UiNotice>{t("waiting")}</UiNotice>
       ) : "paused" in answer ? (
         <UiStep state="paused" title={t("paused")} />
       ) : (
@@ -114,21 +119,21 @@ export function StudyConversation({
       )}
     </UiStack>
   ));
-  const action = <UiButton type="submit" variant="primary" busy={busy} disabled={busy || (!paused && !text.trim())}>
-    {t(paused ? "resume" : "send")}
+  const action = <UiButton type="submit" variant="primary" busy={busy} disabled={busy || (!pending && !paused && !text.trim())}>
+    {t(pending ? "checkAnswer" : paused ? "resume" : "send")}
   </UiButton>;
   return (
     <UiSheet>
-      <UiSection title={t("title")}>
-        <UiStack as="section" narrow label={t("title")}>
-          <UiMessage author="agent">{t(team ? "team" : "client")}</UiMessage>
+      <UiSection title={t(brief?"briefTitle":"title")}>
+        <UiStack as="section" narrow label={t(brief?"briefTitle":"title")}>
+          <UiMessage author="agent">{t(brief?"briefIntro":team ? "team" : "client")}</UiMessage>
           {history.length > 1 && <UiDisclosure title={t("earlier")}>{history.slice(0, -1)}</UiDisclosure>}
           {history.at(-1)}
           {copied === "failed" && <UiNotice tone="warning">{t("clipboard")}</UiNotice>}
           {busy && <UiStep state="working" title={t("busy")} />}
           <form onSubmit={(event) => { event.preventDefault(); void submit(); }}>
             <UiStack>
-              {!paused && <UiField label={t("label")} htmlFor="study-message">
+              {!paused && !pending && <UiField label={t("label")} htmlFor="study-message">
                 <UiTextInput id="study-message" value={text} onChange={write} maxLength={1500} disabled={busy} />
               </UiField>}
               {team ? <UiAttach ref={attachment} accept=".csv,text/csv" disabled={busy || !!paused}

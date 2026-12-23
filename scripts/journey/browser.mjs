@@ -437,6 +437,7 @@ export async function readBrief(client, links, run) {
   await visit(links[role === "admin" ? "reader" : "admin"], "Review brief", "02-other-link");
   await main.getByText("This revision is unavailable. Check your access.", { exact: true }).waitFor();
   assert.ok(!(await main.innerText()).includes("Group " + run));
+  assert.equal(await main.locator("#study-message").count(),0);
   await ready(path, "Review brief", "02-wrong-person");
   await visit(links[role], "Review brief", "02-review");
   await main.getByText("Revision 7", { exact: true }).waitFor();
@@ -444,6 +445,15 @@ export async function readBrief(client, links, run) {
   assert.equal(await client.button("Share revision").count(), 0);
   assert.equal(await client.button("Create link").count(), 0);
   await ready(path, "Review brief", "02-open");
+  const conversation=main.getByRole("region",{name:"Ask about this brief"});
+  await conversation.locator("#study-message").fill("Which business question did we share?");
+  await client.press(conversation.getByRole("button",{name:"Send message"}));
+  const answer=conversation.getByText("What brings people back and what makes them leave?",{exact:true});
+  await answer.waitFor();
+  await answer.scrollIntoViewIfNeeded();
+  assert.doesNotMatch(await conversation.innerText(),/Private prompt|run_id|Continue/);
+  await client.verify();
+  await client.snap("02-client-brief");
 }
 
 export async function listening(actor, base, run, count, team) {
@@ -475,7 +485,9 @@ export async function listening(actor, base, run, count, team) {
   await main.locator("#ask-noisia textarea").fill("How many mentions are in the current overview?");
   await press(button("Ask"));
   if(role!=="team"){
-    await main.getByText("This question is paused. You can continue.").waitFor();
+    await main.getByText("Your question is waiting for the team.").waitFor();
+    assert.equal(await button("Continue").count(),0);
+    await actor.snap("06-client-waiting");
     assert.equal(await main.getByText(/A client question is paused/).count(),0);
     await team.page.bringToFront();
     await team.visit(overview,"Overview","06-"+role+"-paused");
@@ -484,7 +496,7 @@ export async function listening(actor, base, run, count, team) {
     await team.press(pending.getByRole("button",{name:"Continue",exact:true}));
     await pending.waitFor({state:"detached"});
     await page.bringToFront();
-    await press(main.locator("#ask-noisia").getByRole("button",{name:"Continue",exact:true}));
+    await press(main.locator("#ask-noisia").getByRole("button",{name:"Check answer",exact:true}));
   }
   await main.getByText("Overview recorded " + count + " mentions.", { exact: true }).waitFor();
   if(role==="team"){

@@ -30,6 +30,7 @@ import { isSignalListeningEnabled } from "@/lib/data-os/signal-listening-api";
 import { isSignalWorkspaceApiEnabled } from "@/lib/data-os/serving";
 import { draft } from "../study-preview/delivery";
 import { measure } from "../study-preview/evidence";
+import { publishedCopy } from "./client-reading";
 import { visibleProse, modelProse } from "./conversation-prose";
 import { editionSchema, editable, revise } from "../study-preview/author";
 import { compileStudy } from "../study-preview/document";
@@ -169,7 +170,7 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
       const slide=choices[i];
       check(slide,"sin_datos");
       const texto=[slide.title,...slide.blocks.flatMap(b=>[...Object.values(b.text),...Object.values(b.values).map(v=>v.text)]),slide.footnote].filter(Boolean).join(" · ").slice(0,2000);
-      check(visibleProse(texto),"sin_acceso");
+      check(publishedCopy(texto),"sin_acceso");
       return {estado:"lectura",texto,pagina:i+1};
     }
     const reader = present(result);

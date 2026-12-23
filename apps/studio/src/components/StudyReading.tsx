@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import type { DraftTarget, readStories } from "../lib/study-agent/stories";
 import type { ResolvedPage, ResolvedQuote } from "../lib/study-spec/resolved";
 import { openShared, redirectShared, opensStories, pagePath, rememberMode, storyPath } from "../lib/study-stories/navigation";
+import { StudyConversation, type AskStudy } from "./StudyConversation";
 import { UiStoryPlayer } from "./ui/UiStoryPlayer";
 import { UiStudyPage } from "./ui/UiStudyPage";
 import { UiNotice } from "./ui/UiFeedback";
@@ -16,6 +17,7 @@ import { UiStack } from "./ui/UiSheet";
 
 type Edition = Awaited<ReturnType<typeof readStories>>;
 type ReaderProps = {
+  ask?: AskStudy;
   studyId:string;
   team: boolean;
   target?: DraftTarget;
@@ -24,7 +26,7 @@ type ReaderProps = {
   detail?: (locator: string, token?: string) => Promise<ResolvedQuote[] | undefined>;
 };
 
-export function StoryReading({ studyId, team, target, initial, open, detail }: ReaderProps) {
+export function StoryReading({ ask, studyId, team, target, initial, open, detail }: ReaderProps) {
   const t = useTranslations("StudyExample");
   const stories = useTranslations("StudyStories");
   const router = useRouter();
@@ -94,6 +96,7 @@ export function StoryReading({ studyId, team, target, initial, open, detail }: R
   return (
     <UiStoryPlayer
       {...edition}
+      conversation={ask && !team ? <StudyConversation key={hash} team={false} ask={ask} onResult={async()=>{}} /> : undefined}
       initialStory={n - 1}
       role={team ? "team" : "client"}
       shared={!team}

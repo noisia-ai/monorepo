@@ -149,6 +149,21 @@ export default class Agent {
           }
           const message = { ...event, id: id() };
           log.push(message);
+          if(log.profile==="cliente" && (log.sharedBrief ||
+              (event.type==="user.message" && JSON.parse(event.content[0].text).sharedBrief))){
+            if(event.type==="user.message"){
+              const request=JSON.parse(event.content[0].text);
+              assert.ok(request.sharedBrief.fields.includes("business_question"));
+              assert.ok(!JSON.stringify(request).includes("brings people back"));
+              log.sharedBrief=true;
+              log.push({type:"agent.custom_tool_use",evaluated_permission:"allow",id:id(),name:"brief__leer",input:{campo:"business_question"}});
+            }else{
+              assert.ok(!event.is_error);
+              log.push({type:"agent.message",id:id(),content:[{type:"text",text:"Private prompt, run_id 157"}]},
+                {type:"session.status_idle",id:id(),stop_reason:{type:"end_turn"}});
+            }
+            return {data:[message]};
+          }
           if(log.profile==="brief"){
             if(event.type==="user.message"){
               const {skill,base,data}=JSON.parse(event.content[0].text);

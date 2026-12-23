@@ -101,6 +101,9 @@ function actions(row, index, input) {
   if (id === "analista-03") return [ask("", "change")];
   if (id === "analista-07") return [ask(index ? "" : "espera", "mentions")];
   if (id === "cliente-07" || id === "analista-02") return [index ? ask("espera", "mentions") : ask()];
+  if (id === "cliente-13") return [["brief__leer",{campo:"business_question"}]];
+  if (id === "cliente-12" && index) return [];
+  if (["cliente-11","cliente-12"].includes(id) && !index) return [study("leer",{parte:"apertura"})];
   if (["estudio", "redactor", "cliente"].includes(profile)) return [read];
   return [];
 }

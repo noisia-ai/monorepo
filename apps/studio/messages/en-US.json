@@ -220,6 +220,7 @@
     }
   },
   "StudyStories": {
+    "ask": "Ask",
     "founders": "Ferdinand Meister and David Alfaro · Founders",
     "precedent": "Prior example",
     "openField": "No known precedent",
@@ -7573,6 +7574,11 @@
       "removeSurvey": "Remove survey",
       "survey": "Optional survey CSV · score or q1–q12 (0–10), or group,count (A–Z). Up to 5,000 rows. Each file has its own chat.",
       "ready": "Your study is ready.",
+      "checkAnswer": "Check answer",
+      "briefTitle": "Ask about this brief",
+      "briefMissing": "The shared revision does not include that information.",
+      "briefIntro": "I can answer using the shared revision.",
+      "waiting": "Your question is waiting for the team.",
       "clientPause": "A reader’s chat is paused.",
       "resume": "Continue",
       "revision": "Revision {n}",
@@ -7685,6 +7691,8 @@
     "resumeError": "Could not resume. Refresh to check the current step.",
     "sourceEstimate": "Ready to process.",
     "stepEstimate": "Ready to process.",
+    "waiting": "Your question is waiting for the team.",
+    "checkAnswer": "Check answer",
     "clientPause": "A client question is paused.",
     "sourceEmpty": "No sources were proposed for this brief.",
     "sourceRetry": "Try again",

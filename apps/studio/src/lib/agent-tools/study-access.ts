@@ -1,3 +1,4 @@
+import { featureEnabled } from "../business-features";
 import { managedSettings } from "./managed-transport";
 import { digest } from "./contract";
 
@@ -17,4 +18,9 @@ export function studyAccess(team: boolean, lookup: Lookup = managedSettings) {
     ask: !!read(team ? "estudio" : "cliente"),
     release: team ? read("cliente") : undefined,
   };
+}
+
+export async function briefChatAccess(organization:string|null,enabled=featureEnabled,lookup:Lookup=managedSettings){
+  if(!organization || !studyAccess(false,lookup).ask)return false;
+  return enabled("questions",organization);
 }

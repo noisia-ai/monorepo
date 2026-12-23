@@ -220,6 +220,7 @@
     }
   },
   "StudyStories": {
+    "ask": "Preguntar",
     "founders": "Ferdinand Meister y David Alfaro · Fundadores",
     "precedent": "Precedente",
     "openField": "Terreno libre",
@@ -7573,6 +7574,11 @@
       "removeSurvey": "Quitar encuesta",
       "survey": "Encuesta CSV opcional · score o q1–q12 (0–10), o group,count (A–Z). Hasta 5,000 filas. Cada archivo tiene su propio chat.",
       "ready": "Tu estudio está listo.",
+      "checkAnswer": "Consultar respuesta",
+      "briefTitle": "Pregunta sobre este brief",
+      "briefMissing": "La revisión compartida no incluye ese dato.",
+      "briefIntro": "Puedo responder con la revisión compartida.",
+      "waiting": "Tu pregunta está en espera del equipo.",
       "clientPause": "El chat de un lector está en pausa.",
       "resume": "Continuar",
       "revision": "Revisión {n}",
@@ -7685,6 +7691,8 @@
     "resumeError": "No se pudo continuar. Actualiza para consultar el paso vigente.",
     "sourceEstimate": "Listo para procesar.",
     "stepEstimate": "Listo para procesar.",
+    "waiting": "Tu pregunta está en espera del equipo.",
+    "checkAnswer": "Consultar respuesta",
     "clientPause": "Una pregunta del cliente está en pausa.",
     "sourceEmpty": "El agente no propuso fuentes para este brief.",
     "sourceRetry": "Volver a intentar",

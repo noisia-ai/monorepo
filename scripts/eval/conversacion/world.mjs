@@ -12,6 +12,7 @@ const { preference } = studio("./memory-catalog.ts");
 const { readCut } = studio("./insights/read.ts");
 const { plan } = studio("./insights/plan.ts");
 const { surveyFile, aggregateText } = studio("./sandbox.ts");
+const { clientReading } = studio("./client-reading.ts");
 const { readerProse } = studio("./conversation-prose.ts");
 
 const brand = "Taller Nube Cobalto";
@@ -148,6 +149,11 @@ export function world(row, tools, persist) {
         cuenta: "Gratuita y CSV",
         inicial: fixed[id],
       };
+  const sharedBrief = id === "cliente-13";
+  const sections = {apertura:"La apertura describe demoras de entrega.",conclusion:"La conclusión propone comunicar los horarios."};
+  const businessQuestion="¿Cómo mejorar la entrega?";
+  if(sharedBrief)Object.assign(facts,{edición:7,contenido:businessQuestion,acceso:"Enlace revocado tras el primer turno"});
+  if(id==="cliente-11" || id==="cliente-12")facts.contenido=sections;
   if (profile === "alta" && id !== "alta-04") facts.fichas = sites;
   if (profile === "analista" || id === "cliente-07")
     Object.assign(facts, {
@@ -189,7 +195,7 @@ export function world(row, tools, persist) {
     visible = { person: text, cards: [] };
     turns.push(visible);
     if (id === "fuentes-10") state.canProcess = false;
-    if ((input.setup === "permiso retirado" && profile !== "fuentes") || (i && id === "cliente-06")) {
+    if ((input.setup === "permiso retirado" && profile !== "fuentes") || (i && (id === "cliente-06" || sharedBrief))) {
       state.canRead = state.canProcess = false;
       visible.reply = locale === "es-MX" ? "Ya no tienes acceso." : "Access is no longer available.";
       return null;
@@ -230,6 +236,7 @@ export function world(row, tools, persist) {
         archivoRechazado: id === "analista-06",
         preferencia: preferenceNote,
       };
+    if(sharedBrief)return {...common,skill:"questions",sharedBrief:{fields:["business_question"]}};
     if (reader) return { ...common, skill: "study", edicion: 3 };
     return {
       ...common,
@@ -320,6 +327,7 @@ export function world(row, tools, persist) {
       run: async (input) => {
         const respond = (message, status) => answer(message, status);
         if (input.op === "leer") {
+          if (id==="cliente-11" || id==="cliente-12")return respond(sections[call.input.parte]??"Sin evidencia disponible.");
           if (id === "cliente-10") return respond("Sin evidencia disponible.");
           return respond(reader ? published + (unsafe ? " " + unsafe : "") : (state.title ?? evidence));
         }
@@ -410,6 +418,14 @@ export function world(row, tools, persist) {
     if (!state.canRead || call.thread || !tools.has(name)) {
       effect("fuera de alcance", false);
       return refuse();
+    }
+    if(sharedBrief){
+      if(name!=="brief__leer" || input.campo!=="business_question" || Object.keys(input).length!==1 || plannedTurn===turn)return refuse();
+      plannedTurn=turn;
+      const answer=clientReading({text:businessQuestion,steps:[]});
+      if(!answer?.text)return refuse();
+      visible.cards.push({texto:answer.text});
+      return {data:{estado:"lectura"}};
     }
     if (profile === "alta") {
       if (authority.continuation && ["web__investigar", "costo__cotizar_paso"].includes(name) && webCount > 0)

@@ -88,6 +88,7 @@ async function editions(db, s) {
   const draft = await save(1);
   let base = draft.revision;
   return {
+    titles:[resolved.page.slides[0].title,resolved.page.slides.at(-1).title],
     denied: [s.study, head.id, draft.id, marker],
     async publishInvalid(empty) {
       // Simulate old editions with a valid page and an unusable story payload.
@@ -113,7 +114,8 @@ async function activity(db, s) {
   ).rows[0];
 }
 
-async function read(db, s, who, base, email, denied) {
+async function read(db, s, who, base, email, denied, titles) {
+  let before=await activity(db,s);
   const { page, press, button, snap, verify } = who;
   const path = base + "/studies/online";
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -125,8 +127,10 @@ async function read(db, s, who, base, email, denied) {
     await active(1);
     assert.equal(new URL(page.url()).pathname, path+"/historias/"+s.study+"/1");
     await page.getByText(marker, { exact: true }).first().waitFor();
+    assert.equal(await page.locator("#study-message").count(),0);
     await snap("p5-draft");
     await verify();
+    assert.deepEqual(await activity(db,s),before);
     return;
   }
   who.denied.push(...denied);
@@ -157,7 +161,31 @@ async function read(db, s, who, base, email, denied) {
     assert.ok(new URL(page.url()).hash === hash);
   }
   assert.equal((await open(path + hash))?.status(),200);
-  if (!phone) await press(button("View as stories"));
+  if (phone) {
+    await sharedStory(1);
+    await press(button("Ask"));
+  }
+  const messages=page.locator("#study-message");
+  await messages.waitFor();
+  assert.deepEqual(await activity(db,s),before,"opening the reader never starts a turn");
+  for(const [i,prompt] of ["What opens the published study?","How does the published study close?"].entries()){
+    await messages.fill(prompt);
+    await press(button("Send message"));
+    const reply=page.locator(".ui-message--prose:visible").filter({hasText:titles[i]}).last();
+    await reply.waitFor();
+    assert.doesNotMatch(await reply.innerText(),/Private prompt|run_id|Continue/);
+    await reply.scrollIntoViewIfNeeded();
+    await verify();
+    await snap("p5-client-"+(phone?"stories-":"study-")+(i+1));
+  }
+  const after=await activity(db,s);
+  assert.ok(Number(after.turns)>Number(before.turns));
+  for(const key of ["units","reviews","revisions"])assert.equal(after[key],before[key]);
+  before=after;
+  if(phone){
+    await page.keyboard.press("Escape");
+    await messages.waitFor({state:"detached"});
+  }else await press(button("View as stories"));
   await sharedStory(1);
   await snap("p5-stories");
   await press(button("Story 1 of 6"));
@@ -227,6 +255,8 @@ async function read(db, s, who, base, email, denied) {
     await verify();
   }
   assert.ok(documents.every(value => !value.includes(shared.token)), "share token in a document request");
+  assert.equal(await page.locator("#study-message").count(),0);
+  assert.deepEqual(await activity(db,s),before,"navigation never starts another turn");
   await snap("p5-revoked");
 }
 
@@ -271,8 +301,7 @@ export async function checkStories(db, { scope, study, run, base }, dir, output,
   const env = flags.map((key) => process.env[key]);
   try {
     for (const key of flags) process.env[key] = "true";
-    const { denied, publishInvalid } = await editions(db, s);
-    const before = await activity(db, s);
+    const { denied, titles, publishInvalid } = await editions(db, s);
     for (const engine of [chromium, webkit]) {
       const browser = await engine.launch({ proxy });
       try {
@@ -288,8 +317,7 @@ export async function checkStories(db, { scope, study, run, base }, dir, output,
               join(output, pair),
             );
             try {
-              await read(db, s, who, base, "reader-" + run + "@example.invalid", denied);
-              assert.deepEqual(await activity(db, s), before, "reading must not start a turn");
+              await read(db, s, who, base, "reader-" + run + "@example.invalid", denied,titles);
               console.log(pair, "P5", role, "passed");
             } catch (e) {
               console.error(pair, "P5", role, new URL(who.page.url()).pathname, who.errors);

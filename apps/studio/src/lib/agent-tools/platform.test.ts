@@ -50,7 +50,7 @@ test("the deployed catalogs match the active contracts and isolate the recipient
       assert.deepEqual(definition.skills, []);
       assert.deepEqual(
         definition.tools.map((t) => t.name),
-        ["estudio__leer", "datos__consultar", "brief__proponer_cambio"],
+        ["estudio__leer", "datos__consultar", "brief__leer", "brief__proponer_cambio"],
       );
     } else {
       assert.ok(native);
@@ -107,7 +107,7 @@ test("the deployed catalogs match the active contracts and isolate the recipient
     const delivered: string[] = [];
     for await (const event of api.events("simulation")) {
       assert.ok(event.kind === "tool" && !event.native && names.has(event.name));
-      if (id === "cliente") assert.ok(["estudio__leer","datos__consultar"].includes(event.name));
+      if (id === "cliente") assert.ok(["estudio__leer","datos__consultar","brief__leer"].includes(event.name));
       if (id === "redactor") assert.ok(["estudio__leer","estudio__componer"].includes(event.name));
       delivered.push(event.id);
     }
