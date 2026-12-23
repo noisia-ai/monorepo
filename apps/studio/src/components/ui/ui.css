@@ -1732,7 +1732,7 @@
     grid-template-columns: minmax(0, var(--ui-layout-form)) minmax(min(40%, var(--ui-layout-assistant)), var(--ui-layout-detail));
   }
 }
-@media (min-width: 1440px) {
+/* @detail */ @media (min-width: 1440px) {
   .ui-content[data-measure=conversation]:has(.ui-split) { max-width: none; }
   .ui-content[data-measure=conversation] .ui-split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .ui-form-grid--cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--ui-layout-sample)), 1fr)); }
