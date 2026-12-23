@@ -13,6 +13,8 @@ test("reconciliation follows an active grant, while proposals require the team's
   const db = await database.connect();
   try {
     await db.query("BEGIN");
+    // CI puts public before pg_temp. Resolve the synthetic relations only in this transaction.
+    await db.query("SET LOCAL search_path = pg_temp, public, extensions");
     const { first, second, foreign, actors } = await createProcessingPolicyIdentitiesV1({ database, scoped: db });
     for (const table of ["signal_semantic_context_generations", "brand_engagements",
       "signal_mass_labeling_topics", "signal_listening_configurations"]) {
