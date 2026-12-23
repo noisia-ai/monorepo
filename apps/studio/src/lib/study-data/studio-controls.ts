@@ -1,0 +1,72 @@
+import { readFileSync, readdirSync } from "node:fs";
+import { join, relative, sep } from "node:path";
+import ts from "typescript";
+
+export type Finding = { file:string; line:number; rule:string; value:string };
+
+const raw = new Set(["input","select","textarea","button"]);
+const designProperty = /^(?:\w*[Cc]olor|background|fontSize|margin\w*|padding\w*|fill|stroke)$/;
+const color = /(?<![\w/&])(?:#[\da-f]{3}(?:[\da-f]{1}|[\da-f]{3}|[\da-f]{5})?\b|rgba?\s*\()/ig;
+const arbitrary = /(?:^|[\s:"'`])(!?(?:[\w-]+-)?\[[^\]]*(?:#[a-f0-9]{3,8}\b|(?:rgb|hsl|oklch)a?\(|-?(?:\d*\.)?\d+(?:r?em|px|pt|ch|ex|[dsl]?v[wh]|%|cm|mm|in|fr))[^\]]*\])/ig;
+
+export function studioFindings(file:string, source:string):Finding[] {
+  const tree=ts.createSourceFile(file,source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
+  const issues:Finding[]=[];
+  function report(node:ts.Node, rule:string, value:string) {
+    issues.push({file,line:tree.getLineAndCharacterOfPosition(node.getStart(tree)).line+1,rule,value});
+  }
+  // Check the possible values, not literals in the condition or token index.
+  function literal(value:ts.Expression):boolean {
+    if (ts.isParenthesizedExpression(value) || ts.isAsExpression(value) || ts.isSatisfiesExpression(value) ||
+        ts.isNonNullExpression(value) || ts.isTypeAssertionExpression(value)) return literal(value.expression);
+    if (ts.isConditionalExpression(value)) return literal(value.whenTrue) || literal(value.whenFalse);
+    if (ts.isBinaryExpression(value)) {
+      if (value.operatorToken.kind===ts.SyntaxKind.AmpersandAmpersandToken) return literal(value.right);
+      return literal(value.left) || literal(value.right);
+    }
+    if (ts.isNumericLiteral(value) || ts.isPrefixUnaryExpression(value) && ts.isNumericLiteral(value.operand)) return true;
+    if (ts.isStringLiteralLike(value)) return !/^(?:var\(--ui-[a-z0-9-]+\)|inherit|currentColor)$/i.test(value.text);
+    if (ts.isTemplateExpression(value))
+      return value.head.text.trim()!=="" || value.templateSpans.some(span=>literal(span.expression) || span.literal.text.trim()!=="");
+    return false;
+  }
+  function checkStyle(node:ts.Node) {
+    if(ts.isPropertyAssignment(node)){
+      const key=ts.isComputedPropertyName(node.name)?node.name.expression:node.name;
+      const name=ts.isIdentifier(key)||ts.isStringLiteralLike(key)?key.text:"";
+      if(designProperty.test(name) && literal(node.initializer)) report(node,"style",node.getText(tree));
+    }
+    ts.forEachChild(node,checkStyle);
+  }
+  function visit(node:ts.Node) {
+    if(ts.isJsxOpeningElement(node)||ts.isJsxSelfClosingElement(node)){
+      const name=node.tagName.getText(tree);
+      if(raw.has(name))report(node,"native",node.getText(tree).replace(/\s+/g," "));
+    }
+    if(ts.isJsxAttribute(node)){
+      const name=node.name.getText(tree);
+      if(name==="style" && node.initializer)checkStyle(node.initializer);
+      if(name==="data-ui-control" || name==="data-ui-heading")report(node,"marker",name);
+    }
+    if(ts.isStringLiteralLike(node)||ts.isTemplateHead(node)||ts.isTemplateMiddle(node)||ts.isTemplateTail(node)||ts.isJsxText(node)) {
+      for(const match of node.text.matchAll(color))report(node,"color",match[0]);
+      for(const match of node.text.matchAll(arbitrary))report(node,"utility",match[1]!);
+    }
+    ts.forEachChild(node,visit);
+  }
+  visit(tree);
+  return issues;
+}
+
+export function scanStudio(root:string) {
+  const findings:Finding[]=[];
+  function walk(dir:string) {
+    for(const entry of readdirSync(dir,{withFileTypes:true})){
+      const path=join(dir,entry.name), file=relative(root,path).split(sep).join("/");
+      if(entry.isDirectory() && file!=="components/ui")walk(path);
+      if(entry.isFile() && file.endsWith(".tsx"))findings.push(...studioFindings(file,readFileSync(path,"utf8")));
+    }
+  }
+  walk(root);
+  return findings;
+}

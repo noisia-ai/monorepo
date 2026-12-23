@@ -1,5 +1,6 @@
 "use client";
 
+import { UiSection } from "@/components/ui/UiSheet";
 import { useEffect, useRef, useState } from "react";
 import type { OperationView } from "@/lib/api/operation-view";
 import type { IncrementalEditorialQuote } from "@/lib/data-os/incremental-editorial-quote";
@@ -84,7 +85,7 @@ export function WorkspaceIncrementalEditorialControls({ status, canSubmit, canRe
       workspace_incremental_editorial_forbidden: "permission",
       workspace_incremental_editorial_source_stale: execution.is_current ? "changed" : null
     } as Record<string, "budgetUnavailable" | "permission" | "changed" | null>)[execution.renewal.blocked_reason ?? ""] : null;
-  return <div className="admin-drawer-form" data-incremental-editorial style={{ borderTop: "1px solid var(--workspace-border)", paddingTop: 16 }}>
+  return <UiSection><div className="admin-drawer-form" data-incremental-editorial>
     <strong>{t("title")}</strong>
     {!operation && !execution ? <p className="admin-drawer-form__hint">{t("body")}</p> : null}
     {prep?.preparation && (prep.preparation.status !== "ready" || !operation && !execution) ? <p role="status">{t(`preparation.${prep.preparation.status}`)}</p> : null}
@@ -161,5 +162,5 @@ export function WorkspaceIncrementalEditorialControls({ status, canSubmit, canRe
         </> : null}
       </div>
     </details> : null}
-  </div>;
+  </div></UiSection>;
 }
