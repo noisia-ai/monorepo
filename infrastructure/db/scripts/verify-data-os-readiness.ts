@@ -576,7 +576,8 @@ async function verifyImplementationContracts(repoRoot: string) {
     join(repoRoot, "apps", "studio", "src", "app", "api", "data-os", "pulse", "[outputId]", "corpus", "route.ts"),
     "utf8"
   );
-  const serving = await readFile(join(repoRoot, "apps", "studio", "src", "lib", "data-os", "serving.ts"), "utf8");
+  const serving = await readFile(join(repoRoot, "apps", "studio", "src", "lib", "data-os", "serving.ts"), "utf8")
+    + await readFile(join(repoRoot, "infrastructure", "db", "studio-corpus-serving.ts"), "utf8");
   const studioDataOsQueue = await readFile(join(repoRoot, "apps", "studio", "src", "lib", "queue", "data-os.ts"), "utf8");
   const studioDataOsQueueTest = await readFile(join(repoRoot, "apps", "studio", "src", "lib", "queue", "data-os.test.ts"), "utf8");
   const dataOsContract = await readFile(join(repoRoot, "packages", "query-engine", "src", "data-os.ts"), "utf8");
