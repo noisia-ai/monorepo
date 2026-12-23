@@ -86,3 +86,21 @@ test("a finished study opens in a single panel and keeps the collected quote wit
     element.remove();
   }
 });
+
+test("two periods remain visible and a published edition wins only within its period", async () => {
+  const { groupStudyVersions } = await import("../../components/signal-v2/SignalFinishedStudies");
+  const march = { start_at: "2026-03-01T00:00:00Z", end_at: "2026-04-01T00:00:00Z" };
+  const a = { id: "a", name: "Study", status: "completed", completed_at: null, period: march };
+  const b = { ...a, id: "b", period: { ...march, start_at: "2026-03-15T00:00:00Z" } };
+  const c = { ...a, id: "c", name: "STUDY", edition: "published" as const };
+  const { current, previous } = groupStudyVersions([a,b,c], "en-US");
+  assert.deepEqual(current.map(row => row.id), ["c","b"]);
+  assert.deepEqual(previous.map(row => row.id), ["a"]);
+});
+
+test("both study entry points pass the authorized workspace time zone to the reader", async () => {
+  for (const route of ["(app-workspace)/brands/[slug]/studies", "(app-brand)/brands/[slug]/studies/[id]"]) {
+    const code = await readFile(new URL("../../app/" + route + "/page.tsx", import.meta.url), "utf8");
+    assert.match(code, /<SignalFinishedStudies[^>]+timezone=\{brand\.workspace\.timezone\}/);
+  }
+});

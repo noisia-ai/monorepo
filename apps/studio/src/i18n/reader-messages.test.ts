@@ -38,6 +38,7 @@ for(const locale of ["en-US","es-MX"])test("shared catalog excludes team copy in
   check(body,"");
   assert.deepEqual(seen.sort(),keys);
   assert.equal(body.Studies.stopped,undefined);
+  assert.ok(body.StudyPages.previousVersions);
   assert.equal(body.SignalV2.workspaceTopics.consumers.teamBase,undefined);
   assert.equal(body.SignalV2.topicsNarratives.insights.sampleMeta,undefined);
   assert.equal(body.Mfp?.fullEstimate,undefined);

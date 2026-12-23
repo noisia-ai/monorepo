@@ -184,10 +184,15 @@ test("the period of a study is two days a person means in full, sent as the inst
   assert.ok(Date.parse(period.start_at) < Date.parse(period.end_at));
 
   // Two studies of the same name are told apart by the hour; one of its own name shows the day only.
-  const studies = [{ name: "A" }, { name: "A" }, { name: "B" }];
-  assert.equal(studyCreatedLabelV1({ name: "A", created_at: "2026-12-11T21:27:38.000Z" }, studies, "11 dic 2026"), "11 dic 2026, 21:27 UTC");
-  assert.equal(studyCreatedLabelV1({ name: "B", created_at: "2026-12-11T21:27:38.000Z" }, studies, "11 dic 2026"), "11 dic 2026");
-  assert.equal(studyCreatedLabelV1({ name: "B", created_at: "2026-12-11T21:27:38.000Z" }, studies, null), "2026-12-11");
+  const studies = [{ name: "A · agente v6" }, { name: "A" }, { name: "B" }];
+  const first = { name: "A", created_at: "2026-12-12T03:27:38.000Z" };
+  const tz = "America/Mexico_City";
+  assert.equal(studyCreatedLabelV1(first, studies, "es-MX", tz), "11 dic 2026, 21:27");
+  assert.equal(studyCreatedLabelV1({ ...first, name: "B" }, studies, "en-US", tz), "Dec 11, 2026");
+  assert.equal(studyCreatedLabelV1({ name: "B", created_at: "2026-12-11-invalid" }, studies, "es-MX", tz), "2026-12-11");
+  const { studyTitle } = await import("./signal-study-api");
+  assert.equal(studyTitle("la entrega · agente v6"), "La entrega");
+  assert.equal(studyTitle("Agents and versions"), "Agents and versions");
 
   const { readFile } = await import("node:fs/promises");
   const screen = await readFile(new URL("../../components/brands/Studies.tsx", import.meta.url), "utf8");

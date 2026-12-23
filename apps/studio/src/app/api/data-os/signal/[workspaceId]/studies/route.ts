@@ -1,3 +1,5 @@
+import { publishedStudyRows } from "@noisia/db/study-revisions";
+import { teamStudyRead } from "@/lib/data-os/study-visibility";
 import { availableStudies } from "@noisia/db/study-revisions";
 import { canApproveAnalysis } from "@/lib/auth/roles";
 import { featureEnabled } from "@/lib/business-features";
@@ -27,12 +29,18 @@ async function access(context: Context) {
 }
 
 /** The studies of the brand, newest first, without their full result. */
-export async function GET(_request: Request, context: Context) {
+export async function GET(request: Request, context: Context) {
   const resolved = await access(context);
   if ("response" in resolved) return resolved.response;
   try {
-    const result = await readSignalStudiesV1({...resolved.access,include_language:resolved.team});
-    if (!resolved.team) return topicResponse(finishedStudiesForClient(result.studies));
+    const team = teamStudyRead(request, resolved.access.workspace_id, resolved.team);
+    const result = await readSignalStudiesV1({...resolved.access,include_language:team});
+    if (!team) {
+      result.studies = await publishedStudyRows(pool, {
+        workspace: resolved.access.workspace_id, organization: resolved.organization, brand: resolved.brandId,
+      }, result.studies);
+      return topicResponse(finishedStudiesForClient(result.studies));
+    }
     // `latest` tells the page to keep reading while a study is still working.
     let book_quote = null;
     const guidedEnabled = await featureEnabled("studies",resolved.organization);

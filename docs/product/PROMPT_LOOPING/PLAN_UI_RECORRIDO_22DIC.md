@@ -36,3 +36,17 @@ Ejecutar las pruebas específicas de cada defecto, comprobar el registro, los ti
 Las pruebas de área pasaron localmente. Para repetir la comparación visual conjunta, copiar los archivos de Studio de cada rama en un directorio desechable partiendo de develop, aplicar sólo sus diferencias y compilar con los dobles de identidad, red y proveedores de journey. Revisar en particular el acceso directo sin permisos, el borrador no publicado, el texto de origen del editor de tópicos y el importe exacto al abrir el editor de topes. Conservar cada rama independiente.
 
 La tabla de la entrega local en PROGRESO.md registra la CI por commit, las capturas antes y después y las superficies reservadas. Los cambios del procesamiento de fuentes, las reglas del motor y las rutas de otros PR se mantienen fuera de este corte.
+
+## Segunda revisión del 22 de diciembre
+
+### Progreso
+El auditor dio por integrados #843, #854, #856 y #857. Se rebasaron #851, #852 y #855 sobre 4d5bf3885 en ese orden y se comprobaron las ocho pruebas del diccionario en cada rama. El orden de entrega es Estudios, Marca y Escucha, Tópicos y Menciones, y después los cruces y las revisiones pendientes. No fusionar. Guardar pruebas y capturas en ui/revision22 del directorio local del auditor y actualizar sus dos secciones de PROGRESO.md.
+
+### Sorpresas y descubrimientos
+La página de acceso sólo redirige. La creación conversacional pedía pertenecer al equipo, mientras que la creación de cliente cuenta con autorización propia. La tabla de organizaciones no declara una zona horaria en el esquema de referencia.
+
+### Registro de decisiones
+La zona de la marca viene del workspace autorizado. Fuera de la marca se lee la preferencia del perfil, la zona de su organización cuando exista y por último America/Mexico_City. Conservar las fechas de calendario y los meses contables sin desplazarlos. Compartir el mismo módulo de fechas entre las ramas que lo necesitan para que cada PR se pueda probar contra develop. Las ediciones se agrupan por título y ambos extremos del periodo.
+
+### Resultado y retrospectiva
+Estudios reprodujo seis fallos en rojo. Pasaron 45 pruebas de Studio y la prueba de publicaciones en db. Para retomar, verificar tipos, lint, registro y journey en el último commit de cada rama, con los fixtures locales de scripts/journey. Contrastar los datos sintéticos del equipo y del cliente a ambos anchos, sin proveedores externos.

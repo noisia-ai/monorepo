@@ -11,6 +11,7 @@ import {UiSheet,UiSection,UiProperties,UiProperty,UiStack} from "../ui/UiSheet";
 import {UiSwitch,UiLabeledInput} from "../ui/UiField";
 import {UiSelectField} from "../ui/primitives/inputs";
 import {UiTable} from "../ui/UiTable";
+import {formatStudioDate} from "../../lib/studio-date";
 import {usageCurrency} from "../../lib/usage-currency";
 import {UiTag} from "../ui/UiTag";
 
@@ -135,7 +136,7 @@ export function OrganizationProcessing({organization,brands,steps,pending,change
     </UiSection>;
 }
 
-export function ReceiptHistory({initial,load}:{initial:Awaited<ReturnType<typeof readBusinessSettings>>;load:(req:SpendingRequest)=>Promise<Spending>}) {
+export function ReceiptHistory({initial,load,timeZone="America/Mexico_City"}:{timeZone?:string;initial:Awaited<ReturnType<typeof readBusinessSettings>>;load:(req:SpendingRequest)=>Promise<Spending>}) {
   const t=useTranslations("AccountFeatures");
   const [notice,setNotice]=useState("");
   const locale=useLocale();
@@ -183,7 +184,7 @@ export function ReceiptHistory({initial,load}:{initial:Awaited<ReturnType<typeof
         {loading && <span role="status">{t("loading")}</span>}
         {receipt && detail && <UiTable caption={org(receipt.organization)+" · "+receipt.month}
           columns={[{label:t("date")},{label:t("function")},{label:t("total"),numeric:true}]}
-          state={detail.receipts.length?undefined:t("empty")} rows={detail.receipts.map((r,index)=>({key:String(index),cells:[r.at,t(r.feature+".name"),usd(BigInt(r.amount))]}))}/>}
+          state={detail.receipts.length?undefined:t("empty")} rows={detail.receipts.map((r,index)=>({key:String(index),cells:[formatStudioDate(r.at,{locale,timeZone,style:"datetime"}),t(r.feature+".name"),usd(BigInt(r.amount))]}))}/>}
         {receipt && detail && pager(detail,receipt)}
       </UiSection>
     </>;

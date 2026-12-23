@@ -16,6 +16,7 @@ export default async function StudySettingsPage({ params }: { params: Promise<{ 
   });
   return (
     <StyleSettings
+      timeZone={brand.workspace?.timezone}
       initial={initial}
       action={editStyle.bind(null, slug)}
       locale={await getLocale()}

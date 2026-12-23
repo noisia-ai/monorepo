@@ -1,8 +1,8 @@
 "use client";
 
 import Image from "next/image";
-import { formatSignalEvidenceDateV1 } from "../../components/signal-v2/signal-evidence-date";
-import { useState, useSyncExternalStore } from "react";
+import { formatStudioDate } from "../studio-date";
+import { useState } from "react";
 import { UiPage } from "../../components/ui/primitives/surfaces";
 import { UiButton } from "../../components/ui/UiButton";
 import { UiField, UiTextArea, UiTextInput, UiSwitch } from "../../components/ui/UiField";
@@ -28,7 +28,7 @@ import { editorialDefaults } from "./rules";
 
 type View = Screen["active"][number];
 type Words = Record<string, string>;
-type Props = { initial: Screen; action: StyleAction; locale: string; words: Words };
+type Props = { timeZone?: string; initial: Screen; action: StyleAction; locale: string; words: Words };
 const colors = ["background", "ink", "muted", "up", "down"] as const;
 function patchLabels(change: Changes, t: (key: string) => string) {
   return Object.entries(change.tokens ?? {}).flatMap(([key, value]) => {
@@ -89,8 +89,7 @@ function Summary({ style, logo, t }: { style: View["effective"]; logo: string | 
     </UiProperties>
   );
 }
-const subscribe = () => () => {};
-export function StyleSettings({ initial, action, locale, words }: Props) {
+export function StyleSettings({ timeZone = "America/Mexico_City", initial, action, locale, words }: Props) {
   const [screen, setScreen] = useState(initial);
   const [layer, select] = useState(initial.active[0]!.layer);
   const view = screen.active.find((row) => row.layer === layer)!;
@@ -105,8 +104,7 @@ export function StyleSettings({ initial, action, locale, words }: Props) {
   const [manual, edit] = useState<Changes>({});
   const [lists, setLists] = useState<Partial<Record<keyof typeof editorialDefaults, string>>>({});
   const t = (key: string) => words[key] ?? key;
-  const zone = useSyncExternalStore(subscribe, () => Intl.DateTimeFormat().resolvedOptions().timeZone, () => null);
-  const date = (iso: string) => zone ? formatSignalEvidenceDateV1(iso, locale, zone) : "…";
+  const date = (iso: string) => formatStudioDate(iso, { locale, timeZone });
   function clear() {
     show(undefined);
     edit({});
