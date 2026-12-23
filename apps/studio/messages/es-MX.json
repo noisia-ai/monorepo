@@ -7697,7 +7697,7 @@
       "waffle": "una cuadrícula de proporciones",
       "heatmap": "un mapa de calor",
       "sankey": "un diagrama de Sankey",
-      "funnel": "un embudo",
+      "funnel": "una gráfica de conversión por etapas",
       "treemap": "un mapa de árbol",
       "table": "una tabla",
       "map": "un mapa",

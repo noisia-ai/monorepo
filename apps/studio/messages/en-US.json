@@ -7697,7 +7697,7 @@
       "waffle": "a waffle chart",
       "heatmap": "a heatmap",
       "sankey": "a Sankey diagram",
-      "funnel": "a funnel chart",
+      "funnel": "a conversion chart by stage",
       "treemap": "a treemap",
       "table": "a table",
       "map": "a map",
