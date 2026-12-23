@@ -392,3 +392,26 @@ test("historias.lista rejects an impossible quote or post before saving, but all
     assert.ok(!(await list("mixed")).error);
   }
 });
+
+test("automatic stories save a short verified voice in the opening and its matching chapter",async()=>{
+  process.env.NOISIA_STUDY_AGENT_ENABLED="true";
+  const {docs,env}=setup();
+  const {doc,src}=designFixture(fixture());
+  const chapter=doc.stories!.stories[1]!;
+  chapter.scenes=chapter.scenes.filter(s=>s.type!=="quote");
+  doc.story_list!.items[1]!.scenes=chapter.scenes.map(({type,from_slide})=>({type,from_slide}));
+  const {stories,...draft}=doc;
+  docs.push({id:"initial",revision:1,document:draft});
+  const result=await compose({...env,automaticStories:true,sources:async()=>src},"historias.guardar",{base_revision:1,cambios:stories},"auto");
+  assert.ok(!result.error,JSON.stringify(result.data));
+  const saved=studyDocumentSchema.parse(docs.at(-1)!.document);
+  for(const i of [0,1]){
+    const story=saved.stories!.stories[i]!;
+    const quote=story.scenes.find(s=>s.type==="quote");
+    assert.ok(quote && quote.type==="quote");
+    assert.equal(quote.text,refs.c_000000000001.text);
+    assert.equal(quote.from_slide,"s05");
+    assert.deepEqual(saved.story_list!.items[i]!.scenes,story.scenes.map(({type,from_slide})=>({type,from_slide})));
+  }
+  assert.ok(!inspect(saved,src,true).findings.some(f=>f.grupo==="historias"));
+});

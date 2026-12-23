@@ -26,13 +26,14 @@ import { rowLimitMessage, runStudyDataTool, snapshotAction, StudyFilterError } f
 import { assetForStudy, studyMarks, loadStudyTheme, studyRules, styleTools } from "../study-style";
 import { library, composerEnabled } from "./catalog";
 import { inspect, blocked, type Sources, problem } from "./gates";
-import { withRenderRetry } from "./provider";
+import { renderFailure, withRenderRetry } from "./provider";
 import { renderPage, renderStories, visualChecks } from "./render";
 import type { Result } from "../agent-tools/managed-turn";
 
 export type Draft = Omit<StudyDocument, "findings"> & Partial<Pick<StudyDocument, "findings">>;
 export type Store = ReturnType<typeof revisionStore>;
-type Edit = { chatBase?: number; acceptedSuggestion?: number; origin?: "persona" | "turno"; rejections?: number; storyRejections?: number };
+import { fillStoryVoices } from "./voices";
+type Edit = { automaticStories?:boolean; chatBase?: number; acceptedSuggestion?: number; origin?: "persona" | "turno"; rejections?: number; storyRejections?: number };
 export type Runtime = Edit & {
   chatTool?: "exploracion.agregar";
   store: Store;
@@ -307,7 +308,7 @@ export function toolFailure(error: unknown): Result {
   }
   if (validationCodes.has(code)) return { error: true, data: { estado: "validacion", codigo: code } };
   // The agent only sees a retryable failure. The operator needs the cause in the logs.
-  console.error("study_tool_failure", String(code || (error instanceof Error ? error.name : typeof error)).slice(0, 120));
+  console.error("study_tool_failure", renderFailure(error));
   return { error: true, data: { estado: "infraestructura", codigo: "infraestructura", reintentar: true } };
 }
 function edited(name: string, input: unknown) {
@@ -519,6 +520,8 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
               error: true,
               data: { estado: "validacion", codigo: "historias_no_coinciden", ...mismatch },
             };
+          if(env.automaticStories && origin==="turno" && authorship.story_list!=="persona" &&
+             approvalMode(previous.rules,"historias")==="automatico")fillStoryVoices(d,previous.refs);
           delete d.stale;
         }
       }

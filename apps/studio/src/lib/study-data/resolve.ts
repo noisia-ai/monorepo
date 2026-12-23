@@ -221,6 +221,20 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
     const time=data.columns.find(c=>(c.type==="month" || c.type==="date") &&
       (!spec || c.name===(spec.encoding.time ?? spec.encoding.label) ||
         spec.type==="heatmap" && (c.name===spec.encoding.x || c.name===spec.encoding.y)));
+    // A previous-period row can be aligned beyond the last current
+    // observation. Keep the historical value available to explicit queries.
+    const monthly=time?.type==="month" && data.base.label==="conversacion_recolectada" &&
+      data.columns.some(c=>c.name==="anterior") && (!spec || spec.encoding.value==="mentions");
+    if(monthly) {
+      const end=rows.reduce((last,row)=>{
+        const date=row[time.name];
+        return date && typeof date==="object" && typeof row.mentions==="number" && row.mentions>0 && date.k>last ? date.k:last;
+      },"");
+      rows=rows.filter(row=>{
+        const date=row[time.name];
+        return date && typeof date==="object" && date.k<=end;
+      });
+    }
     if (!time && spec && (order==="asc" || order==="desc")) {
       const {value,y,x,size}=spec.encoding;
       const key=[value,y,x,size].find(k=>data.columns.some(c=>c.name===k && c.role==="measure"));
@@ -264,6 +278,7 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
       const fila=data.rows.indexOf(row);
       if (options.drill && fila>=0) drill[i]=vence+"."+sign({ref,fila,rol:role,vence});
       const safe=suppress(row,data.columns);
+      if(monthly && safe.anterior===0)safe.anterior=null;
       return Object.fromEntries(data.columns.map(col=>{
         const value=safe[col.name]!;
         if(value && typeof value==="object" && value.l.includes("_")){

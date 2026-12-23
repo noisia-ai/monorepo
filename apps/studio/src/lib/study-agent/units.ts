@@ -1,3 +1,4 @@
+import { voiceChanges } from "./voices";
 import { providerEvent } from "./provider";
 import type { Patch } from "../study-spec/tools";
 import { rotateContext, studyHandoff } from "./session-context";
@@ -28,7 +29,7 @@ import { visualChecks } from "./render";
 import { studyDocumentSchema, type StudyDocument } from "../study-spec/layers";
 import type { Pool } from "pg";
 
-const voice = "Busca por motivo con citas.candidatas, cortas=true y pais sólo cuando el brief lo exige (MX para México). Añade el id verificado a la lámina de evidencia con pagina.guardar y copia el texto literal y su red en quote. Si no hay ninguna, omite la voz en lista e historias y conserva la evidencia y la conclusión. No recortes ni inventes citas.";
+const voice = "Busca por motivo con citas.candidatas, cortas=true y pais sólo cuando el brief lo exige (MX para México). Añade el id verificado a la lámina de evidencia con pagina.guardar y copia el texto literal y su red en quote. En la apertura usa la foto de portada y añade una cita verificada tras la base o las respuestas. Reserva una escena de voz antes de la conclusión en cada capítulo. Si no hay ninguna, omite la voz en lista e historias y conserva la evidencia y la conclusión. No recortes ni inventes citas.";
 const openingBase = 'Usa corpus.total con agrupar_por "nada" y sin filtros. Muestra el total de menciones de la conversación recolectada en la lámina de lectura (glossary, body_1 con {{ref:q_000000000001.mentions}}, sustituyendo la referencia por la real) o de base (conversation_total con ese puntero).';
 
 type Stage = { name: string; eta: number; prompt: string; approval?: ApprovalStep };
@@ -311,6 +312,7 @@ export async function unitTurn(
       try {
         const key = digest([u.key, call.id]);
         return await runTool({ ...ctx, turn: key }, name, call.input, "unit:" + key, {
+          automaticStories:u.name==="historias",
           rejections: authority.rejections, storyRejections: authority.storyRejections,
         });
       } catch (error) {
@@ -535,6 +537,7 @@ type StageIO = {
   read(): Promise<{ revision: number; document: unknown } | undefined>;
   openingRefs?(doc: Draft): Promise<References>;
   repairOpening?(doc: Draft, revision: number): Promise<void>;
+  prepareVoices?():Promise<void>;
   review(changed?: string[]): Promise<Issue[]>;
   validate(doc: StudyDocument, final: boolean, changed?: string[]): Promise<string[]>;
   turn(issues?: Issue[], checks?: string[]): Promise<{ paused: boolean }>;
@@ -546,6 +549,7 @@ export async function runStage(u: Unit, rules: Rule[], io: StageIO) {
     pause: string | undefined;
   try {
     const correcting = u.name === "revision" && !u.reconcileOnly;
+    if(correcting && !u.pause_key)await io.prepareVoices?.();
     const before = correcting ? studyDocumentSchema.safeParse((await io.read())?.document).data : undefined;
     const independent = correcting ? await advisory(io.review) : undefined;
     const validate = async (doc:StudyDocument, changed?:string[]) => {
@@ -667,6 +671,30 @@ export async function drive(
           mode: process.env.NOISIA_STUDY_SANDBOX_DATA === "mount" ? "mount" : "tools",
         },
         read: () => store.read(),
+        async prepareVoices() {
+          const head=await store.read();
+          if(!head || head.revision!==u.revision)return;
+          const doc=studyDocumentSchema.safeParse(head.document).data;
+          if(!doc || doc.story_list || doc.stories)return;
+          const key=digest([u.key,"voices",head.revision]);
+          const {refs}=await sources(ctx,doc,"client");
+          const market=doc.edition.markets.length===1?doc.edition.markets[0]:undefined;
+          const changes=await voiceChanges(doc,refs,head.authorship ?? {},async motivo=>{
+            try {
+              const result=await runStudyDataTool("citas.candidatas",{
+                estudio:"actual",motivo,cortas:true,n:12,...(market?{pais:market}:{})
+              },{...ctx,turn:digest([key,motivo])});
+              return result.items;
+            } catch(error) {
+              if((error as {code?:string})?.code==="acceso_denegado")throw error;
+              console.warn("study_voice_unavailable");
+              return [];
+            }
+          });
+          if(!changes.length)return;
+          await book.heartbeat(u);
+          await runTool({...ctx,turn:key},"pagina.guardar",{base_revision:head.revision,cambios:changes},"unit:"+key);
+        },
         async repairOpening(doc, revision) {
           await book.heartbeat(u);
           const key = digest([u.key, "opening", revision]);

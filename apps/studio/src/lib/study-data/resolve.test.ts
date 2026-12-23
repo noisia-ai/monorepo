@@ -245,3 +245,15 @@ test("network labels use the edition language without changing selectors",()=>{
     assert.deepEqual(row.red,{k:"audio_video",l:locale==="es-MX"?"Audio y video":"Audio and video"});
   }
 });
+
+test("a monthly comparison ends with the last observed current count, not a previous-only zero",()=>{
+  const refs=structuredClone(syntheticRefs),months=refs.q_000000000003;
+  months.columns.push({name:"anterior",type:"integer",role:"measure",format:"entero",unit:"mentions"});
+  for(const r of months.rows)r.anterior=0;
+  months.rows.push({mes:{k:"2026-04",l:"abril"},mentions:0,anterior:89});
+  months.total_rows++;
+  const line=resolve(refs,{...syntheticDocument,stories:undefined}).page.slides[5]!.blocks[0]!.chart!;
+  assert.equal(line.table.rows.length,3);
+  assert.deepEqual(line.table.rows[0]!.mentions,{value:350,text:"350"});
+  assert.equal(line.table.rows[0]!.anterior,null);
+});

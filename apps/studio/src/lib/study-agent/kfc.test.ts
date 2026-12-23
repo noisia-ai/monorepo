@@ -156,3 +156,27 @@ test("V3 · unresolved opening needs the actual total, not just a mentions point
   assert.deepEqual(currentPending(undefined,head,history,{}),["unidad_incompleta"]);
   assert.deepEqual(currentPending(undefined,head,history,example.refs),[]);
 });
+
+test("before review a missing chapter voice is sourced from the scoped motive and never from another market",async()=>{
+  const {voiceChanges}=await import("./voices");
+  const draft=fixture();
+  draft.page.slides=draft.page.slides.filter(s=>!s.blocks.some(b=>b.component==="quote_bubble"));
+  const calls:string[]=[];
+  const changes=await voiceChanges(draft,{},{"slide:s04":"persona"},async motivo=>{
+    calls.push(motivo);
+    const q=example.refs.c_000000000001;
+    return [{...q,motive:motivo,country:"AR"},{...q,id:"c_000000000003",motive:motivo,country:"MX"}];
+  });
+  assert.deepEqual(calls,["m01"]);
+  assert.equal(changes.length,1);
+  assert.equal(changes[0]?.lamina,"s03");
+  assert.match(JSON.stringify(changes),/c_000000000003/);
+  assert.doesNotMatch(JSON.stringify(changes),/c_000000000001/);
+});
+test("tool failures never echo a client message into Studio logs",async t=>{
+  const {toolFailure}=await import("./compose");
+  const logs:unknown[]=[];
+  t.mock.method(console,"error",(...args:unknown[])=>logs.push(args));
+  toolFailure(Error("private customer body"));
+  assert.doesNotMatch(JSON.stringify(logs),/private customer/);
+});

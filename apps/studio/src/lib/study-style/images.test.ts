@@ -362,3 +362,21 @@ test("a private backup retries transient writes, stops on refusal and reports a 
   await assert.rejects(denied.upload, /backup_unavailable/);
   assert.equal(denied.urls.length, 1);
 });
+
+test("a paid cover with neither side clear can be cropped without painting on the subject", {skip:process.env.NOISIA_STUDY_BROWSER!=="1"},async()=>{
+  const source=await offline(page=>page.evaluate(()=>{
+    const canvas=document.createElement("canvas");
+    canvas.width=1536;canvas.height=1024;
+    const ctx=canvas.getContext("2d")!;
+    ctx.fillStyle="#182742";ctx.fillRect(0,0,1536,1024);
+    ctx.fillStyle="#f3983e";ctx.fillRect(900,200,400,600);
+    return canvas.toDataURL().split(",")[1]!;
+  }));
+  const jpeg=await bakePhoto(source,"cover",[[110,120,1030,830]],()=>{});
+  const {default:sharp}=await import("sharp");
+  const pixels=await sharp(jpeg).raw().toBuffer();
+  const color=(x:number)=>Array.from(pixels.subarray((540*1920+x)*3,(540*1920+x)*3+3));
+  assert.ok(color(900).every(n=>n>248));
+  assert.ok(color(1510)[0]!>220 && color(1510)[2]!<90);
+  await assert.rejects(bakePhoto(source,"cover",[[0,120,1820,830]],()=>{}),/low_luminance/);
+});

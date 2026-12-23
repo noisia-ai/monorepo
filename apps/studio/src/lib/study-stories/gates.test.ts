@@ -96,7 +96,7 @@ test("numbers and quotations cannot borrow another slide's evidence", () => {
     chapter.scenes[1]!.from_slide = "s08";
     chapter.scenes[3]!.from_slide = "s03";
   }
-  assert.deepEqual(ids(input), ["una_cifra_por_pantalla", "cifra_en_pagina", "cita_en_pagina"]);
+  assert.deepEqual(ids(input), ["cifra_en_pagina", "cita_en_pagina"]);
 });
 
 test("quotes trim surrounding whitespace and verify their date", () => {
@@ -244,3 +244,17 @@ for (const reason of ["absent", "small", "suppressed", "others", "empty"]) {
     assert.ok(!ids(input).some(id => id === "historia_visual" || id === "limites_escena"));
   });
 }
+
+test("a localized calendar range in a draft note adds no figure, but a quantity still does",()=>{
+  for(const date of ["1 de diciembre de 2025 – 30 de noviembre de 2026","December 1, 2025 – November 30, 2026"]){
+    const input=example();
+    const base=input.document.stories!.stories[0]!.scenes[2]!;
+    assert.ok(base.type==="base");
+    base.note=date;
+    assert.ok(!ids(input).includes("una_cifra_por_pantalla"));
+    base.note=date+" · 76 menciones";
+    const issue=storyGates(input).find(f=>f.id==="una_cifra_por_pantalla");
+    assert.ok(issue);
+    assert.doesNotMatch(issue.arreglo,/note|cifra 1\b/);
+  }
+});

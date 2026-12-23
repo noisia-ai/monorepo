@@ -67,16 +67,15 @@ export function StoryCanvas({ label, active, children, type, scene, art=artwork,
     style={{ width: "100%", aspectRatio: "9/16", containerType: "inline-size", position: "relative",
       background: "var(--ui-color-work)", color: "var(--ui-color-ink)", overflow: "hidden" }}>
     <div data-story-background={photo?"photo":"theme"} style={{position:"absolute",inset:0,
-      backgroundImage:"url("+art(type==="cover" || type==="closing" ? "v-bottom.jpg":"v-soft.jpg")+")",
+      backgroundColor:"var(--ui-color-canvas)",
+      backgroundImage:photo && type==="cover"?undefined:"url("+art(type==="cover" || type==="closing" ? "v-bottom.jpg":"v-soft.jpg")+")",
       backgroundSize:"cover",backgroundPosition:"center"}}/>
     {photo && <>
-      <img alt="" referrerPolicy="no-referrer" src={photo} onError={() => setBroken(photo)} style={{position:"absolute",bottom:0,left:0,width:"100%",
-        height:type==="cover"?"100%":"61%",objectFit:"cover",objectPosition:"center 35%",
+      <img alt="" referrerPolicy="no-referrer" src={photo} onError={() => setBroken(photo)} style={{position:"absolute",top:type==="cover"?0:undefined,bottom:type==="cover"?undefined:0,left:0,width:"100%",
+        height:type==="cover"?"52%":"61%",objectFit:"cover",objectPosition:type==="cover"?"right center":"center 35%",
         maskImage:type==="cover"?undefined:tokens.study.fade.replace("90deg", "0deg")}}/>
-      <div style={{position:"absolute",inset:0,background:type==="cover"
-        ? "linear-gradient(180deg,var(--ui-color-canvas),transparent 18%,transparent 32%,var(--ui-color-canvas) 72%)"
-        : type==="hook" ? "linear-gradient(transparent 70%,var(--ui-color-canvas) 98%)"
-        : "linear-gradient(transparent 35%,var(--ui-color-canvas) 72%,transparent 98%)",opacity:type==="cover"?1:.84}}/>
+      {type!=="cover" && <div style={{position:"absolute",inset:0,background:type==="hook" ? "linear-gradient(transparent 70%,var(--ui-color-canvas) 98%)"
+        : "linear-gradient(transparent 35%,var(--ui-color-canvas) 72%,transparent 98%)",opacity:.84}}/>}
     </>}
     <style>{`[data-story-canvas] .ui-source-icon{display:inline-flex;flex:none;width:4.3cqw!important;height:4.3cqw!important}
       [data-story-canvas] .ui-source-icon svg{width:100%;height:100%}
@@ -156,10 +155,10 @@ function content(s: TextScene, active: boolean, base: string, media: StoryMedia|
   labels:{precedent:string;openField:string}, shared: boolean) {
   const figure = (value: ResolvedValue, size?: number, suffix?: string) => <Figure {...{ value, size, suffix, active }} />;
   switch (s.type) {
-    case "cover": return <>
-      <strong style={typography(s.title.length > 48 ? 75 : 101)}>{s.title}</strong>
-      {s.subtitle && <span style={typography(48, muted)}>{s.subtitle}</span>}
-    </>;
+    case "cover": return <div data-story-cover-title="" style={{...stack,color:"var(--ui-color-ink)",background:"var(--ui-color-canvas)",padding:unit(36)}}>
+      <strong style={typography(s.title.length > 48 ? 70 : 92)}>{s.title}</strong>
+      {s.subtitle && <span style={typography(46)}>{s.subtitle}</span>}
+    </div>;
     case "hook": return <strong style={typography(s.text.length > 48 ? 96 : 124)}>{s.text}</strong>;
     case "stat": return <>{figure(s.value, 278, s.suffix)}
       <strong style={typography(68)}>{s.label}</strong>
