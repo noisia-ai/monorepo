@@ -20,6 +20,7 @@ export type AppBrandSectionKey =
   | "knowledge-topics"
   | "knowledge-mentions"
   | "knowledge-setup"
+  | "boards"
   | "deliverables"
   | "deliverables-manage"
   | "access"
@@ -62,6 +63,7 @@ export const APP_BRAND_SECTIONS: readonly AppBrandSection[] = [
   { key: "knowledge", path: "/listening", audience: "everyone", group: "listening" },
   { key: "knowledge-topics", path: "/listening/topics", audience: "everyone", group: "listening" },
   { key: "knowledge-mentions", path: "/listening/mentions", audience: "everyone", group: "listening" },
+  { key: "boards", path: "/boards", audience: "everyone" },
   { key: "deliverables", path: "/studies", audience: "everyone" },
   { key: "deliverables-manage", path: "/studies/manage", audience: "team" },
   { key: "brand-context", path: "/settings/profile", audience: "team", group: "settings" },

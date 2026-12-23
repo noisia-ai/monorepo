@@ -93,14 +93,16 @@ export default class Agent {
     sessions: {
       create: async (spec) => {
         const store = spec.resources.find((r) => r.type === "memory_store");
-        const key = (store?.memory_store_id ?? "none") + "-" + id();
         const log = [];
         assert.deepEqual(spec.async_tools, { type: "enabled" });
         const profile = spec.agent.id.slice("fixture-".length);
         assert.deepEqual(spec.agent, { type: "agent", id: "fixture-" + profile, version: 7 });
         assert.ok(["alta", "brief", "estudio", "cliente", "analista", "fuentes"].includes(profile));
         if (profile === "cliente" || profile === "alta" || profile === "brief") assert.deepEqual(spec.resources, []);
-        if (profile === "estudio" || profile === "analista" || profile === "fuentes") {
+        if(profile==="analista" && !store){
+          assert.deepEqual(spec.resources,[]);
+          log.board=true;
+        }else if (profile === "estudio" || profile === "analista" || profile === "fuentes") {
           assert.equal(store.access, "read_only");
           assert.match(store.memory_store_id, /^brand-/);
         }
@@ -114,6 +116,7 @@ export default class Agent {
         log.profile = profile;
         log.budget = spec.budget;
         if (profile === "estudio" || profile === "cliente") log.study = studyPeer(profile);
+        const key = (store?.memory_store_id ?? (log.board ? "none-board" : "none")) + "-" + id();
         sessions.set(key, log);
         return { id: key };
       },
@@ -313,6 +316,20 @@ export default class Agent {
               return { data: [message] };
             }
             if (request.skill === "questions") {
+              if(log.board || request.board){
+                assert.equal(log.profile,"analista");
+                assert.ok(log.board);
+                // 25 simulated cents less the reserved review tranche.
+                assert.deepEqual(log.budget,{type:"limit",max_list_cost:{currency:"USD",amount:"18"}});
+                assert.deepEqual(request.board.map(c=>c.title),["Delivery","Service","Conversation"]);
+                assert.ok(request.board.every(c=>c.total>0 && c.period));
+                assert.doesNotMatch(JSON.stringify(request.board),/secret|definition|examples|coverage|[0-9a-f]{32}/iu);
+                log.push(
+                  {type:"agent.message",id:id(),content:[{type:"text",text:"Delivery is part of the overall conversation."}]},
+                  {type:"session.status_idle",id:id(),stop_reason:{type:"end_turn"}},
+                );
+                return {data:[message]};
+              }
               if (request.message === "Which period did you mean?") {
                 assert.equal(log.profile, "analista");
                 log.push(
@@ -345,7 +362,8 @@ export default class Agent {
                 id: id(),
                 name: "datos__consultar",
                 input: { intent: "summary", period: "screen", country: "", term: "", network: "",
-                  ...(request.message==="Show this filtered total as a KPI"?{chart:"kpi"}:{}) },
+                  ...(log.profile==="analista"?{title:"Selected mentions"}:{}),
+                  ...(request.message==="Show this filtered total as a KPI"?{chart:"kpi"}:request.message==="What did we collect for this period?"?{chart:"bar"}:{}) },
               });
               return { data: [message] };
             }

@@ -16,7 +16,7 @@ import {
 } from "./app-navigation";
 
 const brand = { slug: "air-fryer", name: "Air Fryer" };
-const CLIENT_SECTIONS = ["knowledge", "knowledge-topics", "knowledge-mentions", "deliverables"];
+const CLIENT_SECTIONS = ["knowledge", "knowledge-topics", "knowledge-mentions", "boards", "deliverables"];
 
 test("brief navigation is limited to managers and client administrators", () => {
   for (const role of ["noisia_admin", "analyst"]) {

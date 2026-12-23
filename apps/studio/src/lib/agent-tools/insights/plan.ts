@@ -12,6 +12,7 @@ export const readingPlan = z.object({
   network:z.enum(["", ...networks]), term:z.string().trim().max(80).regex(/^[\p{L}\p{M}\d '-]*$/u)
 }).strict();
 export const plan = readingPlan.extend({
+  title:z.string().trim().min(1).max(100).optional().describe("Título breve de la exploración, sin cifras ni identificadores."),
   chart: chartTypeSchema.optional().describe("Use the requested chart type. Omit when no chart was requested."),
   metric: z.enum(["engagement","sentiment","reviews","volume"]).optional().describe("Additional study reader for an explicit request."),
   group: z.enum(["mes","red","pais","semana"]).optional().describe("Group the reading by month, network, country or week.")

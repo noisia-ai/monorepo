@@ -5,14 +5,14 @@ import type {AppLocale} from "./locales";
 import {readerMessages} from "./reader-messages";
 
 export type Audience = {userType:string; primaryRole:string};
-const shell=["BrandQuestions","TopicsV4","App","UiSystem","Session","Controls","Nav","Unauthorized","ClientWorkspaceEntry"];
+const shell=["Boards","BrandQuestions","TopicsV4","App","UiSystem","Session","Controls","Nav","Unauthorized","ClientWorkspaceEntry"];
 const study=["StudyAgent","StudyPages","Studies","StudyExample","BrandQuestions","ConversationExport"];
 const operations=["BrandProgress","BrandContextPreparation","ClientProcessing","ClientBrandContextProcessing",
   "Mfp","StudyLabeling","StudyStance","Listening","LabelingStudySettings","ClassicProcessingPolicy","AdminActions"];
 const scopes={
   root:["App","Controls","Session","Unauthorized","Nav","UiSystem"],
   workspace:[...shell,...study,"StudyPage","SignalV2","Listening","Mfp"],
-  brand:[...shell,"BrandProgress","Briefs","BriefReview","Engagements"],
+  brand:[...shell,"StudyPage","BrandProgress","Briefs","BriefReview","Engagements"],
   settings:[...shell,...operations,"BrandAccess","BrandOs","BrandDetail","BrandEdit","CompetitorManager",
     "KnowledgeBaseManager","Team","AccountFeatures","ConnectorStatus","ContinuousIngestion"],
   sources:[...shell,"SourceDiscovery","ClientBrandContextProcessing","Listening","LabelingStudySettings","StudyLabeling","StudyStance",

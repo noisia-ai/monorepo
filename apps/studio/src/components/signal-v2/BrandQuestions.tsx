@@ -1,6 +1,7 @@
 "use client";
 
 import {formatStudioDate} from "../../lib/studio-date";
+import {SaveExploration} from "./BrandBoards";
 import {StudyBoundary} from "../ui/UiStudySlide";
 import {uploadLimit} from "@/lib/agent-tools/file-limits";
 import {useEffect,useId,useRef,useState} from "react";
@@ -78,6 +79,7 @@ function Conversation({ask,filters,initial,team}:{team:boolean;ask:AskBrand;filt
     {result?.prose?<UiMessage author="agent">{result.prose}</UiMessage>:null}
     {result?.aggregate?<UiNotice>{result.aggregate}</UiNotice>:null}
     {result?.answer?<AnswerCard value={result.answer}/>:null}
+    {result?.offer?<SaveExploration offer={result.offer}/>:null}
     {result?.state==="unavailable"?<UiNotice tone="error">{t("error")}</UiNotice>:null}
     {paused?<UiNotice>{t(team?"pause":"waiting")}</UiNotice>:null}
     {/* The question comes first and stays in sight on a phone. The optional file sits beside the action, as in any chat. */}

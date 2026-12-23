@@ -414,9 +414,10 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
         await menu.getByText("demo@example.invalid", {exact:true}).waitFor();
         await menu.getByText("Idioma", {exact:true}).waitFor();
         assert.deepEqual(await menu.getByRole("link").allTextContents(),
-          ["Briefs","Menciones", ...(multi?["Cambiar de marca"]:[]),"Cerrar sesión"]);
+          ["Briefs","Menciones","Tableros", ...(multi?["Cambiar de marca"]:[]),"Cerrar sesión"]);
         assert.match(await menu.innerText(), /Menciones[\s\S]*Idioma[\s\S]*Cerrar sesión/u);
         assert.equal(await menu.getByRole("link",{name:"Menciones"}).getAttribute("href"),"/brands/demo/listening/mentions");
+        assert.equal(await menu.getByRole("link",{name:"Tableros"}).getAttribute("href"),"/brands/demo/boards");
         await page.waitForTimeout(420);
         await page.screenshot({path:join(output,name+"-more.png")});
         await page.keyboard.press("Escape");

@@ -37,6 +37,7 @@ async function runSkill(
     csv?:string;
     resume?: boolean;
     screen?:ReturnType<typeof analystScreen>;
+    board?: {cards:ReturnType<typeof import("./insights/boards").reportCards>;binding:string;authorize:()=>Promise<void>};
     sourcePause?: string;
     sourceChat?: boolean;
     shared?: {binding:string;fields:string[];authorize:()=>Promise<void>};
@@ -53,13 +54,13 @@ async function runSkill(
   const sources = feature === "connectors";
   check(!sources || s.team, "sin_acceso");
   if(input.csv){check(!sources && s.team,"sin_acceso");surveyFile(input.csv);}
-  const config = managedSettings(!s.team ? "cliente" : sources ? "fuentes" : "analista");
+  const config = managedSettings(input.board ? "analista" : !s.team ? "cliente" : sources ? "fuentes" : "analista");
   const {conversation,tranche}=splitBudget(config.cents,s.team && !sources);
-  const store = s.team ? await teamStore(s) : null;
+  const store = s.team && !input.board ? await teamStore(s) : null;
   const profile = sources
     ? digest([config, feature, store, input.sourceChat ? [s.actor,input.engagement,input.revision] : input.key])
     : digest([config,conversation,feature,s,input.role,store,input.language,"read-only-v2",input.csv?digest(input.csv):null,
-        ...(input.shared?[input.shared.binding]:[])]);
+        ...(input.shared?[input.shared.binding]:[]),...(input.board?[input.board.binding]:[])]);
   const storage = studyJournal(pool, {
     ...s, skill: feature,
     source: sources ? { engagement: input.engagement!, revision: input.revision!,chat:input.sourceChat } : undefined,
@@ -100,6 +101,7 @@ async function runSkill(
     text: JSON.stringify({
       skill: feature,
       screen: input.screen,
+      board: input.board?.cards,
       survey:input.csv?"/mnt/session/uploads/survey.csv":undefined,
       role: input.role,
       locale: input.language,
@@ -108,16 +110,17 @@ async function runSkill(
       revision: input.revision,
     }),
     api: sessionTransport(client,{...config,cents:conversation},store,storage.orphan,input.csv),
-    allowNative:(name,data)=>s.team && !sources && sandboxPermission(name,data,!!input.csv),
+    allowNative:(name,data)=>!input.board && s.team && !sources && sandboxPermission(name,data,!!input.csv),
     discardProse:!!input.csv || !!input.shared,
     authorize: async () => {
       await storage.authorize();
       await input.shared?.authorize();
+      await input.board?.authorize();
       if (store) check((await teamStore(s)) === store, "sin_acceso");
     },
     async execute(event, memory,_remote,authority) {
       const refusal = { data: { codigo: "no_disponible" }, error: true };
-      if (event.thread) return refusal;
+      if (event.thread || input.board) return refusal;
       if(input.shared){
         if(s.team || sources || event.name!=="brief__leer" || memory.briefField?.turn===turn)return refusal;
         const parsed=z.object({campo:z.string().min(1).max(120)}).strict().safeParse(event.input);
@@ -223,6 +226,17 @@ export async function planQuestion(scope: Scope, r: RequestData): Promise<Planni
     plan: plan.parse({ ...answer.plan, term: r.question.slice(start!, start! + length!) }),
     ...(billing ? { billing } : {}),
   };
+}
+
+export async function boardReading(scope:Scope,key:string,language:"es"|"en",board:NonNullable<Parameters<typeof runSkill>[2]["board"]>){
+  const {actor,organization,brand,workspace}=scope;
+  const team=actor.userType==="noisia_internal";
+  await board.authorize();
+  const result=await runSkill({actor:actor.id,organization,brand,workspace,team},"questions",{
+    key,board,role:actor.primaryRole,language,message:language==="es"?"Redacta una lectura del tablero.":"Write a reading of this board."
+  });
+  await board.authorize();
+  return teamProse(result.prose);
 }
 
 export async function sourcePause(s: PublicationScope, engagement: string, revision: number) {
