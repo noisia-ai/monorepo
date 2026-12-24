@@ -641,6 +641,8 @@ test("migrated study references and readers on a classified synthetic brand",{
         assert.ok(info.mapVersion);
         // Only the two relations in the aggregate are temporary. Keep authorization,
         // rights and the map projection on the migrated fixture.
+        // The CI database normally resolves public before pg_temp.
+        await client.query("SET LOCAL search_path = pg_temp, public, extensions");
         await client.query("SET LOCAL work_mem='128MB'");
         await client.query(`CREATE TEMP TABLE signal_studio_roots ON COMMIT DROP AS
           SELECT $1::uuid workspace_id,gen_random_uuid() root_id,true metrics,true llm,
@@ -651,6 +653,7 @@ test("migrated study references and readers on a classified synthetic brand",{
         await client.query("ANALYZE signal_studio_roots");
         await client.query("ANALYZE signal_mass_labeling_items");
         assert.equal((await client.query("SELECT count(*)::int n FROM signal_studio_roots")).rows[0].n,1000000);
+        assert.equal((await client.query("SELECT count(*)::int n FROM signal_mass_labeling_items")).rows[0].n,1000000);
         let scans=0;
         const db=new Proxy(client,{get(target,key){
           if(key!=="query") return Reflect.get(target,key);
