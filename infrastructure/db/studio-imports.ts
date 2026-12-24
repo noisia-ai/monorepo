@@ -66,7 +66,7 @@ export function readWorkspaceImport(pool: Reader, workspaceId: string, importBat
       COALESCE(plan.acquisition_brief->'countries','[]'::jsonb) AS declared_countries,
       COALESCE(plan.acquisition_brief->'languages','[]'::jsonb) AS declared_languages
     FROM import_batches batch
-    LEFT JOIN signal_workspace_import_outbox outbox ON outbox.import_batch_id=batch.id
+    LEFT JOIN signal_workspace_import_outbox outbox ON outbox.import_batch_id=batch.id AND outbox.workspace_id=batch.workspace_id
     LEFT JOIN signal_acquisition_slots slot ON slot.id=batch.acquisition_slot_id
       AND slot.workspace_id=batch.workspace_id
     LEFT JOIN signal_acquisition_query_versions query ON query.id=batch.acquisition_query_version_id
@@ -83,9 +83,9 @@ export function readWorkspaceImport(pool: Reader, workspaceId: string, importBat
         COALESCE(array_agg(DISTINCT observation.platform)
           FILTER(WHERE observation.platform IS NOT NULL),ARRAY[]::text[]) platforms
       FROM signal_provider_mention_observations observation
-      WHERE observation.import_batch_id=batch.id AND NOT EXISTS(
+      WHERE observation.workspace_id=batch.workspace_id AND observation.import_batch_id=batch.id AND NOT EXISTS(
         SELECT 1 FROM signal_provider_mention_observations successor
-        WHERE successor.supersedes_observation_id=observation.id)
+        WHERE successor.workspace_id=observation.workspace_id AND successor.supersedes_observation_id=observation.id)
     ) observed ON batch.status='completed'
     WHERE batch.connector_run_id IS NULL AND batch.workspace_id=$1::uuid AND batch.id=$2::uuid
     LIMIT 1
@@ -103,6 +103,10 @@ export function ensureIngestionSource(pool: Reader, studyCorpusId: string, sourc
       JOIN signal_workspaces workspace
         ON workspace.brand_id IS NOT DISTINCT FROM corpus.brand_id
        AND workspace.theme_id IS NOT DISTINCT FROM corpus.theme_id
+     AND workspace.organization_id = COALESCE(
+       (SELECT organization_id FROM brands WHERE id=corpus.brand_id),
+       (SELECT organization_id FROM themes WHERE id=corpus.theme_id)
+     )
       WHERE corpus.id = $1::uuid
         AND workspace.status = 'active'
       ORDER BY workspace.created_at, workspace.id
@@ -125,6 +129,10 @@ export function findStudyWorkspace(pool: Reader, studyCorpusId: string) {
     JOIN signal_workspaces workspace
       ON workspace.brand_id IS NOT DISTINCT FROM corpus.brand_id
      AND workspace.theme_id IS NOT DISTINCT FROM corpus.theme_id
+     AND workspace.organization_id = COALESCE(
+       (SELECT organization_id FROM brands WHERE id=corpus.brand_id),
+       (SELECT organization_id FROM themes WHERE id=corpus.theme_id)
+     )
     WHERE corpus.id = $1::uuid
       AND workspace.status = 'active'
     ORDER BY workspace.created_at, workspace.id
@@ -139,6 +147,10 @@ export function readStudyContribution(pool: Reader, workspaceId: string, studyCo
     JOIN signal_workspaces workspace
       ON workspace.brand_id IS NOT DISTINCT FROM corpus.brand_id
      AND workspace.theme_id IS NOT DISTINCT FROM corpus.theme_id
+     AND workspace.organization_id = COALESCE(
+       (SELECT organization_id FROM brands WHERE id=corpus.brand_id),
+       (SELECT organization_id FROM themes WHERE id=corpus.theme_id)
+     )
     WHERE workspace.id = $1::uuid
       AND corpus.id = $2::uuid
     LIMIT 1
