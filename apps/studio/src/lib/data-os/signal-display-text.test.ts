@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
-import { signalDisplayTextV1, signalKeyAsWordsV1, signalPlatformNameV1, signalPublishedDayV1 } from "../../components/signal-v2/signal-display-text";
+import { signalKeyAsWordsV1 } from "./signal-key-as-words";
+import { signalDisplayTextV1, signalPlatformNameV1, signalPublishedDayV1 } from "../../components/signal-v2/signal-display-text";
 
 test("the entities a provider leaves in a mention are read as their characters, once", () => {
   assert.equal(signalDisplayTextV1("&quot;La IA ha roto el cifrado&quot;. D&#233;jame"), "\"La IA ha roto el cifrado\". Déjame");

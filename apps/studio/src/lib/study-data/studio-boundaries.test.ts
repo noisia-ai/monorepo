@@ -58,3 +58,9 @@ test("comments, whitespace and type parameters cannot mask pool calls", () => {
   const source = '// pool.query()\npool /* comment */ .query<Row>("query");\npool["query"]("query")';
   assert.deepEqual(directQueries("route.ts", source, []), ["route.ts:2", "route.ts:3"]);
 });
+
+test("study resolution stays independent of Studio components", () => {
+  const source = readFileSync(new URL("./resolve.ts", import.meta.url), "utf8");
+  const imports = ts.preProcessFile(source).importedFiles.map(file => file.fileName);
+  assert.deepEqual(imports.filter(path => path.split("/").includes("components")), []);
+});

@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import type { SignalListeningQuestionMetricsV1, SignalListeningStateV1 } from "@noisia/db";
 import { listeningDistributionBaseV1, type ClientQuestionTables } from "@/lib/data-os/signal-listening-metrics-reader";
-import { signalKeyAsWordsV1 } from "./signal-display-text";
+import { signalKeyAsWordsV1 } from "@/lib/data-os/signal-key-as-words";
 
 type Metrics = (SignalListeningQuestionMetricsV1 | ClientQuestionTables) & { contract_version: "signal-listening-metrics-v1" };
 const isMissing = (key: string) => /(?:^|[_ -])(?:no[_ -]especificad[oa]|unspecified|not[_ -]specified)$/iu.test(key);
