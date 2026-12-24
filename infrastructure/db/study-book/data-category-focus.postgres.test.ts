@@ -5,7 +5,7 @@ import type { Pool } from "pg";
 import { firstBuildDispatch } from "../signal-first-build-dispatch";
 import { claimSignalListeningRunV1 } from "../signal-listening";
 import { estimateSignalListeningV1 } from "../signal-listening-configuration";
-import { refreshSignalMentionAttributesV1 } from "../signal-mention-attributes-store";
+import { refreshSignalMentionAttributesV1, signalMentionKeptConditionSqlV1, SIGNAL_MENTION_CATEGORY_FOCUS_SHOWN_V1 } from "../signal-mention-attributes-store";
 import { nextTopicRefresh, refreshQueuedTopicFacts, seedTopicRefresh } from "../signal-topic-refresh";
 
 test("classification → automatic listening → category labels on every Studio root", {
@@ -86,5 +86,19 @@ test("classification → automatic listening → category labels on every Studio
     assert.deepEqual(after, [{ category_focus: "about", relevance: "relevant", n: 68 },
       { category_focus: "other_sense", relevance: "unrelated", n: 68 },
       { category_focus: "passing", relevance: "unrelated", n: 68 }]);
+    for (const category_focus of [[...SIGNAL_MENTION_CATEGORY_FOCUS_SHOWN_V1], ["passing" as const]]) {
+      const filter = signalMentionKeptConditionSqlV1({ country: "attribute_country", category_focus: "category_focus",
+        names_category: "names_category" }, { category_focus });
+      const visible = await client.query(`SELECT DISTINCT category_focus FROM signal_studio_roots WHERE workspace_id=$1 AND ${filter}`, [f.workspace]);
+      assert.deepEqual(visible.rows, [{ category_focus: category_focus[0] }]);
+    }
+    const replay = await start(randomUUID());
+    assert.ok(replay !== "materializing");
+    const cached = await claimSignalListeningRunV1(pool, replay.run_id);
+    assert.ok(cached);
+    const second = await processSignalListeningRunV1({ database: pool, run: cached, max_in_flight: 5, page_size: 31,
+      store_raw: async () => assert.fail("no new page expected"), client: { evaluate: async () => assert.fail("cached answer sent twice") } });
+    assert.equal(second.status, "completed");
+    assert.equal(second.spent_micro_usd, 0);
   } finally { client.release(); await pool.end(); }
 });

@@ -22,7 +22,9 @@ export type SignalListeningLegacyPlanV1 = { planner: "r15_request_v2"; map_id: s
 /** Asks, for the brand's current population, only what the answer cache does not hold. */
 export type SignalListeningListeningPlanV1 = { planner: "listening_v1"; configuration_id: string; map_id: string; input_usd_per_mtok: number;
   /** Revision of the study settings whose category lexicon decides the consumer cut. */
-  lexicon_revision: number };
+  lexicon_revision: number;
+  /** Absent in already authorized runs; retries must keep their original scope. */
+  category_focus?: "all_roots_v1" };
 export type SignalListeningPlanV1 = SignalListeningLegacyPlanV1 | SignalListeningListeningPlanV1;
 export type SignalListeningRunV1 = {
   id: string; workspace_id: string; kind: SignalListeningRunKindV1; plan: SignalListeningPlanV1;
@@ -40,10 +42,12 @@ function fail(code: string): never { throw new Error(code); }
 export function validateSignalListeningPlanV1(value: unknown): SignalListeningPlanV1 {
   const listening = value as SignalListeningListeningPlanV1 | null;
   if (listening?.planner === "listening_v1") {
+    if (listening.category_focus !== undefined && listening.category_focus !== "all_roots_v1") fail("listening_plan_invalid");
     if (!uuid.test(listening.configuration_id) || !uuid.test(listening.map_id) || !Number.isFinite(listening.input_usd_per_mtok)
       || listening.input_usd_per_mtok <= 0 || !Number.isSafeInteger(listening.lexicon_revision) || listening.lexicon_revision < 0) fail("listening_plan_invalid");
     return { planner: "listening_v1", configuration_id: listening.configuration_id, map_id: listening.map_id,
-      input_usd_per_mtok: listening.input_usd_per_mtok, lexicon_revision: listening.lexicon_revision };
+      input_usd_per_mtok: listening.input_usd_per_mtok, lexicon_revision: listening.lexicon_revision,
+      ...(listening.category_focus ? { category_focus: listening.category_focus } : {}) };
   }
   const plan = value as SignalListeningLegacyPlanV1 | null;
   if (!plan || plan.planner !== "r15_request_v2" || !uuid.test(plan.map_id) || !Number.isSafeInteger(plan.root_limit)

@@ -1,3 +1,4 @@
+import { estimateFocus, focusQuestions, listeningFocusSource } from "./signal-listening-focus";
 import {recordListeningReceipt,type ListeningReceipt} from "./listening-receipt";
 import type { SignalMentionKeptFiltersV1 } from "./signal-mention-attributes-store";
 import { randomUUID } from "node:crypto";
@@ -153,7 +154,7 @@ export async function estimateSignalListeningV1(access: Access) {
 async function estimateWithClient(client: Queryable, workspace_id: string, map_id: string, configuration: SignalListeningConfigurationV1, lexicon_revision: number) {
   const compiled = compileSignalListeningConfigurationV1(configuration);
   const fixed = [compiled.base.voice, compiled.base.promotion, ...compiled.defined, ...compiled.choices];
-  const ids = await questionIds(client, workspace_id, fixed.map(question => question.question_digest));
+  const ids = await questionIds(client, workspace_id, [...fixed, ...focusQuestions(configuration)].map(question => question.question_digest));
   const sizes = (await client.query<{ roots: number; text_chars: string }>(`SELECT count(*)::int roots,COALESCE(sum(length(text)),0)::text text_chars
     FROM signal_mass_labeling_items WHERE workspace_id=$1 AND map_id=$2`, [workspace_id, map_id])).rows[0]!;
   const cutArgs = [ids.get(compiled.base.voice.question_digest) ?? -1, ids.get(compiled.base.promotion.question_digest) ?? -1,
@@ -204,7 +205,10 @@ async function estimateWithClient(client: Queryable, workspace_id: string, map_i
   const requests = Math.max(discovered.roots, ...questions.filter(question => question.label !== "topics").map(question => question.pending));
   const textTokens = sizes.roots ? Number(sizes.text_chars) / sizes.roots / 3.2 : 0;
   const inputTokens = requests * (textTokens + 30) + questions.reduce((sum, question) => sum + question.pending * question.question_tokens, 0);
-  return { roots: sizes.roots, questions, requests, estimated_micro_usd: Math.ceil(inputTokens * SIGNAL_LISTENING_DEFAULT_PRICE_V1),
+  const focus = await estimateFocus(client, { workspace: workspace_id, map: map_id, revision: lexicon_revision, configuration }, ids, sizes.roots);
+  questions.push(focus.question);
+  return { roots: sizes.roots, questions, requests: requests + focus.question.pending,
+    estimated_micro_usd: Math.ceil((inputTokens + focus.tokens) * SIGNAL_LISTENING_DEFAULT_PRICE_V1),
     topics_without_wording: catalog?.without_wording ?? 0 };
 }
 async function questionIds(client: Queryable, workspace_id: string, digests: string[]) {
@@ -249,7 +253,7 @@ export async function requestSignalListeningV1(args: Access & { expected_map_id?
     const revision = await storeRevision(client, { workspace_id: args.workspace_id, actor_user_id: args.actor_user_id, stored, configuration,
       configuration_digest, provenance: "human", note: "study settings synchronized before a run" });
     const plan: SignalListeningListeningPlanV1 = { planner: "listening_v1", configuration_id: revision.id, map_id: target.map_id,
-      input_usd_per_mtok: SIGNAL_LISTENING_DEFAULT_PRICE_V1, lexicon_revision: policy_revision };
+      input_usd_per_mtok: SIGNAL_LISTENING_DEFAULT_PRICE_V1, lexicon_revision: policy_revision, category_focus: "all_roots_v1" };
     const cap = args.cap_micro_usd ?? signalAutomaticCeilingMicroUsdV1(
       (await estimateWithClient(client, args.workspace_id, target.map_id, configuration, policy_revision)).estimated_micro_usd);
     const id = (await client.query<{ id: string }>(`INSERT INTO signal_listening_runs(id,workspace_id,kind,plan,cap_micro_usd,requested_by_user_id,receipt)
@@ -331,7 +335,8 @@ export async function createSignalListeningSourceV1(database: Database, run: Pic
     const topics = (await catalogTopics(client, run.workspace_id, plan.map_id, configuration, compiled))?.topics;
     if (!topics) throw new Error("listening_plan_unavailable");
     const fixed = [compiled.base.voice, compiled.base.promotion, ...compiled.defined, ...compiled.choices];
-    const ids = await ensureSignalListeningQuestionsV1(client, run.workspace_id, compiled.model, [...fixed, ...topics.values()]);
+    const ids = await ensureSignalListeningQuestionsV1(client, run.workspace_id, compiled.model,
+      [...fixed, ...topics.values(), ...(plan.category_focus ? focusQuestions(configuration) : [])]);
     const byId = new Map([...ids].map(([digest, id]) => [id, digest]));
     const voiceId = ids.get(compiled.base.voice.question_digest)!, promotionId = ids.get(compiled.base.promotion.question_digest)!;
     const scoped = compiled.choices.some(question => question.scope === "consumer_category");
@@ -339,6 +344,9 @@ export async function createSignalListeningSourceV1(database: Database, run: Pic
     const baseDigests = new Set([compiled.base.voice.question_digest, compiled.base.promotion.question_digest]);
     return {
       model: compiled.model, input_usd_per_mtok: plan.input_usd_per_mtok,
+      focus: plan.category_focus ? listeningFocusSource(database, {
+        workspace: run.workspace_id, map: plan.map_id, revision: plan.lexicon_revision, configuration,
+      }, ids) : null,
       /** A question that waits for the base answers needs a second look at every root, but
        * only when this pass asked a base question: otherwise nothing new can have become askable. */
       needs_rescan() { return scoped && askedBase; },
