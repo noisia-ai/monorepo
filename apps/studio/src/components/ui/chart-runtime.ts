@@ -150,6 +150,8 @@ export function chartTooltip(plot: Plot, locale: string, width: number) {
           const track = plot.tracks.find((t) => t.name === hit.seriesName),
             v = track?.data[i];
           line(hit.seriesName, v == null ? "—" : (track?.format ?? format)(v), hit.color);
+        } else if (plot.kind === "stacked" && plot.percent) {
+          line(hit.name, format(Number(hit.value)) + "%", hit.color);
         } else if (plot.kind === "bubbles") {
           const p = plot.points[i]!;
           line(p.name, format(p.value), hit.color);

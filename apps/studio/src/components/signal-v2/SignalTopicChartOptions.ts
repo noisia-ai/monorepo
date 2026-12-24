@@ -70,12 +70,19 @@ export function buildSignalTopicTrendOption(
   };
 }
 
+// Leave a gap rather than enlarging the labelled slices to fill the circle.
+export function sentimentArc(labelled: number, collected: number) {
+  return {startAngle:90, endAngle: collected > labelled ? 90 - 360 * labelled / collected : -270, stillShowZeroSum:false};
+}
+
 export function buildSignalTopicSentimentOption(
   counts: SignalTopicSentimentCounts,
   labels: { negative: string; neutral: string; positive: string },
-  animation = true
+  animation = true,
+  collected?: number
 ): EChartsCoreOption {
-  const total = counts.positive + counts.neutral + counts.negative;
+  const labelled = counts.positive + counts.neutral + counts.negative;
+  const total = collected ?? labelled;
   return {
     animation,
     tooltip: {
@@ -83,7 +90,7 @@ export function buildSignalTopicSentimentOption(
       confine: true,
       formatter: (params: unknown) => {
         const item = params as { name?: string; value?: number; percent?: number };
-        return `<strong>${item.name ?? ""}</strong><br/>${item.value ?? 0} · ${Number(item.percent ?? 0).toFixed(1)}%`;
+        return `<strong>${item.name ?? ""}</strong><br/>${item.value ?? 0} · ${(total ? 100 * Number(item.value ?? 0) / total : 0).toFixed(1)}%`;
       },
       backgroundColor: tokens.color.canvas,
       borderColor: tokens.color["line-strong"],
@@ -105,9 +112,10 @@ export function buildSignalTopicSentimentOption(
     }],
     series: [{
       type: "pie",
+      ...sentimentArc(labelled, total),
       radius: ["58%", "78%"],
       center: ["50%", "50%"],
-      minAngle: 2,
+      minAngle: 0,
       itemStyle: { borderColor: tokens.color.canvas, borderWidth: 2 },
       label: { show: false },
       emphasis: { scaleSize: 4 },

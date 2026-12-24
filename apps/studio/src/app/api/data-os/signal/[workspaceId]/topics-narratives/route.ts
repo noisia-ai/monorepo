@@ -1,3 +1,4 @@
+import { clientTaxonomy } from "@/lib/data-os/legacy-listening-reader";
 import { allowImportedSignalFallbackV1 } from "@/lib/data-os/signal-imported-serving";
 import { loadSignalWorkspaceModuleContext } from "@/app/api/data-os/_lib/load";
 import { loadSignalWorkspaceContextForTopics, topicError, topicResponse } from "../topics/_lib";
@@ -50,13 +51,15 @@ export async function GET(
       ? await loaded.finalizeServingScope(filter)
       : null;
     const comparisonRange = signalTaxonomyComparisonRangeV1(searchParams);
-    const payload = await loadSignalTopicsNarrativesOverviewV1({
+    const team = loaded.isInternalUser && readsConsumerSignalV1(loaded.session.appUser, request, workspaceId);
+    const raw = await loadSignalTopicsNarrativesOverviewV1({
       workspace: loaded.workspace,
       readScope: loaded.readScope,
       filter,
       comparisonRange,
-      isInternalUser: loaded.isInternalUser && readsConsumerSignalV1(loaded.session.appUser, request, workspaceId)
+      isInternalUser: team
     });
+    const payload = team ? raw : clientTaxonomy(raw);
     const shadow = await scheduleSignalTopicsNarrativesShadowV1({
       workspace: loaded.workspace,
       readScope: loaded.readScope,

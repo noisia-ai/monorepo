@@ -1716,7 +1716,7 @@
       "dataScope": {
         "eyebrow": "Datos del estudio publicado",
         "body": "Las fechas filtran la evidencia del estudio publicado de esta marca. Las conclusiones se mantienen.",
-        "mentions": "Menciones codificadas",
+        "mentions": "Menciones recolectadas",
         "coverage": "Fechas publicadas",
         "open": "Abrir menciones"
       },
@@ -1754,7 +1754,7 @@
       "layerCount": "{count, plural, one {# hallazgo} other {# hallazgos}}",
       "emptyCell": "Sin hallazgos activos",
       "moreFindings": "{count, plural, one {# hallazgo más en esta celda} other {# hallazgos más en esta celda}}",
-      "bubbleLabel": "{name}, {polarity}, {frequency, number} de {total, number} menciones codificadas",
+      "bubbleLabel": "{name}, {polarity}, {frequency, number} de {total, number} menciones recolectadas",
       "tooltipClassification": "{polarity} · {layer} · {mobility}",
       "tooltipFrequencyShort": "{frequency, plural, one {# mención sostiene este hallazgo} other {# menciones sostienen este hallazgo}}",
       "tooltipEvidence": "Vínculos curados de evidencia: {count, number}",
@@ -1955,7 +1955,7 @@
         },
         "denominator": {
           "title": "Qué significa frecuencia",
-          "body": "El periodo contiene {count, number} menciones clasificadas para este estudio. El tamaño de cada burbuja usa sólo las que sostienen ese hallazgo.",
+          "body": "Se recolectaron {count, number} menciones en el periodo. El tamaño de cada burbuja indica cuántas respaldan ese hallazgo.",
           "reading": "Una conversación puede sostener más de un hallazgo, por eso no debes sumar las burbujas como si fueran personas distintas."
         },
         "mobility": {
@@ -2029,7 +2029,7 @@
         "personal": {
           "title": "Personal",
           "body": "Lo que una persona vive de forma práctica al decidir: precio, acceso, servicio, tiempo o conveniencia.",
-          "reading": "Ejemplo: una promoción sí cabe en su presupuesto o una entrega tarda demasiado."
+          "reading": "Una promoción puede facilitar la compra y una entrega tardía puede frenarla."
         },
         "psicologico": {
           "title": "Psicológica",
@@ -2574,6 +2574,7 @@
       "noComparison": "Mostrando el periodo seleccionado sin una comparación."
     },
     "monthlyInsights": {
+      "sentimentUnavailable": "Falta el total de menciones o su desglose por sentimiento para calcular el balance mensual.",
       "native": {
         "action": "Analizar hallazgos",
         "running": "Analizando insights…",
@@ -2670,17 +2671,17 @@
           "positive": {
             "short": "El balance de sentimiento favorece a la marca",
             "headline": "El balance neto de sentimiento es {balance} puntos",
-            "explanation": "El cálculo usa {count} menciones clasificadas. Un valor positivo significa que las menciones positivas superan a las negativas."
+            "explanation": "El cálculo usa {count} menciones. Un valor positivo significa que las menciones positivas superan a las negativas."
           },
           "negative": {
             "short": "El balance de sentimiento exige atención",
             "headline": "El balance neto de sentimiento es {balance} puntos",
-            "explanation": "El cálculo usa {count} menciones clasificadas. Un valor negativo significa que las menciones negativas superan a las positivas."
+            "explanation": "El cálculo usa {count} menciones. Un valor negativo significa que las menciones negativas superan a las positivas."
           },
           "balanced": {
             "short": "El sentimiento está dividido",
             "headline": "El balance neto de sentimiento es {balance} puntos",
-            "explanation": "El cálculo usa {count} menciones clasificadas. Un valor cercano a cero indica una mezcla similar de conversación positiva y negativa."
+            "explanation": "El cálculo usa {count} menciones. Un valor cercano a cero indica una mezcla similar de conversación positiva y negativa."
           },
           "chartAria": "Distribución de sentimiento de los últimos 30 días"
         },
@@ -2780,8 +2781,8 @@
         "vsPrevious": "vs. periodo anterior",
         "help": {
           "title": "Distribución de sentimiento",
-          "body": "Agrupa las menciones cuyo tono puede identificarse como positivo, neutral o negativo. Las menciones sin un tono confiable quedan fuera de la dona.",
-          "reading": "Revisa cuántas menciones fueron clasificadas debajo de la gráfica antes de concluir. La proporción negativa importa más cuando representa muchas menciones, no sólo un porcentaje alto de una base pequeña."
+          "body": "En el centro aparece el total de menciones recolectadas en el periodo. Cada color indica la proporción de un tono sobre ese total.",
+          "reading": "Selecciona un tono para ver su número de menciones. Los porcentajes pueden sumar menos del 100 %."
         }
       },
       "composition": {
@@ -2804,8 +2805,8 @@
         "help": {
           "title": "Balance de sentimiento en el tiempo",
           "body": "Resume la diferencia entre conversación positiva y negativa en un valor de −100 a +100. Las menciones neutrales cuentan en la base, pero no empujan el valor hacia arriba ni hacia abajo.",
-          "formula": "Balance de sentimiento = (menciones positivas − menciones negativas) ÷ menciones clasificadas × 100",
-          "reading": "Arriba de cero significa que las menciones positivas superan a las negativas; debajo de cero, lo contrario. Una subida es favorable sólo si se clasificaron suficientes menciones, así que revisa también volumen y cobertura."
+          "formula": "Balance de sentimiento = (menciones positivas − menciones negativas) ÷ menciones recolectadas × 100",
+          "reading": "Un valor positivo indica que hay más menciones positivas que negativas. Compara el balance con el volumen del periodo."
         }
       },
       "platforms": {
@@ -6075,6 +6076,8 @@
       "range": "{first} a {last} de {total}"
     },
     "metrics": {
+      "collectedSharesHelp": "Cada porcentaje usa el total recolectado del periodo, del tópico o del mes correspondiente. Si falta ese total, se muestran las menciones por opción.",
+      "trendCounts": "Menciones por mes",
       "sharesHelp": "Cada fila muestra las menciones por opción. En el cruce y la tendencia, el porcentaje se calcula sobre la suma de esa fila.",
       "title": "Preguntas de la marca",
       "body": "Respuestas del periodo y los filtros elegidos. Algunas preguntas sólo se aplican a consumidores.",

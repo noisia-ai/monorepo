@@ -353,9 +353,10 @@ function LegacySignalV2TopicsNarratives({
     () => buildRelationshipMetrics(
       section.terms,
       section.cooccurrences,
-      section.coverage.classified_mentions
+      section.coverage,
+      data.visibility.classification_details
     ),
-    [section.cooccurrences, section.coverage.classified_mentions, section.terms]
+    [section.cooccurrences, section.coverage, section.terms, data.visibility.classification_details]
   );
   const visibleRelationships = useMemo(
     () => relationshipMetrics
@@ -591,7 +592,7 @@ function LegacySignalV2TopicsNarratives({
         title={t("title")}
       />
 
-      {!coverageNoticeDismissed
+      {data.visibility.classification_details && !coverageNoticeDismissed
       && (data.state === "partial" || section.coverage.quality_state === "partial") ? (
         <section className="signal-v2-tn__coverage-note" role="status">
           <span aria-hidden />
@@ -675,7 +676,7 @@ function LegacySignalV2TopicsNarratives({
         aria-busy={loading}
         className={`signal-v2-tn__data-stage${loading ? " signal-v2-dashboard-stage--loading" : ""}`}
       >
-      <section className="signal-v2-tn__kpis">
+      {data.visibility.classification_details && <section className="signal-v2-tn__kpis">
         <TnKpi
           help={{
             title: t("helpers.coverage.title"),
@@ -722,7 +723,7 @@ function LegacySignalV2TopicsNarratives({
           tone={section.coverage.pending_mentions > 0 ? "warning" : "positive"}
           value={section.coverage.pending_mentions}
         />
-      </section>
+      </section>}
 
       <div className="signal-v2-tn__switch" role="tablist">
         <UiButton variant={kind === "topic" ? "secondary" : "quiet"}
@@ -1199,7 +1200,7 @@ function governedTermDescription(detail: SignalTaxonomyTermDetailV1, locale: str
 }
 
 function dominantEvidenceSentiment(detail: SignalTaxonomyTermDetailV1) {
-  if (detail.sentiment.classified_mentions <= 0) return null;
+  if (!detail.sentiment.positive_mentions && !detail.sentiment.neutral_mentions && !detail.sentiment.negative_mentions) return null;
   const values = [
     { key: "positive" as const, count: detail.sentiment.positive_mentions },
     { key: "neutral" as const, count: detail.sentiment.neutral_mentions },
@@ -1228,7 +1229,7 @@ function buildSentimentOption(
     positive: sentiment?.positive_mentions ?? 0,
     neutral: sentiment?.neutral_mentions ?? 0,
     negative: sentiment?.negative_mentions ?? 0
-  }, labels);
+  }, labels, true, detail?.term.mention_count);
 }
 
 function buildConversationMapOption(
@@ -1510,17 +1511,19 @@ function buildRelationshipOption(
   };
 }
 
-function buildRelationshipMetrics(
-  terms: SignalTaxonomyTermMetricV1[],
+export function buildRelationshipMetrics(
+  terms: Pick<SignalTaxonomyTermMetricV1, "term_key" | "mention_count">[],
   cooccurrences: SignalTaxonomyCooccurrenceV1[],
-  classifiedMentions: number
+  coverage: { included_mentions: number; classified_mentions: number },
+  classificationDetails: boolean
 ): RelationshipMetric[] {
+  const base = classificationDetails ? coverage.classified_mentions : coverage.included_mentions;
   const counts = new Map(terms.map((term) => [term.term_key, term.mention_count]));
   return cooccurrences.flatMap((pair) => {
     const leftCount = counts.get(pair.left_term_key) ?? 0;
     const rightCount = counts.get(pair.right_term_key) ?? 0;
-    const expectedCount = classifiedMentions > 0
-      ? leftCount * rightCount / classifiedMentions
+    const expectedCount = base > 0
+      ? leftCount * rightCount / base
       : 0;
     if (expectedCount <= 0) return [];
     return [{

@@ -1,3 +1,5 @@
+import { clientPublishedStudy } from "@/lib/data-os/legacy-listening-reader";
+import { readsConsumerSignalV1 } from "@/lib/data-os/signal-consumer-signal-reader";
 import { loadSignalWorkspaceContext } from "@/app/api/data-os/_lib/load";
 import {
   loadSignalTriggersBarriersOverviewV2
@@ -31,8 +33,10 @@ export async function GET(
       preferredFindingId: searchParams.get("finding")
     });
     if (!payload) return notAvailable();
-    return signalJsonResponse(request, payload, {
+    const team = readsConsumerSignalV1(loaded.session.appUser, request, workspaceId);
+    return signalJsonResponse(request, team ? payload : clientPublishedStudy(payload), {
       etagSeed: JSON.stringify([
+        team,
         payload.cut.analysis_id,
         payload.cut.snapshot_id,
         payload.filter.date_range,

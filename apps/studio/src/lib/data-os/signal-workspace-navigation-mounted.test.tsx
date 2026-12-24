@@ -626,3 +626,54 @@ test("legacy team without sources goes to the brand before configuring topics", 
     assert.equal(action?.getAttribute("href"), "/go/brand/brand");
   } finally { await app.close(); }
 });
+
+for (const locale of ["es-MX", "en-US"] as const) test(locale+" published report GET, accessible labels and hydration use the filtered collection",async()=>{
+  const {SignalV2TriggersBarriers}=await import("../../components/signal-v2/SignalV2TriggersBarriers");
+  const {renderToString}=await import("react-dom/server");
+  const {hydrateRoot}=await import("react-dom/client");
+  const {readerMessages}=await import("../../i18n/reader-messages");
+  const messages=readerMessages(JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`,import.meta.url),"utf8")),locale);
+  const report={
+    contract_version:"signal-triggers-barriers-v2",workspace_id:"workspace",study:{id:"triggers-barriers",title:"Example"},
+    cut:{analysis_id:"analysis"},filter:base.filter,comparison:base.comparison,coverage:{date_from:"2026-09-01",date_through:"2026-09-24"},
+    corpus:{total_mentions:3849},metrics:{coded_mentions_total:1710,tags_total:1735,features_total:1837},
+    findings:[{finding_id:"one",finding_name:"Delivery",frequency_mentions:615,layer:"personal",mobility:"estructural",
+      polarity:"trigger",confidence:"high",intensity_score:3,composite_score:4,share_of_findings_pct:615/1710*100}],
+    finding_time_series:[],initial_finding:null,initial_evidence:null
+  };
+  const ts=await import("typescript");
+  const deps:Record<string,unknown>={
+    "@/app/api/data-os/_lib/load":{loadSignalWorkspaceContext:async()=>({workspace:{},session:{appUser:{primaryRole:"client_viewer",userType:"client"}}})},
+    "@/lib/data-os/signal-consumer-signal-reader":await import("./signal-consumer-signal-reader"),
+    "@/lib/data-os/legacy-listening-reader":await import("./legacy-listening-reader"),
+    "@/lib/data-os/signal-triggers-barriers-serving":{loadSignalTriggersBarriersOverviewV2:async()=>report},
+    "@/lib/data-os/signal-workspace-serving":{signalJsonResponse:(_:Request,value:object)=>Response.json(value)}
+  };
+  const file=new URL("../../app/api/data-os/signal/[workspaceId]/triggers-barriers/route.ts",import.meta.url);
+  const route={} as {GET:(request:Request,context:object)=>Promise<Response>};
+  const code=ts.transpileModule(await readFile(file,"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}});
+  new Function("require","exports",code.outputText)((id:string)=>deps[id],route);
+  const response=await route.GET(new Request("https://studio.invalid/triggers-barriers"),{params:Promise.resolve({workspaceId:"workspace"})});
+  const json=await response.text();
+  const tree=<AppRouterContext.Provider value={router}><NextIntlClientProvider messages={messages} locale={locale} timeZone="UTC">
+    <SignalV2TriggersBarriers brandName="Example" workspaceSlug="example" onOpenMentions={()=>{}} data={JSON.parse(json)}/>
+  </NextIntlClientProvider></AppRouterContext.Provider>;
+  const node=document.createElement("div");
+  document.body.appendChild(node);
+  const html=renderToString(tree);
+  node.innerHTML=html;
+  const errors:unknown[]=[];
+  let root!:ReturnType<typeof hydrateRoot>;
+  try{
+    await act(async()=>{root=hydrateRoot(node,tree,{onRecoverableError:e=>errors.push(e)});});
+    assert.deepEqual(errors,[]);
+    for (const output of [json, html, node.innerHTML]) {
+      assert.match(output,/3,?849/);
+      assert.match(output,/615/);
+      assert.doesNotMatch(output,/1,?710|1,?735|1,?837|coded_mentions_total|share_of_findings_pct/);
+    }
+  }finally{
+    await act(async()=>root.unmount());
+    node.remove();
+  }
+});

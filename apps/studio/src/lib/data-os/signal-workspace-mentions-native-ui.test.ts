@@ -222,3 +222,20 @@ test("the interactions metric uses the short table label in both languages", asy
     assert.equal(SignalV2.cards.attention.totalInteractions, SignalV2.mentions.table.engagement);
   }
 });
+
+for (const locale of ["en-US", "es-MX"]) test(locale+" mentions serialize the collected cut without a processing denominator",async()=>{
+  const {nativeMentionsViewDataV1}=await import("./signal-workspace-mentions-native");
+  const page = {
+    ...data.native, items:[], page_offset:0, sort:{direction:"desc"}, next_cursor:null, total_count:3849,
+    collected_total:3849, metric_denominator:1710, evidence_visible_total:1653, withheld_evidence_count:1472,
+    integrity_withheld_count:1437, is_processing:true
+  } as unknown as Parameters<typeof nativeMentionsViewDataV1>[0];
+  const payload=nativeMentionsViewDataV1(page,25);
+  const json=await Response.json(payload).text();
+  const props=JSON.stringify({initialMentions:JSON.parse(json)});
+  const html=await render(locale,JSON.parse(props).initialMentions);
+  for(const copy of [json,props,html]){
+    assert.match(copy,/3,?849/);
+    assert.doesNotMatch(copy,/1,?710|1,?653|1,?472|1,?437/);
+  }
+});

@@ -683,7 +683,20 @@ for (const width of [1440, 390])
       // ECharts sizes the ring relative to the shorter edge, even in a very wide card.
       return visibleNeutral > Math.min(canvas.width, canvas.height) ** 2 * 0.1;
     }, null, { timeout: 5000 });
+    const center = page.locator(".signal-v2-sentiment__center strong");
+    assert.equal(await center.innerText(), "34,802");
+    const labels = page.locator(".signal-v2-sentiment__legend button");
+    assert.deepEqual(await labels.locator("strong").allTextContents(), ["2,722", "30,403", "1,600"]);
+    assert.doesNotMatch(await page.locator(".signal-v2-sentiment").innerText(), /34,?725/);
     await shot("sentiment");
+    await labels.first().focus();
+    await page.keyboard.press("Enter");
+    await labels.first().blur();
+    assert.equal(await center.innerText(), "2,722");
+    await labels.first().focus();
+    await page.keyboard.press("Enter");
+    await labels.first().blur();
+    assert.equal(await center.innerText(), "34,802");
     console.log("STUDIO_CLS knowledge", width, await page.evaluate(() => window.studioCheck.cls));
   });
 

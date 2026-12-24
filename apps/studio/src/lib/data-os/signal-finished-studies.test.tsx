@@ -104,3 +104,60 @@ test("both study entry points pass the authorized workspace time zone to the rea
     assert.match(code, /<SignalFinishedStudies[^>]+timezone=\{brand\.workspace\.timezone\}/);
   }
 });
+
+for (const locale of ["es-MX", "en-US"] as const) test(locale+" published study GET and hydration disclose findings without internal counts",async t=>{
+  const { Window } = await import("happy-dom");
+  const { renderToString } = await import("react-dom/server");
+  const { hydrateRoot } = await import("react-dom/client");
+  const browser = new Window();
+  Object.assign(globalThis, {window:browser,self:browser,document:browser.document,navigator:browser.navigator,
+    HTMLElement:browser.HTMLElement,Element:browser.Element,Node:browser.Node,IS_REACT_ACT_ENVIRONMENT:true});
+  const {readerMessages} = await import("../../i18n/reader-messages");
+  const messages=readerMessages(JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8")),locale);
+  const studyId="10000000-0000-4000-8000-000000000001";
+  const privateStats={analyzed_mentions:1710,processed_mentions:1637,sample_size:1462,coverage:0.714};
+  const row={id:studyId,name:"Example",status:"completed",completed_at:null,cut:privateStats,
+    output:{...privateStats,motives:[{...privateStats,motive_key:"one",mentions:1234,mentions_with_trigger_signal:1095,
+      mentions_with_barrier_signal:139,layer:"personal",permission:"movable",
+      wording:{en:{name:"Access",definition:"Options"},es:{name:"Acceso",definition:"Opciones"}}}]}};
+  const ts=await import("typescript");
+  const dependencies:Record<string,unknown>={
+    "@noisia/db/study-revisions":{publishedStudyRows:async()=>[row]},
+    "@/lib/data-os/study-visibility":await import("./study-visibility"),
+    "@noisia/db":{readSignalStudiesV1:async()=>({studies:[row]})},
+    "@/lib/data-os/signal-listening-api":{isSignalListeningEnabled:()=>true,readsWholeListeningSetup:()=>false},
+    "@/lib/data-os/signal-study-api":await import("./signal-study-api"),
+    "@/lib/db":{},
+    "../../topics/_lib":{loadSignalWorkspaceContextForTopics:async()=>({session:{appUser:{}},workspace:{subject:{type:"brand"}}}),
+      topicResponse:Response.json.bind(Response)}
+  };
+  const file=new URL("../../app/api/data-os/signal/[workspaceId]/studies/[studyId]/route.ts",import.meta.url);
+  const route={} as {GET:(request:Request,context:object)=>Promise<Response>};
+  const code=ts.transpileModule(await readFile(file,"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}});
+  new Function("require","exports",code.outputText)((id:string)=>dependencies[id],route);
+  const response=await route.GET(new Request("https://studio.invalid/studies/"+studyId),{params:Promise.resolve({workspaceId:"workspace",studyId})});
+  assert.equal(response.status,200);
+  const json=await response.text();
+  const privateCounts=/1710|1637|1462|0\.714|1234|1095|sample_size|analyzed_mentions|processed_mentions/;
+  assert.doesNotMatch(json,privateCounts);
+  t.mock.method(globalThis,"fetch",async()=>new Response(json));
+  const tree=<NextIntlClientProvider locale={locale} messages={messages} timeZone="UTC">
+    <SignalFinishedStudies workspaceId="workspace" readerId={studyId}/>
+  </NextIntlClientProvider>;
+  const element=document.createElement("div");
+  document.body.appendChild(element);
+  element.innerHTML=renderToString(tree);
+  assert.doesNotMatch(element.innerHTML,privateCounts);
+  let root!:ReturnType<typeof hydrateRoot>;
+  const errors:unknown[]=[];
+  try {
+    await React.act(async()=>{root=hydrateRoot(element,tree,{onRecoverableError:error=>errors.push(error)});});
+    assert.deepEqual(errors,[]);
+    assert.match(element.textContent!,locale==="es-MX"?/Acceso/:/Access/);
+    assert.doesNotMatch(element.textContent!,privateCounts);
+  }finally{
+    await React.act(async()=>root.unmount());
+    element.remove();
+    await browser.happyDOM.close();
+  }
+});

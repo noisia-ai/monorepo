@@ -36,7 +36,8 @@ export type Plot =
       initial?: EChartsCoreOption}
   | MomentumPlot
   | Timeline
-  | { kind: "bars" | "stacked" | "treemap"; compact?: boolean; rows: Point[] }
+  | { kind: "bars" | "treemap"; compact?: boolean; rows: Point[] }
+  | { kind: "stacked"; compact?: boolean; rows: Point[]; percent?: boolean }
   | { kind: "heat"; compact?: boolean; cols: string[]; rows: string[]; cells: [number, number, number][] }
   | { kind: "bubbles"; points: (Point & { interactions: number; share: number })[]; x: string; y: string };
 const { color } = tokens;
@@ -88,7 +89,7 @@ export function chartOptions(plot: Plot, locale: string, width = 800, height = 4
       return {
         ...base,
         grid: stacked ? { left: 0, right: 0, top: 0, bottom: 0 } : { ...grid, right: 92 },
-        xAxis: { type: "value", show: false, ...(stacked ? { max: "dataMax" } : {}) },
+        xAxis: { type: "value", show: false, ...(stacked ? { max: plot.percent ? 100 : "dataMax" } : {}) },
         yAxis: {
           ...axis,
           type: "category",

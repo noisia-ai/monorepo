@@ -43,3 +43,24 @@ test("monthly insights expose the published reading without run, billing or requ
   assert.doesNotMatch(JSON.stringify(visible), /private|micro_usd|request_scope|error_code/);
   assert.equal(view.authorization.can_request, true);
 });
+
+test("monthly sentiment uses the collected volume for the same window and hides the old editorial calculation",async()=>{
+  const {monthlyInsightsForReader}=await import("./workspace-monitoring-insights");
+  const items=[{kind:"volume_momentum",metric:{current:3849,previous:3200}},
+    {kind:"sentiment_balance",metric:{current:340/1710,previous:0.1},evidence:{evidence_count:1710,mention_ids:[]},
+      chart:{type:"donut",items:[{key:"positive",value:615},{key:"negative",value:275},{key:"neutral",value:820}],
+        previous_items:[{key:"positive",value:100},{key:"negative",value:20},{key:"neutral",value:680}]},
+      editorial:{state:"claude",explanation:"1,710 classified"}}];
+  const view={monthly_insights:{items}} as unknown as Parameters<typeof monthlyInsightsForReader>[0];
+  const result=monthlyInsightsForReader(view,false).monthly_insights.items[1]!;
+  assert.doesNotMatch(JSON.stringify(result),/1,?710/);
+  assert.equal(result.evidence.evidence_count,3849);
+  assert.equal(result.metric.current,340/3849);
+  assert.equal(result.metric.previous,80/3200);
+  assert.equal(items[1]!.evidence!.evidence_count,1710);
+  items.shift();
+  const unavailable=monthlyInsightsForReader(view,false).monthly_insights;
+  assert.deepEqual(unavailable.items,[]);
+  assert.ok("sentiment_unavailable" in unavailable && unavailable.sentiment_unavailable);
+  assert.doesNotMatch(JSON.stringify(unavailable),/1,?710|classified/);
+});

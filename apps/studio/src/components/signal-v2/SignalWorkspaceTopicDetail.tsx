@@ -23,8 +23,10 @@ export function validNativeTopicDetail(value: unknown, identity: Identity): valu
     && Array.isArray(item.series) && new Set(item.series.map(point => point?.date)).size === item.series.length && item.series.every(point => !!point && typeof point.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(point.date) && count(point.mention_count))
     && item.series.reduce((sum, point) => sum + point.mention_count, 0) + item.undated_mentions === item.mention_count
     && !!item.sentiment && item.sentiment.meaning === "evidence_sentiment_not_topic_polarity"
-    && [item.sentiment.positive, item.sentiment.neutral, item.sentiment.negative, item.sentiment.unclassified].every(count)
-    && item.sentiment.positive + item.sentiment.neutral + item.sentiment.negative + item.sentiment.unclassified === item.mention_count
+    && [item.sentiment.positive, item.sentiment.neutral, item.sentiment.negative].every(count)
+    && (item.sentiment.unclassified === undefined
+      ? item.sentiment.positive + item.sentiment.neutral + item.sentiment.negative <= item.mention_count
+      : count(item.sentiment.unclassified) && item.sentiment.positive + item.sentiment.neutral + item.sentiment.negative + item.sentiment.unclassified === item.mention_count)
     && item.relationship_meaning === "cooccurrence_not_causality" && Array.isArray(item.related_topics)
     && item.related_topics.length <= 20 && new Set(item.related_topics.map(topic => topic?.term_key)).size === item.related_topics.length
     && item.related_topics.every(topic => !!topic && typeof topic.term_key === "string"
@@ -82,7 +84,7 @@ export function SignalWorkspaceTopicDetailMetrics({ detail, terms, loading = fal
     positive: sentiment?.positive ?? 0,
     neutral: sentiment?.neutral ?? 0,
     negative: sentiment?.negative ?? 0
-  }, { positive: t("positive"), neutral: t("neutral"), negative: t("negative") }, false), [sentiment, t]);
+  }, { positive: t("positive"), neutral: t("neutral"), negative: t("negative") }, false, detail?.mention_count), [sentiment, t, detail?.mention_count]);
   return <div aria-busy={loading} className="signal-v2-tn__native-detail-metrics">
     <div className="signal-v2-tn__detail-charts">
       <article><strong>{t("presence")}</strong>
@@ -95,7 +97,7 @@ export function SignalWorkspaceTopicDetailMetrics({ detail, terms, loading = fal
           <SignalTopicSentimentLegend counts={{ positive: number(sentiment.positive), neutral: number(sentiment.neutral), negative: number(sentiment.negative) }}
             labels={{ positive: t("positive"), neutral: t("neutral"), negative: t("negative") }} />
         </> : <div className="signal-v2-tn__sentiment-chart"><p>{t(loading ? "loading" : "unavailable")}</p></div>}
-        {sentiment ? <small>{t("unclassified", { count: number(sentiment.unclassified) })}</small> : null}
+        {sentiment?.unclassified !== undefined ? <small>{t("unclassified", { count: number(sentiment.unclassified) })}</small> : null}
         <p className="signal-v2-tn__evidence-intro">{t("sentimentMeaning")}</p>
       </article>
     </div>

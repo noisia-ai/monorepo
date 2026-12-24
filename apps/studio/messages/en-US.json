@@ -1716,7 +1716,7 @@
       "dataScope": {
         "eyebrow": "Published study data",
         "body": "Changing the dates filters the evidence from this brand’s published study. The conclusions stay the same.",
-        "mentions": "Coded mentions",
+        "mentions": "Collected mentions",
         "coverage": "Published dates",
         "open": "Open mentions"
       },
@@ -1754,7 +1754,7 @@
       "layerCount": "{count, plural, one {# finding} other {# findings}}",
       "emptyCell": "No active findings",
       "moreFindings": "{count, plural, one {# more finding in this cell} other {# more findings in this cell}}",
-      "bubbleLabel": "{name}, {polarity}, {frequency, number} of {total, number} coded mentions",
+      "bubbleLabel": "{name}, {polarity}, {frequency, number} of {total, number} collected mentions",
       "tooltipClassification": "{polarity} · {layer} · {mobility}",
       "tooltipFrequencyShort": "{frequency, plural, one {# mention supports this finding} other {# mentions support this finding}}",
       "tooltipEvidence": "Curated evidence links: {count, number}",
@@ -1955,7 +1955,7 @@
         },
         "denominator": {
           "title": "What frequency means",
-          "body": "The period contains {count, number} mentions classified for this study. Each bubble uses only the mentions that support that finding.",
+          "body": "The period includes {count, number} collected mentions. Each bubble is sized by the number that support that finding.",
           "reading": "One conversation may support more than one finding, so do not add bubbles as if they represented different people."
         },
         "mobility": {
@@ -2029,7 +2029,7 @@
         "personal": {
           "title": "Personal",
           "body": "What a person experiences practically while deciding: price, access, service, time, or convenience.",
-          "reading": "Example: an offer fits their budget, or a delivery takes too long."
+          "reading": "An offer can encourage a purchase and a late delivery can discourage it."
         },
         "psicologico": {
           "title": "Psychological",
@@ -2574,6 +2574,7 @@
       "noComparison": "Showing the selected period without a comparison."
     },
     "monthlyInsights": {
+      "sentimentUnavailable": "The total number of mentions is unavailable or the sentiment breakdown is missing for this month. We can’t calculate the monthly balance.",
       "native": {
         "action": "Analyze insights",
         "running": "Analyzing insights…",
@@ -2670,17 +2671,17 @@
           "positive": {
             "short": "Sentiment balance favors the brand",
             "headline": "Net sentiment balance is {balance} points",
-            "explanation": "The calculation uses {count} classified mentions. A positive value means positive mentions outweigh negative ones."
+            "explanation": "The calculation uses {count} mentions. A positive value means positive mentions outweigh negative ones."
           },
           "negative": {
             "short": "Sentiment balance needs attention",
             "headline": "Net sentiment balance is {balance} points",
-            "explanation": "The calculation uses {count} classified mentions. A negative value means negative mentions outweigh positive ones."
+            "explanation": "The calculation uses {count} mentions. A negative value means negative mentions outweigh positive ones."
           },
           "balanced": {
             "short": "Sentiment is divided",
             "headline": "Net sentiment balance is {balance} points",
-            "explanation": "The calculation uses {count} classified mentions. A value near zero means a similar mix of positive and negative conversation."
+            "explanation": "The calculation uses {count} mentions. A value near zero means a similar mix of positive and negative conversation."
           },
           "chartAria": "Sentiment distribution in the last 30 days"
         },
@@ -2780,8 +2781,8 @@
         "vsPrevious": "vs. previous period",
         "help": {
           "title": "Sentiment distribution",
-          "body": "Groups the mentions whose tone can be identified as positive, neutral or negative. Mentions without a reliable tone stay outside the donut.",
-          "reading": "Check the classified count below the chart before drawing conclusions. A negative share is more important when it represents many mentions, not only a large percentage of a small base."
+          "body": "The center shows all mentions collected in this period. Each color shows the share of that total with a given tone.",
+          "reading": "Select a tone to see its mention count. The shares may add up to less than 100%."
         }
       },
       "composition": {
@@ -2804,8 +2805,8 @@
         "help": {
           "title": "Sentiment balance over time",
           "body": "Condenses the difference between positive and negative conversation into one value from −100 to +100. Neutral mentions count in the base but do not push the value up or down.",
-          "formula": "Sentiment balance = (positive mentions − negative mentions) ÷ classified mentions × 100",
-          "reading": "Above zero means positive mentions outweigh negative ones; below zero means the opposite. A rising balance is favorable only when enough mentions were classified, so always check volume and coverage."
+          "formula": "Sentiment balance = (positive mentions − negative mentions) ÷ collected mentions × 100",
+          "reading": "A positive value means positive mentions outweigh negative ones. Compare the balance with the volume for the period."
         }
       },
       "platforms": {
@@ -6075,6 +6076,8 @@
       "range": "{first} to {last} of {total}"
     },
     "metrics": {
+      "collectedSharesHelp": "Each percentage uses all mentions collected for the corresponding period, topic or month. When that total is unavailable, each option shows its mention count.",
+      "trendCounts": "Mentions by month",
       "sharesHelp": "Each row shows mentions by option. In the breakdown and trend, the percentage uses that row’s sum.",
       "title": "Brand questions",
       "body": "Answers within the selected period and filters. Some questions apply only to consumers.",

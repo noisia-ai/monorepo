@@ -761,12 +761,24 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
         await questions.getByText("145",{exact:true}).waitFor();
         assert.equal(await questions.getByRole("table").count(),0);
         assert.ok(await questions.evaluate(box=>box.scrollWidth<=box.clientWidth+1),"question and percentages fit their column");
-        assert.equal(await questions.locator('[data-plot="stacked"]').count(),3);
+        // Only delivery has a known topic volume (1,200). Other client rows keep counts.
+        assert.equal(await questions.locator('[data-plot="stacked"]').count(),audience === "team" ? 3 : 1);
+        if (audience === "client") assert.match(await questions.innerText(), /3[.,]3\s?%/);
         assert.equal(await questions.locator('[data-plot="line"]').count(),1);
-        assert.match(await questions.innerText(),/72[.,]5\s?%/);
+        // Same 145 mentions, two authorized bases. The client sees the collected
+        // cut (34,802). The internal question table can use its 200 answers.
+        const distribution = await questions.innerText();
+        if (audience === "team") {
+          assert.match(distribution, /145\s+72[.,]5\s?%/);
+          assert.match(distribution, /200 menciones respondidas/);
+        } else {
+          assert.match(distribution, /145\s+0[.,]4\s?%/);
+          assert.doesNotMatch(distribution, /72[.,]5\s?%|menciones respondidas/);
+        }
         await questions.getByRole("button",{name:/Which delivery/}).click();
         await page.getByRole("dialog").getByRole("button",{name:/What was/}).click();
         await questions.getByText("140",{exact:true}).waitFor();
+        assert.match(await questions.innerText(), audience === "team" ? /140\s+70\s?%/ : /140\s+0[.,]4\s?%/);
         assert.doesNotMatch(await main.innerText(), /Sin comparación|Zona horaria del workspace/);
         const tabs=main.getByRole("tablist").first();
         for (const tab of await tabs.getByRole("tab").all()) {

@@ -198,3 +198,41 @@ test("civil days include gaps, 90 days remain daily and one observation never dr
   assert.deepEqual(weeks.points.slice(0, 2).map(row => row.value), [4, 3]);
   assert.deepEqual(mapSeries(daily.slice(0, 1), null, null, "en-US").points, []);
 });
+
+for(const locale of ["es-MX","en-US"]) test(locale+" map detail does not publish a share of assigned roots",async t=>{
+  const ts=await import("typescript");
+  const file=new URL("../../app/api/data-os/signal/[workspaceId]/listening/map/route.ts",import.meta.url);
+  const stats={total:615,shareOfMap:615/1710,daily:[],platforms:[]};
+  let team=false;
+  const deps:Record<string,unknown>={
+    "@noisia/db/signal-listening-display":{readSignalTopicDetailStatsV1:async()=>stats},
+    "@/lib/data-os/signal-listening-api":{isSignalListeningEnabled:()=>true,signalListeningAttributesV1:()=>({})},
+    "@/lib/data-os/signal-consumer-signal-reader":{readsConsumerSignalV1:()=>team},
+    "@/lib/db":{},
+    "../../topics/_lib":{loadSignalWorkspaceContextForTopics:async()=>({session:{appUser:{id:"actor"}}}),
+      topicResponse:Response.json.bind(Response)}
+  };
+  const handler={} as {GET:(request:Request,context:object)=>Promise<Response>};
+  const code=ts.transpileModule(await readFile(file,"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}});
+  new Function("require","exports",code.outputText)((id:string)=>deps[id],handler);
+  const url="https://studio.invalid/map?detail=t"+"a".repeat(32);
+  const get=()=>handler.GET(new Request(url),{params:Promise.resolve({workspaceId:"workspace"})});
+  const response=await get();
+  const json=await response.text();
+  assert.equal(JSON.parse(json).total,615);
+  assert.equal(JSON.parse(json).shareOfMap,null);
+  team=true;
+  assert.deepEqual(await (await get()).json(),stats);
+  t.mock.method(globalThis,"fetch",async()=>new Response(json));
+  const {SignalMapDetail}=await import("../../components/signal-v2/SignalMapDetail");
+  const messages=JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`,import.meta.url),"utf8"));
+  const rootElement=document.createElement("div");
+  const root=createRoot(rootElement);
+  try{
+    await act(async()=>root.render(<NextIntlClientProvider locale={locale} timeZone="UTC" messages={messages}>
+      <SignalMapDetail url={url} start={null} end={null}/>
+    </NextIntlClientProvider>));
+    assert.match(rootElement.textContent!,/615/);
+    assert.doesNotMatch(rootElement.textContent!,/36%|Share of the map|Parte del mapa/);
+  }finally{await act(async()=>root.unmount());}
+});

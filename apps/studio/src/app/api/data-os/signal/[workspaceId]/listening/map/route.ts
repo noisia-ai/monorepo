@@ -50,8 +50,11 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
     const detail = query.get("detail");
     if (detail !== null) {
       if (!/^(?:[tg][a-f0-9]{32}|loop|person|ungrouped)$/u.test(detail)) return topicResponse({ error: "listening_request_invalid" }, 422);
-      return topicResponse(await readSignalTopicDetailStatsV1({ database: pool, workspace_id: workspaceId, actor_user_id: loaded.session.appUser.id, detail,
-        period: { date_from: query.get("start"), date_to: query.get("end"), timezone: query.get("tz") ?? "UTC" }, segment, attributes }));
+      const stats = await readSignalTopicDetailStatsV1({ database: pool, workspace_id: workspaceId, actor_user_id: loaded.session.appUser.id, detail,
+        period: { date_from: query.get("start"), date_to: query.get("end"), timezone: query.get("tz") ?? "UTC" }, segment, attributes });
+      // This share uses assigned roots, not the collected conversation of the cut.
+      return topicResponse(readsConsumerSignalV1(loaded.session.appUser, request, workspaceId)
+        ? stats : { total: stats.total, daily: stats.daily, platforms: stats.platforms, shareOfMap: null });
     }
     // Only the team reads the map's own quality marks; the reader's cut is made here, where who asks is known.
     return topicResponse(listeningMapForReaderV1(await readSignalDisplayMapV1({ team: readsConsumerSignalV1(loaded.session.appUser, request, workspaceId), database: pool, workspace_id: workspaceId, actor_user_id: loaded.session.appUser.id,

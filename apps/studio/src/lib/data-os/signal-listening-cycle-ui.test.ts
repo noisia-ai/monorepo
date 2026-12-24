@@ -274,14 +274,16 @@ test("a client reads the counts of a question's tables, without how many mention
   assert.deepEqual(visible, { question_key: "use", distribution: metrics.distribution, by_topic: metrics.by_topic, trend: metrics.trend });
   assert.deepEqual(Object.keys(visible).sort(), ["by_topic", "distribution", "question_key", "trend"]);
   assert.doesNotMatch(JSON.stringify(visible), /revision|answered|percentage|919|333/u);
-  // The screen reads the shares over what was answered when it is told, and over the counts of its own table when not:
-  // a client still sees each option's count and share, and only the note of how many were answered is not shown.
-  assert.equal(listeningDistributionBaseV1({ ...metrics, answered: 300 }), 300);
-  assert.equal(listeningDistributionBaseV1(visible), 333);
-  assert.equal(listeningDistributionBaseV1({ distribution: [] }), 0);
+  // Options may overlap or cover only part of the cut. Never reconstruct its size from answers.
+  assert.equal(listeningDistributionBaseV1({ ...metrics, answered: 300 },3849), 300);
+  assert.equal(listeningDistributionBaseV1(visible,3849), 3849);
+  assert.equal(listeningDistributionBaseV1(visible,0),0);
   const screen = readFileSync(path.resolve(import.meta.dirname, "../../components/signal-v2/SignalListeningMetrics.tsx"), "utf8");
-  assert.match(screen, /const answered = metrics \? listeningDistributionBaseV1\(metrics\) : 0;/u);
   assert.match(screen, /\{"answered" in metrics \? <p className="signal-v2-listening__note">/u);
   // A field the read gains later does not reach a client by itself.
+  const extended = { ...metrics, distribution: metrics.distribution.map(row => ({ ...row, answered: 333 })),
+    by_topic: metrics.by_topic.map(row => ({ ...row, percentage: 0.4 })),
+    trend: metrics.trend.map(row => ({ ...row, sample_size: 919 })) };
+  assert.deepEqual(listeningMetricsForReaderV1(extended, false), visible);
   assert.equal("later" in listeningMetricsForReaderV1({ ...metrics, later: "internal" } as typeof metrics, false), false);
 });

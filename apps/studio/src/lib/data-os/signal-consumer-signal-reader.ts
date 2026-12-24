@@ -24,11 +24,21 @@ export type MonitoringAvailability = {
   views: boolean;
 };
 
+function publicVolume(source: object) {
+  return Object.fromEntries(Object.entries(source).filter(([key]) =>
+    ["date","period_start","mentions","conversations","root_posts","comments"].includes(key)));
+}
+
 function publicMonitoring(source: Record<string, unknown>) {
-  const result = { ...source };
-  delete result.population;
-  delete result.metadata_digest;
-  delete result.source_coverage;
+  const result: Record<string, unknown> = {};
+  for (const key of ["contract_version", "denominator", "scope_digest", "platforms", "emotions", "drivers", "highlights", "limitations"]) {
+    if (key in source) result[key] = source[key];
+  }
+  if (source.attention && typeof source.attention === "object") {
+    const {root_posts, active_root_posts, total_interactions, total_views} = source.attention as Record<string, number>;
+    result.attention = {root_posts, active_root_posts, total_interactions, total_views,
+      active_ratio: root_posts && active_root_posts != null ? active_root_posts / root_posts : null};
+  }
   const coverage = source.source_coverage as Record<string, unknown> | undefined;
   const prior = source.availability as Partial<MonitoringAvailability> | undefined;
   // Preserve booleans on an already projected bundle. A missing observation is not a measured zero.
@@ -45,10 +55,7 @@ function publicMonitoring(source: Record<string, unknown>) {
     views: present("views_known_root_posts", "views")
   } satisfies MonitoringAvailability;
   if (source.summary && typeof source.summary === "object") {
-    const summary = { ...source.summary } as Record<string, unknown>;
-    delete summary.unknown_roles;
-    delete summary.classified_sentiment;
-    result.summary = summary;
+    result.summary = publicVolume(source.summary);
   }
   function categories(value: unknown) {
     const { positive, neutral, negative } = (value ?? {}) as Record<string, unknown>;
@@ -56,7 +63,7 @@ function publicMonitoring(source: Record<string, unknown>) {
   }
   if (source.sentiment) result.sentiment = categories(source.sentiment);
   if (Array.isArray(source.series)) {
-    result.series = source.series.map(point => point?.sentiment ? { ...point, sentiment: categories(point.sentiment) } : point);
+    result.series = source.series.map(point => point.sentiment ? { ...publicVolume(point), sentiment: categories(point.sentiment) } : publicVolume(point));
   }
   return result;
 }
@@ -82,13 +89,14 @@ export function overviewForReaderV1<T extends object | null>(overview: T, team: 
     "source_engine_execution_id"] as const).some(key => key in overview)) return overview;
   const rest = { ...overview } as Record<string, unknown>;
   delete rest.consumer_indicators;
+  delete rest.evidence_visible_total;
   if (rest.monitoring && typeof rest.monitoring === "object") {
     rest.monitoring = publicMonitoring(rest.monitoring as Record<string, unknown>);
   }
   if (rest.coverage && typeof rest.coverage === "object") {
     // A page that drew its narratives, or named its groups, because a count was there goes on drawing them.
     const noise = (rest.coverage as { noise?: unknown }).noise;
-    rest.reader_cut = { membership: Boolean(rest.membership_population), consolidated: noise !== null && noise !== undefined };
+    rest.reader_cut ??= { membership: Boolean(rest.membership_population), consolidated: noise !== null && noise !== undefined };
     rest.coverage = Object.fromEntries(Object.keys(rest.coverage).map(key => [key, null]));
   }
   delete rest.membership_population;
@@ -102,9 +110,18 @@ export function overviewForReaderV1<T extends object | null>(overview: T, team: 
 }
 /** The Monitoring page's answer is the same object and leaves the same way. */
 export const monitoringOverviewForReaderV1 = overviewForReaderV1;
+/** A topic's three labels can cover fewer mentions than the topic itself. */
+export function topicDetailForReaderV1<T>(detail: T, team: boolean): T {
+  if (team || !detail || typeof detail !== "object" || !("sentiment" in detail) || !detail.sentiment) return detail;
+  const {positive, neutral, negative, meaning} = detail.sentiment as Record<string,unknown>;
+  return {...detail, sentiment:{positive, neutral, negative, meaning}};
+}
+
 /** The same for a page's bundle, whose overview carries the counts. */
 export function bundleForReaderV1<T extends { overview: object | null } | null>(bundle: T, team: boolean): T {
-  return bundle ? { ...bundle, overview: overviewForReaderV1(bundle.overview, team) } : bundle;
+  if (!bundle || team) return bundle;
+  return { ...bundle, overview: overviewForReaderV1(bundle.overview, false),
+    ...("detail" in bundle ? {detail:topicDetailForReaderV1(bundle.detail, false)} : {}) };
 }
 /** The bundle of the Monitoring page: its overview is the page's answer. */
 export const monitoringBundleForReaderV1 = bundleForReaderV1;

@@ -1,3 +1,4 @@
+import { clientMonitoring, clientPublishedStudy, clientTaxonomy } from "@/lib/data-os/legacy-listening-reader";
 import { cookies } from "next/headers";
 import { previewCookie } from "@/lib/navigation/listening-preview";
 import { getLocale } from "next-intl/server";
@@ -436,7 +437,7 @@ async function SignalV2WorkspaceContent({
     comparison = resolveSignalComparisonV1({ filter, mode: "previous_period" });
   }
 
-  const isInternalUser = !preview && session.appUser.userType === "noisia_internal";
+  const isInternalUser = !preview && readsConsumerSignalV1(session.appUser);
   const requestedMentionId = validUuid(firstQueryValue(query.mention));
   const requestedStudyId = activeReportKey ?? (app ? undefined : firstQueryValue(query.study));
   const requestedTbStart = firstQueryValue(query.start);
@@ -576,14 +577,14 @@ async function SignalV2WorkspaceContent({
       canRefreshInsights={readScope.visibleSource === "legacy_corpus"
         && Boolean(primaryOutputId)
         && !preview && canManageCorpus(session.appUser.primaryRole)}
-      initialData={scopedInitialData}
+      initialData={isInternalUser ? scopedInitialData : clientMonitoring(scopedInitialData)}
       initialMentions={scopedInitialMentions
         ? { ...scopedInitialMentions, filter, comparison }
         : null}
       initialSettings={null}
       initialMention={initialMention}
-      initialTopicsNarratives={scopedInitialTopicsNarratives}
-      initialTriggersBarriers={initialTriggersBarriers}
+      initialTopicsNarratives={isInternalUser || !scopedInitialTopicsNarratives ? scopedInitialTopicsNarratives : clientTaxonomy(scopedInitialTopicsNarratives)}
+      initialTriggersBarriers={isInternalUser || !initialTriggersBarriers ? initialTriggersBarriers : clientPublishedStudy(initialTriggersBarriers)}
       legacyOutputId={primaryOutputId}
       manageTopicsHref={manageTopicsHref}
       strategicStudies={strategicStudies}
