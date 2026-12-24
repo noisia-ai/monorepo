@@ -24,13 +24,37 @@ export function renderFailure(error:unknown) {
   if(/Target page, context or browser has been closed|Target crashed|browser has disconnected/i.test(e?.message ?? ""))return "browser_closed";
   return [e?.code,e?.message].find(code=>code && renderCodes.has(code)) ?? "render_failed";
 }
+// Preserve the original exception for callers that handle validation and retries.
+// A generic timeout outside the renderer is not evidence of a Chromium failure.
+const renderCauses = new WeakMap<object, string>();
+const toolCodes = new Set([
+  "ref_resuelve", "referencia_privada", "asset_missing", "study_changed", "study_disabled",
+  "study_required", "study_unavailable", "lease_changed", "theme_changed", "invalid_theme",
+  "review_changed", "review_required", "review_invalid", "review_cap", "projection_failed",
+  "proyeccion_invalida", "detalle_no_disponible", "publicacion_no_disponible", "scene_busy",
+  "locked", "upload_unavailable", "story_unavailable", "logo_not_approved", "archive_failed",
+  "ETIMEDOUT", "ECONNRESET", "ECONNREFUSED", "EAI_AGAIN", "TimeoutError", "TypeError", "RangeError",
+  "23502", "23503", "23505", "23514", "40001", "40P01", "42501", "55P03", "57014",
+  ...renderCodes,
+]);
+export function toolDiagnostic(error: unknown) {
+  if (!error || typeof error !== "object") return "tool_failed";
+  const e = error as { code?: unknown; message?: unknown; name?: unknown };
+  return renderCauses.get(error) ??
+    [e.code, e.message, e.name].find((code): code is string => typeof code === "string" && toolCodes.has(code)) ??
+    "tool_failed";
+}
+
 export async function withRenderRetry<T>(stage:"review"|"slides"|"stories",work:()=>Promise<T>,sleep=delay) {
   for(let attempt=0;;attempt++){
     try { return await work(); }
     catch(error) {
       const cause=renderFailure(error);
       console.warn("study_visual_failure",{stage,cause,attempt});
-      if(attempt || !["study_render_timeout","story_render_timeout","browser_closed","chromium_unavailable"].includes(cause))throw error;
+      if(attempt || !["study_render_timeout","story_render_timeout","browser_closed","chromium_unavailable"].includes(cause)) {
+        if (error && typeof error === "object") renderCauses.set(error, cause);
+        throw error;
+      }
       await sleep(1000);
     }
   }

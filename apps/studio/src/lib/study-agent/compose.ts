@@ -26,7 +26,7 @@ import { rowLimitMessage, runStudyDataTool, snapshotAction, StudyFilterError } f
 import { assetForStudy, studyMarks, loadStudyTheme, studyRules, styleTools } from "../study-style";
 import { library, composerEnabled } from "./catalog";
 import { inspect, blocked, type Sources, problem } from "./gates";
-import { renderFailure, withRenderRetry } from "./provider";
+import { toolDiagnostic, withRenderRetry } from "./provider";
 import { renderPage, renderStories, visualChecks } from "./render";
 import type { Result } from "../agent-tools/managed-turn";
 
@@ -308,7 +308,7 @@ export function toolFailure(error: unknown): Result {
   }
   if (validationCodes.has(code)) return { error: true, data: { estado: "validacion", codigo: code } };
   // The agent only sees a retryable failure. The operator needs the cause in the logs.
-  console.error("study_tool_failure", renderFailure(error));
+  console.error("study_tool_failure", toolDiagnostic(error));
   return { error: true, data: { estado: "infraestructura", codigo: "infraestructura", reintentar: true } };
 }
 function edited(name: string, input: unknown) {
