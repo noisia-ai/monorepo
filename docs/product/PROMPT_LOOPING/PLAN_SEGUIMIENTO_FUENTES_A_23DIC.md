@@ -16,7 +16,7 @@ Las licencias y vínculos activos son inmutables. El contrato valida el hash de 
 
 0409 conserva los usos ajenos al cambio, las ventanas y la distinción entre fuente y lote. Solo cambia la referencia de conexiones que coinciden con el vínculo y su sello anterior. Conserva el historial de intentos y los controles de autorización. Conviene terminar las capturas en vuelo antes de aplicar el cambio pues un sello anterior deja de autorizar una nueva lectura. La proyección pendiente se regenera mediante el mecanismo existente.
 
-El recorrido exige evidencia en las 52 raíces y conserva la comprobación de las citas mexicanas usando el filtro explícito de país. El catálogo de lectura omite el aviso incluso durante la hidratación.
+El recorrido exige evidencia en las 52 raíces y coteja doce candidatas por motivo, incluidas las de Monid, con los originales. Ambos navegadores devolvieron doce en vez de las seis anteriores. El país del mercado único no filtra las citas. Se comprueba MX para la importación manual y la ausencia de país para las publicaciones sin región. El catálogo de lectura omite el aviso incluso durante la hidratación.
 
 ## Resultado y retrospectiva
 

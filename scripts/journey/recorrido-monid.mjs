@@ -267,7 +267,7 @@ export async function daily(db, scope, key, team, admin, base, run, log) {
 }
 
 // Both sources permit evidence. Only the manual fixture supplies a verified
-// country for the chapter's Mexico-specific quotes.
+// country. The brief's market alone does not establish a post's country.
 export async function evidence(db, team, scope, base, run, log) {
   const { page, visit, button, press } = team;
   const path = base + "/sources/imports";

@@ -112,18 +112,18 @@ async function recordedDraft(db, ctx, scope, run, env) {
       for (const r of subset)
         assert.equal(r.mentions, originals.filter((m) => m[field] === r[dimension].k).length);
     }
-    const packet = await read("citas.candidatas", { ...study, motivo: row.motivo.k, pais: "MX", n: 12 });
-    assert.equal(packet.items.length, 6);
+    const packet = await read("citas.candidatas", { ...study, motivo: row.motivo.k, n: 12 });
+    assert.equal(packet.items.length, 12);
+    assert.ok(packet.items.some(item => item.url.startsWith("https://posts.example.invalid/")));
     for (const item of packet.items)
       assert.ok(
         item.verified &&
-          item.country === "MX" &&
-          manual(item) &&
+          item.country === (manual(item) ? "MX" : undefined) &&
           originals.some(
             (m) => m.url === item.url && m.text_clean.includes(item.text) && m.platform === item.network,
           ),
       );
-    quotes.push(packet.items[0]);
+    quotes.push(packet.items.find(manual) ?? packet.items[0]);
   }
   // Only the text and layout belong to the recorded editorial turn. Every
   // reference is issued by the same reader that replays it on publication.
