@@ -515,7 +515,11 @@ export async function advanceSourcePlans(
           (r) => r.step.probe === "initial" && ["queued", "sending", "waiting"].includes(r.status) && !r.summary,
         );
         for (const run of runs) {
-          if (run.status === "failed" && (run.reason === "provider_exhausted" || (run.step.retry ?? 0) >= 3) && run.step.probe === "candidate") {
+          // Maps can exhaust its review route after a successful place lookup,
+          // before there is a sample to decide. Release that pending term too.
+          const exhausted = (run.status === "partial" && run.reason === "incomplete") ||
+            (run.status === "failed" && (run.reason === "provider_exhausted" || (run.step.retry ?? 0) >= 3));
+          if (exhausted && run.step.probe === "candidate") {
             const channel = state.channels.find((ch) => ch.network === run.step.network)!;
             if (channel?.pending.some((p) => p.term === run.step.term))
               decide(channel, { fresh: 0, relevant: 0, texts: [] }, run.step.term);

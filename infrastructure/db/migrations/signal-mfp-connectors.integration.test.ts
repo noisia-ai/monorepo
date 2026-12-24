@@ -380,6 +380,38 @@ test(scenario+": "+cases[scenario],{
                 await tick();
                 assert.equal((await client.query("SELECT 1 FROM signal_connector_runs WHERE workspace_id=$1 AND status='queued'",[workspace])).rowCount,1);
               } finally { await client.query("ROLLBACK"); }
+              // A paid place without any reviews cannot leave a candidate
+              // pending forever or prevent the next term from running.
+              await client.query("BEGIN");
+              try {
+                await client.query("UPDATE signal_connector_runs SET status='empty' WHERE workspace_id=$1",[workspace]);
+                const tick=async()=>{
+                  await client.query("UPDATE signal_source_plans SET next_check=now() WHERE revision_id=$1",[revision]);
+                  await advanceSourcePlans(pool);
+                };
+                for(const consulta of ["synthetic north","synthetic south"])
+                  await sourceTool(pool,s,"fuentes__probar",{red:"maps",consulta});
+                await tick();
+                const id=(await client.query("SELECT id FROM signal_connector_runs WHERE workspace_id=$1 AND source_step->>'probe'='candidate'",[workspace])).rows[0]?.id;
+                assert.ok(id);
+                const failed=monidConnector(account,{sleep:async()=>{},send:async()=>Response.json({
+                  runId:"reviews",status:"COMPLETED",cost:{value:0},output:null,providerResponse:{httpStatus:504}
+                })});
+                for(const route of [adapter,failed,failed]){
+                  await client.query("UPDATE signal_connector_runs SET due_at=now() WHERE id=$1",[id]);
+                  const job=(await dueConnectors(pool)).find(j=>j.id===id);
+                  assert.ok(job);
+                  const attempt=await reserveConnector(pool,job,new Map([[route.format,route]]));
+                  assert.ok(attempt);
+                  await settleConnector(pool,attempt,await route.fetch(attempt.input).then(page=>({page}),
+                    e=>({error:e.kind,microUsd:e.microUsd,terminal:e.terminal})));
+                }
+                assert.equal((await client.query("SELECT status FROM signal_connector_runs WHERE id=$1",[id])).rows[0].status,"partial");
+                await tick();
+                const channel=(await sourcePanel(pool,workspace,actor))!.view.channels[0]!;
+                assert.deepEqual(channel.pending,["synthetic south"]);
+                assert.equal((await client.query("SELECT source_step->>'term' term FROM signal_connector_runs WHERE workspace_id=$1 AND status='queued'",[workspace])).rows[0]?.term,"synthetic south");
+              } finally { await client.query("ROLLBACK"); requests.length=0; }
               // A previously sealed English probe remains valid after the language fix.
               await client.query("UPDATE signal_connector_runs SET status='failed',reason='scope' WHERE workspace_id=$1",[workspace]);
               const {queueSourceStep}=await import("../signal-connectors");
