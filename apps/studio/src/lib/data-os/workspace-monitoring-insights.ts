@@ -1,3 +1,4 @@
+import { clientMonthlyCards } from "./monthly-sentiment-reader";
 import { operationView } from "@/lib/api/operation-view";
 import {canManageCorpus} from '@/lib/auth/roles';
 import {MonitoringInsightsError,type MonitoringInsightAccessV1} from '@noisia/db';
@@ -37,7 +38,7 @@ export function monthlyInsightsForReader(view: import('@noisia/query-engine').Si
  return {
   contract_version: view.contract_version,
   workspace_id: view.workspace_id,
-  monthly_insights: { ...view.monthly_insights, candidate_hash: null },
+  monthly_insights: { ...view.monthly_insights, candidate_hash: null, items: clientMonthlyCards(view.monthly_insights.items) },
   authorization: { can_request: false },
   run: null
  };

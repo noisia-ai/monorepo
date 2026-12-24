@@ -109,8 +109,8 @@ export type SignalTriggersBarriersOverviewV2 = {
   filter: SignalFilterV1;
   comparison: SignalComparisonV1;
   corpus: PublishedSignalOverview["corpus"];
-  metrics: PublishedSignalOverview["metrics"];
-  findings: PublicTbFinding[];
+  metrics?: PublishedSignalOverview["metrics"];
+  findings: Array<Omit<PublicTbFinding, "share_of_findings_pct"> & { share_of_findings_pct?: number }>;
   finding_time_series: PublishedSignalOverview["finding_time_series"];
   initial_finding: SignalTriggersBarriersFindingDetailV2 | null;
   initial_evidence: SignalTriggersBarriersEvidencePageV2 | null;

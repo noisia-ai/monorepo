@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import React, { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup, renderToString } from "react-dom/server";
 import { NextIntlClientProvider } from "next-intl";
 import test from "node:test";
 import type { SignalWorkspaceTopicsOverviewV1 } from "@noisia/query-engine";
@@ -13,7 +13,7 @@ import type { SignalBrandMonitoringV1 } from "../signal-v2/brand-monitoring";
 const require = createRequire(import.meta.url);
 const imageModule = require("next/image");
 Object.assign(imageModule, imageModule.default);
-const { SignalV2BrandMonitoring } = await import("../../components/signal-v2/SignalV2BrandMonitoring");
+const { SignalV2BrandMonitoring, SentimentDonut } = await import("../../components/signal-v2/SignalV2BrandMonitoring");
 import { monitoringBundleForReaderV1, monitoringHelpForReaderV1, monitoringOverviewForReaderV1, readsConsumerSignalV1 } from "./signal-consumer-signal-reader";
 import { buildNativeSignalMonitoringV1 } from "./signal-workspace-monitoring-native";
 Object.assign(globalThis, { React });
@@ -285,7 +285,7 @@ for (const locale of ["es-MX", "en-US"]) {
       assert.equal(html.split(`Synthetic ${tone} highlight ${index}`).length - 1, 1);
     }
   });
-  test(`${locale}: the real sentiment donut shows each category count and sums only classified mentions`, async () => {
+  test(`${locale}: the sentiment donut keeps the period total and the team retains private coverage help`, async () => {
     const source = structuredClone(fullNative);
     source.denominator = 11;
     source.series[0]!.mention_count = 11;
@@ -305,8 +305,8 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.deepEqual(entries, (locale === "es-MX" ? ["Positivo", "Neutral", "Negativo"] : ["Positive", "Neutral", "Negative"])
       .map((label, index) => ({ label, count: [2, 5, 1][index] })));
     const center = html.match(/class="signal-v2-sentiment__center"><span>[^<]*<\/span><strong>(\d+)<\/strong>/u)?.[1];
-    assert.equal(Number(center), 8);
-    assert.equal(entries.reduce((sum, entry) => sum + entry.count, 0), Number(center));
+    assert.equal(Number(center), 11);
+    assert.equal(entries.reduce((sum, entry) => sum + entry.count, 0), 8);
     assert.doesNotMatch(html, /8 de 11 menciones|8 of 11 mentions/u, "coverage is inside the closed team help");
     assert.equal(data.conversation_structure.summary.classified_sentiment, 8);
     assert.equal(data.coverage.mentions - data.conversation_structure.summary.classified_sentiment, 3);
@@ -455,3 +455,159 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.ok(html.includes(locale === "es-MX" ? "0 señales positivas" : "0 positive signals"));
   });
 }
+
+// Production GET with synthetic access and storage. Exercise the serialized response,
+// the three copies sent to the client component, and the component's server markup.
+async function servedOverview(overview: typeof fullNative, role: string) {
+  const ts = await import("typescript");
+  const file = new URL("../../app/api/data-os/signal/[workspaceId]/topics-narratives/monitoring/route.ts", import.meta.url);
+  const dependencies:Record<string,unknown> = {
+    "@/lib/data-os/signal-consumer-signal-reader": await import("./signal-consumer-signal-reader"),
+    "@/lib/data-os/signal-imported-serving": {allowImportedSignalFallbackV1:()=>true},
+    "@/lib/data-os/signal-workspace-topics-native": {loadNativeSignalTopicsPageV1:async()=>({overview})},
+    "../../topics/_lib":{
+      loadSignalWorkspaceContextForTopics:async()=>({workspace:{id:"workspace",timezone:"UTC"},
+        session:{appUser:{id:"reader",primaryRole:role,userType:role==="analyst"?"noisia_internal":"client"}}}),
+      topicResponse:Response.json.bind(Response),
+    }
+  };
+  const handler={} as {GET:(request:Request,context:object)=>Promise<Response>};
+  const code=ts.transpileModule(await readFile(file,"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}});
+  new Function("require","exports",code.outputText)((id:string)=>dependencies[id],handler);
+  const request=new Request("https://studio.invalid/monitoring?view=all_conversations",{
+    headers:role==="analyst"?{cookie:"noisia-listening-preview-workspace=1"}:{}
+  });
+  const response=await handler.GET(request,{params:Promise.resolve({workspaceId:"workspace"})});
+  assert.equal(response.status,200);
+  return await response.json() as typeof fullNative;
+}
+
+for (const locale of ["en-US","es-MX"]) {
+  const partial = structuredClone(fullNative);
+  const m = partial.monitoring!;
+  partial.denominator = m.denominator = m.summary.mentions = m.series[0]!.mentions = partial.series[0]!.mention_count = 3849;
+  m.summary.classified_sentiment = m.source_coverage.sentiment_known = 1710;
+  const tones = {positive:615,neutral:820,negative:275};
+  m.sentiment = {...tones,unclassified:2139};
+  m.series[0]!.sentiment = {...tones,classified:1710};
+  Object.assign(m.summary,{sample_size:1637});
+  Object.assign(m.series[0]!,{analyzed_mentions:1643});
+  Object.assign(partial,{evidence_visible_total:1827});
+  partial.coverage.processed=1673;
+  for (const role of ["client_viewer","client_admin","analyst"]) {
+    const name=locale+" "+(role==="analyst"?"preview":role);
+    test(name+" partial sentiment GET uses the collected cut without internal totals",async()=>{
+      const api=await servedOverview(partial,role);
+      assert.equal(api.denominator,3849);
+      assert.deepEqual(api.monitoring?.sentiment,tones);
+      assert.doesNotMatch(JSON.stringify(api),/1710|2139|1637|1643|1827|1673/);
+    });
+    test(name+" partial sentiment hydration contains counts only for public labels",()=>{
+      const team = readsConsumerSignalV1({primaryRole:role,userType:role==="analyst"?"noisia_internal":"client"},
+        new Request("https://studio.invalid/",{headers:{cookie:"noisia-listening-preview-workspace=1"}}),"workspace");
+      const bundle=monitoringBundleForReaderV1({overview:partial},team);
+      const initialData=buildNativeSignalMonitoringV1(structuredClone(base),bundle.overview);
+      const flight=JSON.stringify({initialData,initialTopicsNarratives:bundle.overview,initialNativeTopicBundle:bundle});
+      assert.deepEqual(initialData.sentiment.buckets.map(b=>[b.value,b.denominator]),[[615,3849],[820,3849],[275,3849]]);
+      assert.doesNotMatch(flight,/1710|2139|1637|1643|1827|1673/);
+    });
+    test(name+" partial sentiment HTML centres the collected total and keeps label counts",async()=>{
+      const html=await render(locale,buildNativeSignalMonitoringV1(structuredClone(base),await servedOverview(partial,role)),false);
+      const doc=new Window().document;
+      doc.body.innerHTML=html;
+      assert.equal(doc.querySelector(".signal-v2-sentiment__center strong")?.textContent,"3,849");
+      assert.deepEqual([...doc.querySelectorAll(".signal-v2-sentiment__legend strong")].map(el=>el.textContent),["615","820","275"]);
+      assert.doesNotMatch(html,/1,?710|2,?139|1,?637|1,?643|1,?827|1,?673/);
+    });
+  }
+}
+
+for (const locale of ["es-MX", "en-US"] as const) {
+  test(locale + " keeps the collected base on hydration, selection and reset", async () => {
+    const browser = new Window({url:"https://studio.invalid/"});
+    const globals = Object.getOwnPropertyDescriptors(globalThis);
+    Object.assign(globalThis, { window: browser, self: browser, document: browser.document,
+      navigator: browser.navigator, HTMLElement: browser.HTMLElement, Element: browser.Element, Node: browser.Node, IS_REACT_ACT_ENVIRONMENT: true });
+    const { hydrateRoot } = await import("react-dom/client");
+    const { readerMessages } = await import("../../i18n/reader-messages");
+    const messages = readerMessages(JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8")), locale);
+    const source = structuredClone(fullNative);
+    source.denominator = source.monitoring!.summary.mentions = source.monitoring!.denominator = 3849;
+    source.monitoring!.sentiment = { positive: 615, neutral: 820, negative: 275, unclassified: 2139 };
+    source.monitoring!.source_coverage.sentiment_known = source.monitoring!.summary.classified_sentiment = 1710;
+    const data = buildNativeSignalMonitoringV1(structuredClone(base), await servedOverview(source, "client_viewer"));
+    const props = { buckets: data.sentiment.buckets, previousBuckets: [], collected: data.volume.current_value!,
+      previousCollected: null, hasComparison: false };
+    const tree = (values: typeof props) => <NextIntlClientProvider locale={locale} timeZone="UTC" messages={messages}>
+      <SentimentDonut {...values} />
+    </NextIntlClientProvider>;
+    const element = document.createElement("div");
+    document.body.appendChild(element);
+    element.innerHTML = renderToString(tree(props));
+    const failures: unknown[] = [];
+    let root!: ReturnType<typeof hydrateRoot>;
+    await React.act(async () => {
+      root = hydrateRoot(element, tree(JSON.parse(JSON.stringify(props))), { onRecoverableError: error => failures.push(error) });
+    });
+    try {
+      const center = () => element.querySelector(".signal-v2-sentiment__center strong")?.textContent;
+      assert.deepEqual(failures, []);
+      assert.equal(center(), "3,849");
+      const button = element.querySelector<HTMLButtonElement>(".signal-v2-sentiment__legend button")!;
+      await React.act(async () => button.click());
+      assert.equal(center(), "615");
+      await React.act(async () => button.click());
+      assert.equal(center(), "3,849");
+      assert.doesNotMatch(element.textContent!, /1,?710|2,?139/);
+    } finally {
+      await React.act(async () => root.unmount());
+      element.remove();
+      for (const key of ["window","self","document","navigator","HTMLElement","Element","Node","IS_REACT_ACT_ENVIRONMENT"]) {
+        const descriptor = Object.getOwnPropertyDescriptor(globals, key)?.value;
+        if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+        else Reflect.deleteProperty(globalThis, key);
+      }
+      await browser.happyDOM.close();
+    }
+  });
+}
+
+for (const locale of ["en-US", "es-MX"]) {
+  test(locale+" legacy current and previous cuts keep their own collected denominators",async()=>{
+    const {clientMonitoring}=await import("./legacy-listening-reader");
+    const data=buildNativeSignalMonitoringV1(structuredClone(base),fullNative);
+    const structure=data.conversation_structure;
+    structure.summary.classified_sentiment=1710;
+    structure.previous_summary={...structure.summary,classified_sentiment:1437};
+    structure.points[0]!.sentiment.classified=1710;
+    structure.previous_points=structuredClone(structure.points);
+    structure.attention.viewed_root_posts=data.attention.viewed_root_posts=1643;
+    data.freshness.data={source_coverage:{views_known_root_posts:1643}};
+    data.freshness.interpretation={processed_mentions:1673};
+    data.volume.current_value=3849;
+    data.volume.previous_value=3200;
+    data.sentiment.buckets=[{...data.sentiment.buckets[0]!,value:615/1710,denominator:1710,sample_size:615}];
+    data.sentiment.previous_buckets=[{...data.sentiment.buckets[0]!,value:273/1437,denominator:1437,sample_size:273}];
+    const result=clientMonitoring(data);
+    const props=JSON.stringify({initialData:result});
+    const html=await render(locale,JSON.parse(props).initialData,false);
+    for (const copy of [JSON.stringify(result),props,html]) assert.doesNotMatch(copy,/1,?710|1,?437|1,?643|1,?673/);
+    assert.equal(result.sentiment.buckets[0]!.denominator,3849);
+    assert.equal(result.sentiment.previous_buckets[0]!.denominator,3200);
+    assert.equal(data.conversation_structure.summary.classified_sentiment,1710);
+  });
+}
+
+test("a missing volume series never substitutes all-time brand coverage for the filtered period", async () => {
+  const { clientMonitoring } = await import("./legacy-listening-reader");
+  const data = buildNativeSignalMonitoringV1(structuredClone(base), fullNative);
+  data.freshness.data = {};
+  data.coverage.mentions = 9823;
+  data.volume.current_value = null;
+  data.conversation_structure.summary.mentions = 3849;
+  const result = clientMonitoring(data);
+  const doc = new Window().document;
+  doc.body.innerHTML = await render("es-MX", result, false);
+  assert.equal(doc.querySelector(".signal-v2-sentiment__center strong")?.textContent, "3,849");
+  assert.equal(result.sentiment.buckets[0]?.denominator, 3849);
+});

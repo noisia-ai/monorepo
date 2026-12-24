@@ -69,7 +69,7 @@ export type BrandMonitoringConversationPoint = {
     positive: number;
     neutral: number;
     negative: number;
-    classified: number;
+    classified?: number;
   };
 };
 
@@ -78,7 +78,7 @@ export type BrandMonitoringConversationSummary = {
   conversations: number;
   root_posts: number;
   comments: number;
-  classified_sentiment: number;
+  classified_sentiment?: number;
 };
 
 export type BrandMonitoringAttention = {
@@ -89,7 +89,7 @@ export type BrandMonitoringAttention = {
   active_root_posts: number;
   active_ratio: number | null;
   total_views: number;
-  viewed_root_posts: number;
+  viewed_root_posts?: number;
 };
 
 export type BrandMonitoringThreadDriver = {
@@ -131,6 +131,8 @@ export type BrandMonitoringMonthlyInsightChart =
     }
   | {
       type: "donut";
+      collected?: number;
+      previousCollected?: number | null;
       items: Array<{ key: "positive" | "neutral" | "negative"; value: number }>;
       previous_items: Array<{ key: "positive" | "neutral" | "negative"; value: number }>;
     }
@@ -1520,7 +1522,7 @@ function sentimentTotals(points: BrandMonitoringConversationPoint[]) {
     positive: total.positive + point.sentiment.positive,
     neutral: total.neutral + point.sentiment.neutral,
     negative: total.negative + point.sentiment.negative,
-    classified: total.classified + point.sentiment.classified
+    classified: total.classified + (point.sentiment.classified ?? 0)
   }), { positive: 0, neutral: 0, negative: 0, classified: 0 });
 }
 

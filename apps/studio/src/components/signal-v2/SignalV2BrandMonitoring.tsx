@@ -4,6 +4,7 @@ import { SignalReviewedTopics } from "./SignalListeningMap";
 import { readSelection } from "./topic-filters";
 import { RouteRequest, useRouteRequest } from "../ui/useRouteRequest";
 import { BrandQuestions, type AskBrand } from "./BrandQuestions";
+import { sentimentArc } from "./SignalTopicChartOptions";
 import { SignalListeningMetrics } from "./SignalListeningMetrics";
 import { signalDisplayTextV1 } from "./signal-display-text";
 import { formatSignalEvidenceDateV1 } from "./signal-evidence-date";
@@ -1086,7 +1087,11 @@ export function SignalV2BrandMonitoring({
   const mapParams=currentModule==="mentions" && mapQuery?new URLSearchParams(mapQuery):null;
   const mapSelection=mapParams?readSelection(mapParams,calendar?.date_to??data.filter.date_range.end):undefined;
   const periodForQuestion=(currentModule==="mentions"?mentionsData?.filter.date_range:undefined)??data.filter.date_range;
-  const cut = listeningCut(data.coverage.mentions, data.filter.date_range, questionFilters);
+  // The legacy calendar covers the brand's entire history. Both of these
+  // measures refer to the applied dates and filters.
+  const collected = data.volume.current_value ?? data.conversation_structure.summary.mentions;
+  const previousCollected = data.volume.previous_value ?? data.conversation_structure.previous_summary?.mentions ?? null;
+  const cut = listeningCut(collected, data.filter.date_range, questionFilters);
   const nativeTopicNames: Record<string, string> = topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1"
     ? Object.fromEntries(topicsNarrativesData.terms.map((term) => [term.term_key, localizedSignalTopic(term, locale).label])) : {};
   const nativeSourceCoverage = data.freshness.data.source_coverage as {
@@ -1104,7 +1109,7 @@ export function SignalV2BrandMonitoring({
   const nativeSentimentPending = nativePopulation && ["not_available", "pending"].includes(data.sentiment.state);
   const nativeAttentionPending = nativePopulation && ["not_available", "pending"].includes(data.attention.state);
   const networks=data.platforms.buckets.filter(b=>b.sample_size>0).map(b=>({
-    name:prettify(b.label),value:b.sample_size,extra:formatPercent(b.sample_size/(data.volume.current_value||1))
+    name:prettify(b.label),value:b.sample_size,extra:collected ? formatPercent(b.sample_size / collected) : "—"
   }));
   const nativeHighlightsPending = nativePopulation && !data.highlights.positive.length && !data.highlights.negative.length;
   const currentStructure = data.conversation_structure.summary;
@@ -1209,7 +1214,7 @@ export function SignalV2BrandMonitoring({
     const allBuckets = [...data.platforms.buckets].sort(
       (a, b) => b.sample_size - a.sample_size
     );
-    const total = allBuckets.reduce((sum, bucket) => sum + bucket.sample_size, 0);
+    const total = collected;
     const buckets = allBuckets.slice(0, 7).reverse();
     return {
       color: [chartSeries.primary],
@@ -1240,7 +1245,7 @@ export function SignalV2BrandMonitoring({
         data: buckets.map((bucket) => bucket.sample_size)
       }]
     };
-  }, [data.platforms.buckets, t]);
+  }, [data.platforms.buckets, collected, t]);
 
   const compositionOption = useMemo<EChartsCoreOption>(() => ({
     color: [chartSeries.primary, chartSeries.secondary],
@@ -1338,8 +1343,8 @@ export function SignalV2BrandMonitoring({
       lineStyle: { width: 2, color: chartSeries.primary },
       areaStyle: { color: chartSeries.primary, opacity: 0.08 },
       data: data.conversation_structure.points.map((point) => {
-        const total = sentimentTotal(point.sentiment);
-        if (total === 0) return null;
+        const total = point.mentions;
+        if (!total || !sentimentTotal(point.sentiment)) return null;
         return Math.round(
           ((point.sentiment.positive - point.sentiment.negative) / total) * 1000
         ) / 10;
@@ -1718,7 +1723,7 @@ export function SignalV2BrandMonitoring({
               ? "imported.status" : "definedInterest.status")}</span> : null}
           filters={nativePopulation && topicsNarrativesData?.contract_version==="signal-workspace-topics-serving-v1"
             ? <ListeningFilters attributes={!!topicsNarrativesData.population_segments} phone={phone} segment={topicsNarrativesData.filters.conversation_segment} networks={data.platforms.buckets.map(row=>row.key)} languages={topicsNarrativesData.available_languages??[]} last={data.coverage.date_through??undefined}
-              data={<SignalDataScopeFilter adaptive brandName={brandName} coverageFrom={data.filter.date_range.start} coverageThrough={data.filter.date_range.end} mentionCount={data.coverage.mentions} onOpenMentions={goToCorpus}/>}
+              data={<SignalDataScopeFilter adaptive brandName={brandName} coverageFrom={data.filter.date_range.start} coverageThrough={data.filter.date_range.end} mentionCount={collected} onOpenMentions={goToCorpus}/>}
               workspaceId={data.workspace.id} scope="overview" disabled={loading}
               today={data.coverage.date_through??data.filter.date_range.end}
               earliest={data.coverage.date_from??data.filter.date_range.start} timezone={data.workspace.timezone}
@@ -1756,7 +1761,7 @@ export function SignalV2BrandMonitoring({
             brandName={brandName}
             coverageFrom={data.coverage.date_from ?? data.filter.date_range.start}
             coverageThrough={data.coverage.date_through ?? data.filter.date_range.end}
-            mentionCount={data.coverage.mentions}
+            mentionCount={collected}
             onOpenMentions={goToCorpus}
           />
           {!nativePopulation ? <Button
@@ -1892,16 +1897,17 @@ export function SignalV2BrandMonitoring({
             {(!nativePopulation || data.sentiment.buckets.length>0) && <MetricCard
               dataState={data.sentiment.state}
               eyebrow={t("cards.sentiment.eyebrow")}
-              help={metricHelp("cards.sentiment.help", nativeSourceCoverage && !nativeSentimentPending
+              help={metricHelp("cards.sentiment.help", nativeSourceCoverage && !nativeSentimentPending && data.conversation_structure.summary.classified_sentiment != null
                 ? coverageText?.("sentiment", {
                   classified: formatNumber(data.conversation_structure.summary.classified_sentiment),
                   total: formatNumber(data.conversation_structure.summary.mentions)
                 }) : undefined)}
               title={t("cards.sentiment.title")}
             >
-              {data.sentiment.buckets.length > 0 ? (
+              {collected > 0 && data.sentiment.buckets.length > 0 ? (
                 <SentimentDonut
-                  showLeadingCategory={Boolean(availability)}
+                  collected={collected}
+                  previousCollected={previousCollected}
                   buckets={data.sentiment.buckets}
                   hasComparison={hasComparison}
                   previousBuckets={data.sentiment.previous_buckets}
@@ -2033,7 +2039,7 @@ export function SignalV2BrandMonitoring({
                   previous={data.attention.previous?.total_views ?? null}
                 />
               </div>
-              <div>
+              {coverageHelp && data.attention.viewed_root_posts != null && <div>
                 <small>{t("cards.attention.viewedPosts")}</small>
                 <strong>
                   {hasViewSource ? formatNumber(data.attention.viewed_root_posts) : "—"}
@@ -2043,7 +2049,7 @@ export function SignalV2BrandMonitoring({
                   measured={data.attention.viewed_root_posts}
                   total={data.attention.root_posts}
                 />
-              </div>
+              </div>}
             </div>
             <p>{t("cards.attention.note", { count: formatNumber(data.attention.root_posts) })}</p>
             </>}
@@ -2077,7 +2083,7 @@ export function SignalV2BrandMonitoring({
             <TopicTable names={nativeTopicNames}
               originals={topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1"
                 ? Object.fromEntries(topicsNarrativesData.terms.map(term => [term.term_key, term.localization?.original.name ?? term.label])) : {}} topics={mergeTopicBuckets(data.topics, data.narratives)}
-              denominator={nativePopulation ? data.coverage.mentions : undefined} />
+              denominator={collected} />
           </article>
           ) : null}
 
@@ -2154,7 +2160,8 @@ export function SignalV2BrandMonitoring({
         </div></UiRefresh></UiPage>
           </>
         )}
-        {currentModule === "monitoring" ? <SignalListeningMetrics workspaceId={data.workspace.id} topicNames={nativeTopicNames} query={cut.query} key={data.workspace.id + cut.query + data.read_scope?.scope_digest} /> : null}
+        {currentModule === "monitoring" ? <SignalListeningMetrics workspaceId={data.workspace.id} topicNames={nativeTopicNames} query={cut.query}
+          collected={collected} key={data.workspace.id + cut.query + data.read_scope?.scope_digest} /> : null}
         </div>
         )}
         {currentModule==="study" && appBrandSlug && !nativeConsumers && !emptyWorkspace ?
@@ -2746,13 +2753,14 @@ function sentimentTotal({ positive, neutral, negative }: { positive: number; neu
   return positive + neutral + negative;
 }
 
-function SentimentDonut({
-  showLeadingCategory,
+export function SentimentDonut({
+  collected, previousCollected,
   buckets,
   hasComparison,
   previousBuckets
 }: {
-  showLeadingCategory?: boolean;
+  collected: number;
+  previousCollected: number | null;
   buckets: BrandMonitoringBreakdown["buckets"];
   hasComparison: boolean;
   previousBuckets: BrandMonitoringBreakdown["buckets"];
@@ -2782,24 +2790,22 @@ function SentimentDonut({
       };
     });
   }, [buckets, previousBuckets, t]);
-  const total = items.reduce((sum, item) => sum + item.count, 0);
-  const previousTotal = items.reduce((sum, item) => sum + item.previousCount, 0);
+  const labelled = items.reduce((sum, item) => sum + item.count, 0);
   const activeKey = hoveredKey ?? selectedKey;
-  // For clients the centre is a product category, never a count of classified rows.
-  const leading = showLeadingCategory && items.length ? items.reduce((best, item) => item.count > best.count ? item : best) : null;
-  const activeItem = items.find((item) => item.key === activeKey) ?? leading;
-  const activeValue = activeItem?.count ?? total;
-  const activeDelta = activeItem?.delta ?? comparisonDelta(total, previousTotal);
+  const activeItem = items.find((item) => item.key === activeKey);
+  const activeValue = activeItem?.count ?? collected;
+  const activeDelta = activeItem ? activeItem.delta : previousCollected == null ? null : comparisonDelta(collected, previousCollected);
   const activeLabel = activeItem?.label ?? t("cards.sentiment.total");
   const option = useMemo<EChartsCoreOption>(() => ({
     color: items.map((item) => item.color),
     tooltip: {
 
       trigger: "item",
-      formatter: (params: unknown) => sentimentTooltip(params, items, total, hasComparison, t)
+      formatter: (params: unknown) => sentimentTooltip(params, items, collected, hasComparison, t)
     },
     series: [{
       type: "pie",
+      ...sentimentArc(labelled, collected),
       radius: ["62%", "83%"],
       center: ["50%", "50%"],
       selectedMode: "single",
@@ -2819,7 +2825,7 @@ function SentimentDonut({
         }
       }))
     }]
-  }), [activeKey, hasComparison, items, selectedKey, t, total]);
+  }), [activeKey, hasComparison, items, selectedKey, t, collected, labelled]);
   // UiChart replaces its ECharts option on a new plot. Keep the pie painted across unrelated renders.
   const plot = useMemo(() => ({ kind: "configured" as const, option }), [option]);
   const resolveKey = (name: string) => items.find((item) => item.label === name)?.key ?? null;
@@ -2894,14 +2900,14 @@ function TopicTable({
   names
 }: {
   topics: Array<{ key: string; label: string; value: number; kind: "topic" | "narrative" }>;
-  denominator?: number;
+  denominator: number;
   /** Names already written for a reader, by topic key. A topic without one is a bare key and is spelled out. */
   names?: Record<string, string>;
   originals: Record<string, string>;
 }) {
   const t = useTranslations("SignalV2");
   if (topics.length === 0) return <EmptyMetric message={t("cards.topics.empty")} />;
-  const total = denominator ?? topics.reduce((sum, item) => sum + item.value, 0);
+  const total = denominator;
   const visible = topics.slice(0, 8);
   const mixed = new Set(visible.map(item => item.kind)).size > 1;
   return <UiTable label={t("cards.topics.title")} columns={[

@@ -172,7 +172,8 @@ function vol(n, i = 0, d = 0) {
   };
 }
 import { buildNativeSignalMonitoringV1 } from "../apps/studio/src/lib/data-os/signal-workspace-monitoring-native";
-const native = {
+import { overviewForReaderV1 } from "../apps/studio/src/lib/data-os/signal-consumer-signal-reader";
+const native = overviewForReaderV1({
   contract_version: "signal-workspace-topics-serving-v1",
   source: "workspace_computed",
   workspace_id: workspaceId,
@@ -219,7 +220,7 @@ const native = {
     { date: "2026-12-01", mention_count: 100 },
     { date: "2026-12-02", mention_count: 34702 },
   ],
-};
+}, team);
 const record = { subject_id: "00000000-0000-4000-8000-000000000003", occurred_at:"2026-12-04T11:00:00Z", text_snippet: "Consulta sintética sobre el tiempo de entrega.",
   title: null, url: "https://example.invalid/original", platform: "Web", language: null, country: null, content_type: "unknown", conversation_role: "root_post" as const,
   sentiment: null, sentiment_score: null, engagement: {}, interaction_count: 0, thread_key: "thread", tags: [], entities: [], features: [], attribution: [], tb_classification: null };

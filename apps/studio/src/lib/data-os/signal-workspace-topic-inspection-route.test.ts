@@ -181,7 +181,8 @@ test("standard brand-monitoring keeps its module scope for requests with no view
     const calls: string[] = [], exports: Record<string, unknown> = {};
     const source = readFileSync(new URL("../../app/api/data-os/signal/[workspaceId]/brand-monitoring/route.ts", import.meta.url), "utf8");
     const dependencies: Record<string, unknown> = {
-    "@/lib/data-os/signal-consumer-signal-reader": readerAsTeam,
+      "@/lib/data-os/signal-consumer-signal-reader": readerAsTeam,
+      "@/lib/data-os/legacy-listening-reader": await import("./legacy-listening-reader"),
       "@/app/api/data-os/_lib/load": { loadSignalWorkspaceModuleContext: async (id: string, module: string) => {
         calls.push("module-scope"); assert.equal(id, "workspace"); assert.equal(module, "brand-monitoring");
         return { response: Response.json({ contract_version: "signal-brand-monitoring-v1" }) };
@@ -323,7 +324,7 @@ test("all eight module GETs pass the preview audience to their reader", async ()
     resolveSignalModuleServingScopeV1:scope,parseSignalApiFilterV1:()=>({}),canonicalSignalDimension:identity,
     signalTaxonomyComparisonRangeV1:()=>null,signalTaxonomyKindV1:identity,
     loadSignalWorkspaceContextWithDependencies:async(id:string)=>({
-      workspace:{id,timezone:"UTC"},session:{appUser:{id:"actor"}},isInternalUser:team
+      workspace:{id,timezone:"UTC"},session:{appUser:{id:"actor",primaryRole:"analyst",userType:"noisia_internal"}},isInternalUser:team
     }),
   };
   const shared=read("_lib/load.ts",deps);
@@ -332,7 +333,7 @@ test("all eight module GETs pass the preview audience to their reader", async ()
   let audience:unknown;
   const receive=(internal:unknown)=>{audience=internal;throw stop;};
   const reader=(args:{isInternalUser:boolean})=>receive(args.isInternalUser);
-  const routes={...deps,...shared,signalBackendErrorResponse:(error:unknown)=>{assert.equal(error,stop);return new Response();},
+  const routes={...deps,...shared,readsConsumerSignalV1:monitoringReader.readsConsumerSignalV1,signalBackendErrorResponse:(error:unknown)=>{assert.equal(error,stop);return new Response();},
     loadSignalWorkspaceHomeV1:(_:unknown,internal:boolean)=>receive(internal),
     loadSignalTaxonomyInsightsV1:(_:unknown,args:{includeInternalContextRefs:boolean})=>receive(args.includeInternalContextRefs),
     loadSignalTaxonomyEvidenceV1:reader,loadSignalTaxonomyTermDetailV1:reader,loadSignalFacetsV1:reader,

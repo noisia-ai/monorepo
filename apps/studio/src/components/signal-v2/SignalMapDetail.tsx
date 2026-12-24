@@ -61,8 +61,8 @@ export function SignalMapDetail({ url, start, end, probable }: {
     <UiMetrics>
       <UiMetric label={t("mentions")} value={total} {...common}
         note={probable ? t("probable", { count: probable }) : undefined} />
-      <UiMetric label={t("share")} {...common} value={stats?.shareOfMap == null ? null :
-        stats.shareOfMap.toLocaleString(locale, { style: "percent", maximumFractionDigits: 1 })} />
+      {stats?.shareOfMap != null && <UiMetric label={t("share")} {...common}
+        value={stats.shareOfMap.toLocaleString(locale, { style: "percent", maximumFractionDigits: 1 })} />}
       <UiMetric label={t("top")} {...common} value={platforms[0]?.label} />
     </UiMetrics>
     <UiChartFrame title={t(weekly ? "week" : "day")} {...chart} state={state === "ready" && !points.length ? "sparse" : state}

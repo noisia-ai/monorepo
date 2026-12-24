@@ -1,3 +1,4 @@
+import { clientMonitoring } from "@/lib/data-os/legacy-listening-reader";
 import { readsConsumerSignalV1 } from "@/lib/data-os/signal-consumer-signal-reader";
 import {
   parseSignalAnalyticsQueryParamsV1,
@@ -42,7 +43,8 @@ export async function GET(
         })
       : null;
     const evidenceServingScope = evidence?.servingScope ?? null;
-    const payload = await loadSignalBrandMonitoringV1({
+    const team = loaded.isInternalUser && readsConsumerSignalV1(loaded.session.appUser, request, workspaceId);
+    const raw = await loadSignalBrandMonitoringV1({
       workspace: loaded.workspace,
       readScope: loaded.readScope,
       ...(servingScope
@@ -50,8 +52,9 @@ export async function GET(
         : {}),
       filter,
       comparison,
-      isInternalUser: loaded.isInternalUser && readsConsumerSignalV1(loaded.session.appUser, request, workspaceId)
+      isInternalUser: team
     });
+    const payload = team ? raw : clientMonitoring(raw);
     const shadow = await scheduleSignalBrandMonitoringShadowV1({
       workspace: loaded.workspace,
       readScope: loaded.readScope,

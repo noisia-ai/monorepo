@@ -484,8 +484,8 @@ function buildInsightChartOption(
   }
 
   if (chart.type === "donut") {
-    const total = chart.items.reduce((sum, item) => sum + item.value, 0);
-    const previousTotal = chart.previous_items.reduce((sum, item) => sum + item.value, 0);
+    const total = chart.collected ?? chart.items.reduce((sum, item) => sum + item.value, 0);
+    const previousTotal = chart.collected !== undefined ? chart.previousCollected ?? 0 : chart.previous_items.reduce((sum, item) => sum + item.value, 0);
     const categories = chart.items.map((item) => t(`chart.sentiment.${item.key}`));
     return {
       ...base,

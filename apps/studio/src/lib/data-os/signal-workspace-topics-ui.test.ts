@@ -867,3 +867,56 @@ test("Signal keeps the same primary and comparison series in every chart", async
     }
   }
 });
+
+for (const locale of ["en-US","es-MX"]) {
+  test(locale+" partial topic sentiment excludes the unclassified count from JSON, hydration and HTML", async()=>{
+    const {bundleForReaderV1}=await import("./signal-consumer-signal-reader");
+    const {SignalWorkspaceTopicDetailMetrics}=await import("../../components/signal-v2/SignalWorkspaceTopicDetail");
+    const source=structuredClone(initialBundle);
+    const original=source.detail!;
+    original.mention_count=original.undated_mentions=3849;
+    Object.assign(original.sentiment,{positive:615,neutral:820,negative:275,unclassified:2139});
+    const bundle=bundleForReaderV1(source,false);
+    const detail=bundle.detail!;
+    const messages=JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`,import.meta.url),"utf8"));
+    const html=renderToStaticMarkup(createElement(NextIntlClientProvider,
+      {locale,messages,timeZone:"UTC"} as React.ComponentProps<typeof NextIntlClientProvider>,
+      createElement(SignalWorkspaceTopicDetailMetrics,{detail,onSelect:()=>undefined})));
+    for(const output of [html,JSON.stringify(bundle),JSON.stringify({initialNativeTopicBundle:bundle})]){
+      assert.doesNotMatch(output,/2,?139|1,?710/);
+      assert.match(output,/615/);
+    }
+    assert.equal(validNativeTopicDetail(detail,original),true);
+    assert.equal(validNativeTopicDetail({...detail,mention_count:700,undated_mentions:700},original),false);
+    assert.equal(bundleForReaderV1(source,true).detail!.sentiment.unclassified,2139);
+  });
+}
+
+test("a partial sentiment arc and its hover use all mentions of the topic",async()=>{
+  const {buildSignalTopicSentimentOption}=await import("../../components/signal-v2/SignalTopicChartOptions");
+  const option=buildSignalTopicSentimentOption({positive:615,neutral:820,negative:275},
+    {positive:"Positive",neutral:"Neutral",negative:"Negative"},false,3849) as {
+      series:{endAngle:number}[];tooltip:{formatter:(item:object)=>string};graphic:{style:{text:string}}[]
+    };
+  assert.equal(option.graphic[0]!.style.text,"3849");
+  assert.equal(option.series[0]!.endAngle,90-360*1710/3849);
+  assert.match(option.tooltip.formatter({name:"Positive",value:615,percent:36}),/615 · 16\.0%/);
+});
+
+test("legacy group, history and term detail never send the classified base to a client",async()=>{
+  const {clientTaxonomy,clientTerm}=await import("./legacy-listening-reader");
+  const coverage={included_mentions:3849,classified_mentions:1710,processed_mentions:1801,unclassified_mentions:2139,
+    coverage:1710/3849,pending_mentions:2048,tag_assertions:2034,rejected_mentions:91};
+  const term={mention_count:615,share_of_classified:615/1710,share_of_included:615/3849};
+  const section={coverage,terms:[term],series:[{mention_count:1710,denominator:3849,share_of_included:1710/3849}]};
+  const overview=clientTaxonomy({topics:section,narratives:section} as unknown as Parameters<typeof clientTaxonomy>[0]);
+  const detail=clientTerm({coverage,term,sentiment:{total_mentions:615,positive_mentions:327,
+    classified_mentions:421,unclassified_mentions:194}} as unknown as Parameters<typeof clientTerm>[0]);
+  for(const data of [overview,detail]){
+    assert.match(JSON.stringify(data),/3849/);
+    assert.match(JSON.stringify(data),/615/);
+    assert.doesNotMatch(JSON.stringify(data),/1710|1801|2139|2048|2034|classified_mentions|processed_mentions|share_of_classified/);
+  }
+  assert.equal(detail.sentiment.positive_mentions,327);
+  assert.equal(section.coverage.processed_mentions,1801);
+});

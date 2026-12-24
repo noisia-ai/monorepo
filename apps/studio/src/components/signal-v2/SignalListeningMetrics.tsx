@@ -15,7 +15,7 @@ const isMissing = (key: string) => /(?:^|[_ -])(?:no[_ -]especificad[oa]|unspeci
 const ratio = (part:number,total:number) => total ? part / total * 100 : 0;
 
 /** Signal: a generic view of any question with options. Distribution, cross with topics and monthly trend. */
-export function SignalListeningMetrics({ workspaceId, query = "", topicNames = {} }: { workspaceId: string; query?: string; topicNames?: Record<string, string> }) {
+export function SignalListeningMetrics({ workspaceId, collected, query = "", topicNames = {} }: { workspaceId: string; collected: number; query?: string; topicNames?: Record<string, string> }) {
   const t = useTranslations("Listening.metrics"), locale = useLocale();
   const base = `/api/data-os/signal/${encodeURIComponent(workspaceId)}/listening`;
   const [all, showAll] = useState(false);
@@ -76,9 +76,10 @@ export function SignalListeningMetrics({ workspaceId, query = "", topicNames = {
   }, [metrics]);
   // Nothing to show until the brand defines a question: the widget stays out of the way.
   if (!questions.length) return null;
-  const answered = metrics ? listeningDistributionBaseV1(metrics) : 0;
+  const baseCount = metrics ? listeningDistributionBaseV1(metrics, collected) : 0;
+  const team = metrics && "answered" in metrics;
 
-  const help=(title:string)=>({title,body:t("body"),reading:t("sharesHelp")});
+  const help=(title:string)=>({title,body:t("body"),reading:t(team ? "sharesHelp" : "collectedSharesHelp")});
   const percent=(n:number)=>(n/100).toLocaleString(locale,{style:"percent",maximumFractionDigits:1});
   const section=(title:string)=><h2 className="ui-section-title">{title} <UiHelp content={help(title)}/></h2>;
   const names=options.map(optionName);
@@ -87,12 +88,12 @@ export function SignalListeningMetrics({ workspaceId, query = "", topicNames = {
     <UiQuestionPicker label={t("question")} questions={questions} selected={selected} onSelect={key=>{setSelected(key);showAll(false);includeUnspecified(false);}}/>
     {failed ? <p role="alert">{t("unavailable")}</p> :
       !metrics || metrics.question_key!==selected ? <Card><UiSkeleton label={t("question")} lines={6}/></Card> :
-      answered === 0 ? <p>{t("empty")}</p> : <>
+      !baseCount || !metrics.distribution.length ? <p>{t("empty")}</p> : <>
       {"answered" in metrics ? <p className="signal-v2-listening__note">{t(question?.scope === "all" ? "scopeAll" : "scopeConsumer", { count: metrics.answered.toLocaleString(locale) })}</p> : null}
       {section(t("distribution"))}
       <Card><UiStack gap={4}>
         {metrics.distribution.map(row=><UiShareBar key={row.option} name={optionName(row.option)}
-          definition={meaning.get(row.option)} series={Math.max(0,options.indexOf(row.option))} count={row.roots} total={answered}/>)}
+          definition={meaning.get(row.option)} series={Math.max(0,options.indexOf(row.option))} count={row.roots} total={baseCount}/>)}
       </UiStack></Card>
       {metrics.by_topic.length>0 && <>
         {section(t("byTopic"))}
@@ -100,7 +101,7 @@ export function SignalListeningMetrics({ workspaceId, query = "", topicNames = {
         {topics.length ? <UiSeriesKey names={cross.map(optionName)} series={cross.map(key=>options.indexOf(key))}/> : <p>{t("empty")}</p>}
         {(all ? topics : topics.slice(0,5)).map(row=>{
           const title=topicNames[row.topic_key] ?? signalKeyAsWordsV1(row.topic_key, locale);
-          const rows=cross.map(option=>({name:optionName(option),color:seriesColor(options.indexOf(option)),value:ratio(row.counts[option]??0,row.total)}));
+          const rows=cross.map(option=>({name:optionName(option),color:seriesColor(options.indexOf(option)),value:ratio(row.counts[option]??0,team ? row.total : baseCount)}));
           return <Card key={row.topic_key} title={title} help={help(t("byTopic"))}>
             <UiChart label={title} plot={{kind:"stacked",rows}}/>
             <span className="ui-secondary">{rows.map(r=>r.name+" "+percent(r.value)).join(" · ")}</span>
@@ -115,7 +116,7 @@ export function SignalListeningMetrics({ workspaceId, query = "", topicNames = {
         <Card><UiStack>
           <UiSeriesKey names={names}/>
           <UiChart label={t("trend")} plot={{kind:"line",labels:periods.map(row=>row.period.slice(0,7)), tracks:options.map((option,i)=>({
-            name:names[i]!,format:percent,data:periods.map(row=>ratio(row.counts[option]??0,row.total))
+            name:names[i]!,format:percent,data:periods.map(row=>ratio(row.counts[option]??0,team ? row.total : baseCount))
           }))}}/>
         </UiStack></Card>
       </>}

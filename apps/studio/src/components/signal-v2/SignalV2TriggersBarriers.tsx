@@ -19,7 +19,6 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, useTransition
 import { createPortal } from "react-dom";
 import type { EChartsCoreOption } from "echarts/core";
 
-import type { PublicTbFinding } from "@/lib/signal/contracts";
 import type {
   SignalTriggersBarriersEvidencePageV2,
   SignalTriggersBarriersEvidenceRecordV2,
@@ -44,6 +43,7 @@ import {
   type SignalMetricHelpContent
 } from "@/components/signal-v2/SignalMetricHelp";
 
+type PublicTbFinding = SignalTriggersBarriersOverviewV2["findings"][number];
 type Mobility = NonNullable<PublicTbFinding["mobility"]>;
 type Layer = PublicTbFinding["layer"];
 type PolarityFilter = "all" | PublicTbFinding["polarity"];
@@ -357,7 +357,7 @@ export function SignalV2TriggersBarriers({
             coverageFrom={data.coverage.date_from}
             coverageThrough={data.coverage.date_through}
             disabled={filterNavigationPending}
-            mentionCount={data.metrics.coded_mentions_total}
+            mentionCount={data.corpus.total_mentions}
             onOpenMentions={onOpenMentions}
           />
           <UiSelectField hideLabel label={t("filters.polarityLabel")} value={polarityFilter}
@@ -422,7 +422,7 @@ export function SignalV2TriggersBarriers({
                           maxFrequency={maxFrequency}
                           onSelect={selectFinding}
                           selected={finding.finding_id === selectedId}
-                          totalCodedMentions={data.metrics.coded_mentions_total}
+                          totalCollected={data.corpus.total_mentions}
                         />
                       ))}
                       {cellFindings.length === 0 ? <span className="signal-v2-tb-matrix__empty">{t("decision.emptyCell")}</span> : null}
@@ -439,7 +439,7 @@ export function SignalV2TriggersBarriers({
               <span><i data-polarity="mixed" />{t("polarity.mixed")}</span>
               <SignalMetricHelp
                 content={translatedHelp(t, "helpers.denominator", {
-                  count: data.metrics.coded_mentions_total
+                  count: data.corpus.total_mentions
                 })}
                 display={<Info aria-hidden size={15} />}
                 label={t("decision.denominatorLabel")}
@@ -736,13 +736,13 @@ function FindingBubble({
   maxFrequency,
   onSelect,
   selected,
-  totalCodedMentions
+  totalCollected
 }: {
   finding: PublicTbFinding;
   maxFrequency: number;
   onSelect: (findingId: string) => Promise<void>;
   selected: boolean;
-  totalCodedMentions: number;
+  totalCollected: number;
 }) {
   const t = useTranslations("SignalV2.triggersBarriers");
   const anchorRef = useRef<HTMLButtonElement>(null);
@@ -804,7 +804,7 @@ function FindingBubble({
           name: finding.finding_name,
           polarity: t(`polarity.${finding.polarity}`),
           frequency: finding.frequency_mentions,
-          total: totalCodedMentions
+          total: totalCollected
         })}
         aria-pressed={selected}
         data-polarity={finding.polarity}
