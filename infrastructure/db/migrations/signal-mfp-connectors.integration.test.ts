@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {createHash,randomUUID} from "node:crypto";
 import test from "node:test";
+import { discardAcquisitionDraft } from "../acquisition-draft";
 import type {Pool} from "pg";
 import { buildSignalWorkspaceIncrementalRootDeltaV1,signalQualityPolicyDefinitionHashV1, signalRetentionPolicyDefinitionHashV1,
   signalProvenancePolicyBindingDefinitionHashV1 } from "@noisia/query-engine";
@@ -127,6 +128,22 @@ test(scenario+": "+cases[scenario],{
         await client.query(`INSERT INTO signal_acquisition_plans(id,workspace_id,plan_version,status,brand_os_profile_id,
           brand_os_profile_version,brand_os_digest,identity_catalog_digest,draft_digest,created_by_user_id,creation_idempotency_key,request_digest,created_at)
           VALUES($1,$2,1,'draft',$3,1,$4,$5,$5,$6,$5,$5,now()+$7::interval)`,[plan,workspace,profile,sha("profile"),sha("plan"),actor,scenario==="draft"?"1 hour":"0"]);
+        if (scenario==="draft") {
+          // Exercise the real comparison and the discard trigger, then restore
+          // the draft for the existing provisioning and publication checks.
+          await client.query("BEGIN");
+          try {
+            const row=(await client.query("SELECT draft_revision,draft_digest FROM signal_acquisition_plans WHERE id=$1",[plan])).rows[0];
+            const expected={workspaceId:workspace,actorId:actor,version:1,revision:row.draft_revision,digest:row.draft_digest};
+            for (const stale of [{workspaceId:randomUUID()},{version:2},{revision:expected.revision+1},{digest:sha("stale")}]) {
+              assert.equal(await discardAcquisitionDraft(client,{...expected,...stale}),false);
+            }
+            assert.equal(await discardAcquisitionDraft(client,expected),true);
+            assert.equal(await discardAcquisitionDraft(client,expected),false);
+            assert.deepEqual((await client.query("SELECT status,retired_by_user_id FROM signal_acquisition_plans WHERE id=$1",[plan])).rows,
+              [{status:"discarded",retired_by_user_id:actor}]);
+          } finally { await client.query("ROLLBACK"); }
+        }
         await client.query(`INSERT INTO signal_acquisition_slots(id,workspace_id,plan_id,slot_key,slot_version,scope,entity_type,entity_id,
           entity_revision_digest,label,desired_state,position,definition_hash,created_by_user_id)
           VALUES($1,$2,$3,'primary-brand',1,'primary_brand','brand',$4,$5,'Synthetic',$7,1,$5,$6)`,[slot,workspace,plan,brand,sha("slot"),actor,scenario==="retiredSlot"?"retired":"active"]);
