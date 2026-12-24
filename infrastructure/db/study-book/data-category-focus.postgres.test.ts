@@ -19,11 +19,9 @@ test("classification → automatic listening → category labels on every Studio
   const { populate } = await import(new URL("studio-classified-fixture.ts", dev).href);
   const pool: Pool = await openDatabase(), client = await pool.connect();
   try {
-    const f = await populate(client, 0.002, false, true);
+    const f = await populate(client, 0.002, false, true, false);
     const { mp: map_id, run: run_id, batch: batch_id } = (await client.query("SELECT mp,run,batch FROM cuts WHERE slot=1")).rows[0];
     const access = { database: pool, workspace_id: f.workspace, actor_user_id: f.actor };
-    // V2 no longer asks the old generic question. Remove the fixture's legacy answer.
-    await client.query("UPDATE signal_mass_labeling_results SET probabilities=probabilities-'relevance' WHERE workspace_id=$1", [f.workspace]);
     await client.query(`UPDATE mentions SET content_type='comment',raw_metadata='{"row":{"context":"Synthetic product"}}'
       WHERE id IN (SELECT root FROM labeled WHERE w=$1 AND n=7)`, [f.workspace]);
     const refresh = async () => {
