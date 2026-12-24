@@ -123,7 +123,14 @@ export async function session(browser, origin, width, role, run, output) {
   context.on("requestfailed", (request) => pendingRequests.delete(request));
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
-  page.on("pageerror", (e) => errors.push(e.name));
+  // WebKit can send an empty error name. Keep failing, but identify the
+  // document without logging a URL, token, stack or arbitrary error message.
+  page.on("pageerror", (error) => {
+    const path = new URL(page.url()).pathname;
+    const screen = path.endsWith("/sources/imports") ? "imports" : path.endsWith("/studies/online") ? "study" : "other";
+    const kind = error.name || (error.message?.includes("ResizeObserver") ? "ResizeObserver" : "unnamed");
+    errors.push(`pageerror: ${kind} (${screen})`);
+  });
   // A real HTTP 404 for an intentionally denied document produces a browser
   // resource diagnostic. Never suppress errors from scripts or subresources.
   let deniedDocument;

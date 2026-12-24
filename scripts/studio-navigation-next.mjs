@@ -49,7 +49,10 @@ async function prepare(dir) {
   const layout="(app-brand)/brands/[slug]/layout";
   await write("app/"+layout+".jsx",`export {default} from "studio/src/app/${layout}";`);
   await write("postcss.config.mjs",'export default {plugins:{"@tailwindcss/postcss":{}}}');
-  const mocks=["@noisia/db","@noisia/query-engine","@/lib/auth/guards","@/lib/auth/app-guards","@/lib/db",
+  // Questions are disabled for this actor. Compiling their server actions
+  // pulls the real acquisition and study services into the offline fixture.
+  const mocks=["@/lib/agent-tools/insights/action","@/components/AgentContinuation",
+    "@noisia/db","@noisia/query-engine","@/lib/auth/guards","@/lib/auth/app-guards","@/lib/db",
     "@/lib/data/signal","@/lib/signal-v2/initial-monitoring","@/app/actions/locale",
     ...["signal-imported-serving","workspace-management-entry","signal-workspace-home",
     "signal-operational-read-scope","signal-module-serving-scope","signal-workspace-serving",

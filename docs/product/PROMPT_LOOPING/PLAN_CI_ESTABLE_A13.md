@@ -27,3 +27,10 @@ En tres recorridos locales previos al cambio, WebKit registró 26, 22 y 24 ms de
 ## Resultado y retrospectiva
 
 La prueba local con el árbol mixto falló y con los overrides pasó. La prueba sintética de un pico aislado falló con la regla anterior. Para validar en GitHub, ejecutar tres veces los cuatro flujos completos sobre el mismo SHA, incluyendo PostgreSQL 17, recorrido, galería y verify. Conservar enlaces y tiempos por intento en el PR. Un fallo interrumpe la serie. Queda fuera de la medición cualquier repetición selectiva de controles.
+
+### Serie interrumpida en b35d3747d
+
+Las dos primeras rondas pasaron 12/12. La tercera interrumpió la serie. Se descartan ambas para la demostración final.
+
+- La [galería](https://github.com/noisia-ai/monorepo/actions/runs/51635611097/job/159633880276) restauró la caché y pasó la fluidez. Se agotó al llegar a la prueba 65 del resto de la galería. Sólo el escenario del App Router tomó 244 s en serie con las demás pruebas de Studio. Ahora se ejecuta con su propio servidor y sus propias capturas en otro job de la misma matriz, con el mismo plazo y sin cancelación entre ambos. La galería sigue midiendo los cuadros antes de abrir otros navegadores. La prueba de navegación conserva las 13 rutas, la espera de 10 s y las comprobaciones de historial. Las dos dependencias del asistente desactivado en esta prueba apuntan al fixture, que falla si se invocan. En local se reprodujeron 7,221 avisos de importación que desaparecieron al completar el fixture.
+- El [recorrido WebKit](https://github.com/noisia-ai/monorepo/actions/runs/51635611054/job/159633836875) acumuló un error de página de nombre vacío entre la carga del CSV y la entrada al estudio. El recibo puede aparecer antes de que termine el refresco. El recorrido comprueba ahora el estado terminal y los errores, cierra la hoja, verifica la pantalla de importación y captura el resultado antes de salir. Un error sin nombre sigue haciendo fallar el recorrido, con la pantalla en la que apareció. El registro original no permite atribuir una causa precisa a ese error.
