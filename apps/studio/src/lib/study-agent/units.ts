@@ -5,7 +5,7 @@ import { rotateContext, studyHandoff } from "./session-context";
 import { advisory, reviewerOn, reviewCurrent, type Issue } from "./reviewer";
 import { runStudyDataTool } from "../study-data/run";
 import { canRestartStage } from "@noisia/db/study-book/turn-recovery";
-import { ledger, type NoEffect, type Unit } from "@noisia/db/study-book/composition-units";
+import { ledger, spendingPause, type NoEffect, type Unit } from "@noisia/db/study-book/composition-units";
 import { revisionStore, type Scope } from "@noisia/db/study-book/composition-revisions";
 import { studyJournal } from "@noisia/db/study-agent";
 import { trackUpload } from "@noisia/db/agent-platform";
@@ -20,7 +20,8 @@ import { hasOpeningTotal } from "./opening";
 import { datasetSchema } from "../study-spec/dataset";
 import { approvalMode, type ApprovalStep, type Rule } from "../study-spec/theme";
 import { studyRules } from "../study-style";
-import { session, type StudyDataContext } from "../study-data/scope";
+import type { StudyDataContext } from "../study-data/scope";
+import { scoped } from "@noisia/db/study-book/data-scope";
 import { composerEnabled, composerTools } from "./catalog";
 import { runTool, scope, sources, toolFailure, type Draft } from "./compose";
 import { inspect } from "./gates";
@@ -351,15 +352,16 @@ export type Start = {
   request: "start" | "wake" | "continue" | "restart" | "approve" | "next";
   expected?: string;
   expectedHead?: string;
+  recoveryLease?: string;
   reconcileOnly?: boolean;
 };
 export function unitState(last?: Unit) {
   if (!last) return "new";
-  if ((last.status === "running" && last.stale) || (last.status === "done" && last.name !== "listo"))
-    return "paused";
+  if ((last.status === "done" && last.name !== "listo") || last.status === "failed" ||
+      (last.status === "paused" && !spendingPause(last))) return "running";
   return last.status;
 }
-// Preview is read-only. Continue rechecks under the original lease budget.
+// Preview is read-only. Recovery rechecks under the original lease budget.
 // A new receipt arriving between preview and Restart also wins over restart.
 export async function previewRecovery(
   book: Pick<ReturnType<typeof ledger>, "expiredJournal">,
@@ -379,6 +381,8 @@ export async function dispatchUnit(
   send: (start: Start) => Promise<void | NoEffect>,
 ): Promise<void | NoEffect> {
   if (cmd.op === "select" || cmd.request === "dismiss") return;
+  if (cmd.request === "continue" && prior?.continuar_sin_efecto)
+    return { continuar_sin_efecto: prior.continuar_sin_efecto };
   const state = unitState(prior);
   const stranded = prior?.status === "paused" && canRestartStage(prior.pending);
   if (cmd.request === "restart" || stranded) {
@@ -387,10 +391,8 @@ export async function dispatchUnit(
     return;
   }
   if ((cmd.request === "start" && state !== "new") || (cmd.request === "approve" && state !== "approval")) return;
-  if (cmd.request === "continue" && state !== "paused" && state !== "failed") return;
-  const wake = cmd.request === "continue" && (prior?.status === "running" || prior?.status === "done");
-  return send({ request: wake ? "wake" : cmd.request, expected: prior?.key,
-    ...(prior?.pending?.includes("turno_recuperado") ? { reconcileOnly: true } : {}) });
+  if (cmd.request === "continue" && state !== "paused") return;
+  return send({ request: cmd.request, expected: prior?.key });
 }
 export function limits() {
   const cap = Number(process.env.NOISIA_STUDY_AGENT_CAP_MICRO_USD);
@@ -455,7 +457,9 @@ async function reserve(db: Pool, ctx: StudyDataContext, action: Start) {
   const s = scope(ctx),
     book = ledger(db, s);
   const settings = managedSettings("estudio"),
-    { locale: language } = await session(ctx);
+    // Claiming a lease only needs the authorized edition language. Computing
+    // the whole map period here can time out before reserving the next unit.
+    language = await scoped(db, s, async (_, info) => info.language ?? ctx.locale ?? "en-US");
   reviewerOn();
   const thread = digest([
     "composition-v1",
@@ -763,12 +767,20 @@ export async function shouldCompose(legacy: () => Promise<boolean>) {
   return composerEnabled() && !(await legacy());
 }
 
+const recoveryCodes = new Set([
+  "57014", "23505", "23514", "40001", "40P01", "55P03", "57P01", "53300", "08006",
+  "ECONNRESET", "ECONNREFUSED", "ETIMEDOUT", "agent_disconnected", "agent_unavailable",
+  "turn_in_progress", "lease_changed", "study_session_changed", "acceso_denegado",
+  "study_changed", "study_unavailable", "budget_invalid", "revision_cambio", "profile_changed",
+]);
 // A failed finish leaves its lease recoverable. Never settle it twice in the same callback.
 export async function afterUnit(work: () => Promise<void>) {
   try {
     await work();
-  } catch {
-    console.warn("study_unit_recovery_pending");
+  } catch (error) {
+    const e = error as { code?: unknown; message?: unknown };
+    const code = [e?.code, e?.message].find(value => typeof value === "string" && recoveryCodes.has(value));
+    console.warn("study_unit_recovery_pending", { code: code ?? "unknown" });
   }
 }
 

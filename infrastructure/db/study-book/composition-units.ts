@@ -2,7 +2,8 @@ import { canRestartStage, turnWaitMs, type TurnWait } from "./turn-recovery";
 import { digest } from "./data-refs";
 import { transaction, latest, type Scope } from "./composition-revisions";
 import type { Database } from "./data-scope";
-import type { PoolClient } from "pg";
+import type { Pool, PoolClient } from "pg";
+import { NOISIA_TEAM_ROLES_SQL_V1 } from "../brand-common";
 
 export type NoEffect = {
   continuar_sin_efecto: "revision_cambio" | "sin_limites" | "requiere_reinicio" | "interrupcion_fallida";
@@ -33,6 +34,49 @@ export type Unit = Partial<NoEffect> & {
   reconcileOnly?: boolean;
   context_bytes?: string | number;
 };
+type Interrupted = Scope & {
+  key: string;
+  lease: string;
+  language: Unit["language"];
+  status: string;
+  primaryRole: string;
+  userType: string;
+  organizationId: string | null;
+};
+
+// Discovery grants no rights. The ledger rechecks the actor, scope, feature,
+// current head and lease under the study lock before anything can run.
+export async function interruptedStudies(db: Pick<Pool, "query">, cursor?: string) {
+  const { rows } = await db.query<Interrupted>(`
+    WITH latest AS (
+      SELECT DISTINCT ON (study_id) study_id,workspace_id,actor_id,key,lease,language,
+        status,name,finished_at,heartbeat_at,pause_key,pending,instruction='review-publication' publication
+      FROM study_agent_units WHERE ($1::uuid IS NULL OR study_id > $1)
+      ORDER BY study_id,started_at DESC,key DESC
+    )
+    SELECT u.study_id study, u.workspace_id workspace, u.actor_id actor, w.brand_id brand,
+      w.organization_id organization, true team, u.language,u.key,u.lease,
+      a.status,a.primary_role "primaryRole",a.user_type "userType",a.organization_id "organizationId"
+    FROM latest u
+    JOIN users a ON a.id=u.actor_id AND a.status='active' AND a.user_type='noisia_internal'
+      AND a.primary_role IN (${NOISIA_TEAM_ROLES_SQL_V1})
+    JOIN signal_workspaces w ON w.id=u.workspace_id AND w.status='active'
+    JOIN signal_studies s ON s.id=u.study_id AND s.workspace_id=w.id AND s.status='completed'
+      AND s.step='published' AND s.output IS NOT NULL AND NOT s.receipt ? 'discarded'
+    WHERE NOT u.publication AND (
+      (u.status='running' AND u.heartbeat_at < now()-interval '10 minutes') OR
+      (u.finished_at < now()-interval '2 minutes' AND (
+        (u.status='done' AND u.name<>'listo') OR u.status='failed' OR
+        (u.status='paused' AND u.pause_key IS NULL AND cardinality(u.pending)>0)
+      )))
+    ORDER BY u.study_id LIMIT 16`, [cursor ?? null]);
+  return rows;
+}
+
+export function spendingPause(unit: Unit) {
+  return unit.status === "paused" && (!!unit.pause_key || !unit.pending?.length);
+}
+
 export type Budget = { cap: number; turn: number };
 export function allocation(rows: Unit[], limits: Budget, extend = false, thread?: string) {
   const { turn, cap } = limits;
@@ -166,6 +210,7 @@ export function ledger(database: Database, s: Scope) {
       request: "start" | "wake" | "continue" | "restart" | "approve" | "next";
       expected?: string;
       expectedHead?: string;
+      recoveryLease?: string;
       reconcileOnly?: boolean;
       interrupt?: (id: string) => Promise<void>;
       thread: string;
@@ -179,6 +224,11 @@ export function ledger(database: Database, s: Scope) {
         const rows = await history(db, s),
           last = rows.at(-1);
         if (last?.instruction === "review-publication") return;
+        if (opts.recoveryLease !== undefined && (
+          !last || last.lease !== opts.recoveryLease || last.actor_id !== s.actor ||
+          !opts.limits || spendingPause(last) || last.status === "approval" ||
+          (last.status === "done" && last.name === "listo")
+        )) return;
         if (last && last.language !== opts.language) throw Error("study_changed");
         const restart = opts.request === "restart";
         const stranded = last?.status === "paused" && canRestartStage(last.pending);
@@ -285,6 +335,7 @@ export function ledger(database: Database, s: Scope) {
         const extra =
           opts.limits !== null &&
           opts.request === "continue" &&
+          opts.recoveryLease === undefined &&
           !reviewPause &&
           !allocation(rows, opts.limits, false, thread).amount;
         // 0390 requires a positive allowance. One micro-USD is below the minimum

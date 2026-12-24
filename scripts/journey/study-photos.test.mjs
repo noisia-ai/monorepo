@@ -473,6 +473,16 @@ test("structured plan → five photos → cover and dividers → three answers �
     ["s01", "s18", "s19", "s20", "s21"],
   );
   for (const slide of illustrated) assert.match(slide.image, /^data:image\/jpeg;base64,/);
+  // Exercise the agent's real chapter preview, including the approved JPEG,
+  // the production loader and the render retry wrapper, without a provider.
+  const chapter = resolved.page.slides.find(s => s.chapter === "c2");
+  assert.ok(chapter);
+  const laminas = [...new Set([chapter.id, illustrated[2].id])];
+  const preview = await run("pagina.renderizar", { revision: docs.length, laminas, modo: "print" });
+  assert.deepEqual(preview.data.ids, laminas);
+  assert.equal(preview.images.length, laminas.length);
+  assert.ok(preview.images.every(image => image.startsWith("iVBOR")));
+  assert.equal(calls.filter(call => call === "image").length, 5);
   const gates = await run("compuertas.correr", { revision: docs.length, grupo: "todas" });
   assert.deepEqual(gates.data, { revision: docs.length, findings: [] });
 });

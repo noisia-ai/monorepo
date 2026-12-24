@@ -257,7 +257,7 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
             <UiLabeledInput label={a("reason")} maxLength={300} value={reason} onChange={setReason}/>
             <UiButton disabled={busy||!reason.trim()} onClick={()=>void submit({op:"unit",study:view.study,request:"dismiss",expected:view.expected,reason})}>{a("dismiss")}</UiButton>
           </>}
-          {["new","approval","failed","paused"].includes(view.state) && <UiButton variant="primary" disabled={busy} onClick={()=>void submit({
+          {(view.state==="new" || view.state==="approval" || restart || (view.state==="paused" && view.pending?.includes("limitReached"))) && <UiButton variant="primary" disabled={busy} onClick={()=>void submit({
             op:"unit",study:view.study,expected:view.expected,request:view.state==="new"?"start":view.state==="approval"?"approve":restart?"restart":"continue"
           })}>{view.state==="new"?a("compose"):view.state==="approval"?a("approve"):restart?a("restart"):a("resume")}</UiButton>}
           {view.storyRevision && <StoryEntry study={view.study} revision={view.storyRevision} shared={false} automatic={!!initialStudy && !busy}/>}
