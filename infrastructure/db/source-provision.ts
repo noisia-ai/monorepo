@@ -212,7 +212,7 @@ export async function provisionMonid(
   }
   // A second editor may have opened a draft while a pending approval was
   // waiting for its account. Only the worker may build around that edit.
-  if (draft.rowCount && !recovering) return "draft";
+  if (draft.rowCount && !recovering) return "draftBlocked";
   if (draft.rowCount) await db.query("SET CONSTRAINTS signal_one_open_draft DEFERRED");
   const plan = randomUUID();
   const { version, slots } = await acquisitionSequence(db,workspace);

@@ -236,7 +236,7 @@ type DrawerState =
   | { mode: "import";slot: SlotView }
   | { mode: "history";slot: SlotView }
   | { mode: "promote" }
-  | { mode: "discard"; draft: PlanSummary }
+  | { mode: "discard"; draft: PlanSummary; key: ReturnType<typeof crypto.randomUUID> }
   | { mode: "reference";reference: ReferenceCandidate }
   | null;
 
@@ -316,7 +316,7 @@ export function AcquisitionPlanManager({
   const live = useRef(true), revoked = useRef(false), deniedCallback = useRef(onAccessDenied);
   deniedCallback.current = onAccessDenied;
   const [accessDenied, setAccessDenied] = useState(false);
-  const planConflict = spaces("planConflict");
+  const planConflict = spaces("planConflict"), briefConflict = spaces("briefConflict");
   const guardedFetch = useCallback(async (url:RequestInfo|URL, options?:RequestInit, transfer?:NonNullable<ReturnType<typeof startUpload>>) => {
     const withdrawn=()=>revoked.current || (transfer ? !transfer.valid() : !live.current);
     if (withdrawn()) throw new DOMException("Access withdrawn", "AbortError");
@@ -329,10 +329,15 @@ export function AcquisitionPlanManager({
       throw new DOMException("Access withdrawn", "AbortError");
     }
     if (response.status === 409 && /\/acquisition-plan(?:\/(?:brief|promote))?$/.test(String(url))) {
-      throw new Error(planConflict);
+      const payload = await response.json().catch(() => null);
+      if (withdrawn() || options?.signal?.aborted) throw new DOMException("Superseded", "AbortError");
+      const code = typeof payload?.error === "string" ? payload.error : "";
+      const version = ["draft_cas_conflict", "current_plan_version_conflict", "brand_os_revision_conflict", "draft_authority_stale"].includes(code);
+      const brief = String(url).endsWith("/brief") || code.startsWith("acquisition_brief_");
+      throw new Error(brief && !version ? briefConflict : planConflict);
     }
     return response;
-  }, [scope,planConflict]);
+  }, [scope,planConflict,briefConflict]);
   const scopedFetch=useCallback<typeof fetch>((url,options)=>guardedFetch(url,options),[guardedFetch]);
   const postJson = useCallback(<T,>(url: string, body: unknown, key = crypto.randomUUID(),send=scopedFetch) => requestJson<T>(url, body, key, send), [scopedFetch]);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
@@ -736,7 +741,7 @@ export function AcquisitionPlanManager({
     finally{setBusy(null);}
   };
 
-  const discard = async (draft: PlanSummary) => {
+  const discard = async ({draft,key}: Extract<DrawerState,{mode:"discard"}>) => {
     setBusy("discard");setError(null);
     try {
       await postJson(`/api/data-os/signal/${workspaceId}/acquisition-plan`, {
@@ -744,7 +749,7 @@ export function AcquisitionPlanManager({
         expected_draft_version: draft.version,
         expected_draft_revision: draft.draft_revision,
         expected_draft_digest: draft.draft_digest,
-      });
+      },key);
       setDrawer(null);
       await loadState(true);
       router.refresh();
@@ -987,7 +992,7 @@ export function AcquisitionPlanManager({
           (plan?.current_plan?.effective_from?" · "+spaces(prepared?"prepared":"since",{date:date(plan.current_plan.effective_from)}):"")}
         actions={canProcess?<UiButton variant="primary" disabled={!!busy} onClick={()=>void openGeneration()}>{spaces("suggest")}</UiButton>:null}>
         {shared?<UiChipRow><SignalSourceIcon platform={assigned[0]?.source?.provider??null}/>{spaces("channel")} · {shared}</UiChipRow>:null}
-        {error?<UiNotice tone="error">{error===planConflict?planConflict:spaces("error")}</UiNotice>:null}
+        {error?<UiNotice tone="error">{error===planConflict || error===briefConflict ? error : spaces("error")}</UiNotice>:null}
         <UiChipRow>
           {canConfigure && canProcess && <UiButton variant="quiet" disabled={!!busy} onClick={()=>void openBrief()}>
             {brief && brief.status!=="missing"?t("actions.updateBrief"):t("actions.prepareBrief")}
@@ -998,7 +1003,7 @@ export function AcquisitionPlanManager({
             <UiButton disabled={!!busy || !plan.readiness.ready_to_promote}
               onClick={()=>{setError(null);setDrawer({mode:"promote"});}}>{spaces("publishDraft")}</UiButton>
             <UiButton variant="quiet" disabled={!!busy} onClick={()=>{
-              if (plan.draft_plan) {setError(null);setDrawer({mode:"discard",draft:plan.draft_plan});}
+              if (plan.draft_plan) {setError(null);setDrawer({mode:"discard",draft:plan.draft_plan,key:crypto.randomUUID()});}
             }}>{spaces("discard")}</UiButton>
           </> : null}
         </UiChipRow>
@@ -1769,7 +1774,7 @@ export function AcquisitionPlanManager({
           <UiStack>
             <p>{spaces("discardBody")}</p>
             {error ? <UiNotice tone="error">{error}</UiNotice> : null}
-            <UiButton disabled={!!busy} onClick={()=>void discard(drawer.draft)}>{spaces("confirmDiscard")}</UiButton>
+            <UiButton disabled={!!busy} onClick={()=>void discard(drawer)}>{spaces("confirmDiscard")}</UiButton>
           </UiStack>
         </Overlay>
       ) : null}

@@ -1,3 +1,4 @@
+import { samplingLanguage } from "./source-market";
 import { briefCollection } from "./brief-collection";
 import type { ConnectorMention } from "./signal-connector-contract";
 
@@ -107,7 +108,7 @@ export function collection(answers: Record<string, unknown>, name: string, local
     typeof input.comments === "object"
       ? { topPosts: input.comments.top_posts, perPost: input.comments.comments_per_post }
       : undefined;
-  return { months: input.history_months, channels, comments, language: locale.toLowerCase().split("-")[0]! };
+  return { months: input.history_months, channels, comments, language: samplingLanguage(answers.markets, locale) };
 }
 export function sourceWindows(approved: Date, months: number) {
   const end = approved.getTime() - 10 * 60_000,

@@ -23,6 +23,7 @@ async function capture(job:ConnectorJob,registry:ConnectorRegistry) {
 }
 
 export function startMentionConnectors(options: {
+  // Sólo pruebas. El recorrido inyecta un transporte local sin credenciales reales.
   monid?: ReturnType<typeof monidConnector>;
   dispatchMs?: number;
   sourceMs?: number;

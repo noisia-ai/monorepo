@@ -78,3 +78,11 @@ for (const locale of ["en-US", "es-MX"])
       await act(async () => root.unmount());
     }
   });
+
+for (const locale of ["es-MX","en-US"]) {
+  test("Sources distinguishes a blocking draft from a preserved edit in "+locale,async()=>{
+    const copy=JSON.parse(await readFile(new URL(`../messages/${locale}.json`,import.meta.url),"utf8")).SourceDiscovery;
+    assert.match(copy.draftBlocked,locale==="es-MX"?/publica.*descarta/i:/publish.*discard/i);
+    assert.match(copy.draftPreserved,locale==="es-MX"?/sin publicar/i:/unpublished/i);
+  });
+}

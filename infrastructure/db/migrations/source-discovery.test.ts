@@ -106,3 +106,16 @@ test("a failed term backs off three times, then leaves the window incomplete", (
   }
   assert.deepEqual(nextSteps(plan, runs), []);
 });
+
+test("the approved market drives sampling across networks, independently of the editor language", () => {
+  for (const [markets, locale, language] of [
+    ["México", "en-US", "es"], ["Mexico", "en-US", "es"], ["MX", "en-US", "es"],
+    ["es-MX", "en-US", "es"], ["Colombia", "en-US", "es"], ["US", "es-MX", "en"],
+    ["Estados Unidos", "es-MX", "en"], ["Brasil", "en-US", "pt"], ["", "es-MX", "es"],
+    ["MX, US", "en-US", "en"], ["Sin definir", "en-US", "en"],
+  ] as const) {
+    const config = collection({ markets, networks: ["x", "google_maps"] }, "Demo", locale);
+    const steps = nextSteps({ ...config, windows: [{ from: "2026-01-01", until: "2026-01-31" }] }, []);
+    assert.deepEqual(steps.map(s => s.language), [language, language], markets);
+  }
+});
