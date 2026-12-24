@@ -353,9 +353,10 @@ function LegacySignalV2TopicsNarratives({
     () => buildRelationshipMetrics(
       section.terms,
       section.cooccurrences,
-      section.coverage.included_mentions
+      section.coverage,
+      data.visibility.classification_details
     ),
-    [section.cooccurrences, section.coverage.included_mentions, section.terms]
+    [section.cooccurrences, section.coverage, section.terms, data.visibility.classification_details]
   );
   const visibleRelationships = useMemo(
     () => relationshipMetrics
@@ -1510,17 +1511,19 @@ function buildRelationshipOption(
   };
 }
 
-function buildRelationshipMetrics(
-  terms: SignalTaxonomyTermMetricV1[],
+export function buildRelationshipMetrics(
+  terms: Pick<SignalTaxonomyTermMetricV1, "term_key" | "mention_count">[],
   cooccurrences: SignalTaxonomyCooccurrenceV1[],
-  collectedMentions: number
+  coverage: { included_mentions: number; classified_mentions: number },
+  classificationDetails: boolean
 ): RelationshipMetric[] {
+  const base = classificationDetails ? coverage.classified_mentions : coverage.included_mentions;
   const counts = new Map(terms.map((term) => [term.term_key, term.mention_count]));
   return cooccurrences.flatMap((pair) => {
     const leftCount = counts.get(pair.left_term_key) ?? 0;
     const rightCount = counts.get(pair.right_term_key) ?? 0;
-    const expectedCount = collectedMentions > 0
-      ? leftCount * rightCount / collectedMentions
+    const expectedCount = base > 0
+      ? leftCount * rightCount / base
       : 0;
     if (expectedCount <= 0) return [];
     return [{

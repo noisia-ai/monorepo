@@ -61,6 +61,7 @@ export type SignalInsightCarouselData = Pick<
   "window" | "calculated_through"
 > & {
   identity?: string | null;
+  sentiment_unavailable?: boolean;
   items: SignalInsightCarouselItem[];
 };
 
@@ -133,7 +134,9 @@ export function MonthlyInsightCarousel({
     };
   }, [reasonOpen]);
 
-  if (!active || !insights.window) return null;
+  const notice = insights.sentiment_unavailable ? <p role="status">{t("sentimentUnavailable")}</p> : null;
+  if (!active || !insights.window) return notice;
+  const canOpenEvidence = active.kind !== "sentiment_balance" || active.evidence.mention_ids.length > 0;
 
   const stopAutoAdvance = () => setAutoAdvance(false);
   const select = (index: number) => {
@@ -159,6 +162,8 @@ export function MonthlyInsightCarousel({
   };
 
   return (
+    <>
+    {notice}
     <section
       aria-label={labels?.aria ?? t("aria")}
       className="signal-v2-monthly-insights"
@@ -265,10 +270,10 @@ export function MonthlyInsightCarousel({
                   </ul>
                 </>
               ) : null}
-              <UiButton onClick={() => onOpenEvidence(active)} type="button">
+              {canOpenEvidence && <UiButton onClick={() => onOpenEvidence(active)} type="button">
                 {labels?.openEvidence ?? t("openEvidence")}
                 <ArrowRight size={13} />
-              </UiButton>
+              </UiButton>}
             </div>
           ) : null}
         </div>
@@ -277,12 +282,13 @@ export function MonthlyInsightCarousel({
           <SignalEChart
             key={active.id}
             ariaLabel={detail.chartAria}
-            onActivate={() => onOpenEvidence(active)}
+            onActivate={canOpenEvidence ? () => onOpenEvidence(active) : undefined}
             option={chartOption}
           />
         </div>
       </article>
     </section>
+    </>
   );
 }
 

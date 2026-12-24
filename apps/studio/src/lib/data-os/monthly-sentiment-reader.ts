@@ -11,9 +11,9 @@ function balance(labels: Labels, collected: number | null) {
 
 /** Published cards may predate the public denominator. Their rolling window
  * is independent of the page filter. Never infer its volume from the labels. */
-export function clientMonthlyCards(items: Card[]): Card[] {
+export function clientMonthlyCards(items: Card[]) {
   const volume = items.find(item => item.kind === "volume_momentum")?.metric;
-  return items.flatMap((item): Card[] => {
+  const visible = items.flatMap((item): Card[] => {
     if (item.kind !== "sentiment_balance") return [item];
     if (!volume || item.chart.type !== "donut") return [];
     const current = balance(item.chart.items, volume.current);
@@ -31,4 +31,5 @@ export function clientMonthlyCards(items: Card[]): Card[] {
         why_it_matters: null, confidence: null, limitations: [] }
     }];
   });
+  return { items: visible, ...(visible.length < items.length ? { sentiment_unavailable: true } : {}) };
 }

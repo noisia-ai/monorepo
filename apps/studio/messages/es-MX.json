@@ -2569,6 +2569,7 @@
       "noComparison": "Mostrando el periodo seleccionado sin una comparación."
     },
     "monthlyInsights": {
+      "sentimentUnavailable": "Falta el total de menciones o su desglose por sentimiento para calcular el balance mensual.",
       "native": {
         "action": "Analizar hallazgos",
         "running": "Analizando insights…",
@@ -6070,7 +6071,8 @@
       "range": "{first} a {last} de {total}"
     },
     "metrics": {
-      "collectedSharesHelp": "Cada porcentaje indica las menciones de la opción sobre todas las menciones recolectadas con estos filtros.",
+      "collectedSharesHelp": "Cada porcentaje usa el total recolectado del periodo, del tópico o del mes correspondiente. Si falta ese total, se muestran las menciones por opción.",
+      "trendCounts": "Menciones por mes",
       "sharesHelp": "Cada fila muestra las menciones por opción. En el cruce y la tendencia, el porcentaje se calcula sobre la suma de esa fila.",
       "title": "Preguntas de la marca",
       "body": "Respuestas del periodo y los filtros elegidos. Algunas preguntas sólo se aplican a consumidores.",

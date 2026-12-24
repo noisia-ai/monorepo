@@ -2569,6 +2569,7 @@
       "noComparison": "Showing the selected period without a comparison."
     },
     "monthlyInsights": {
+      "sentimentUnavailable": "The total number of mentions is unavailable or the sentiment breakdown is missing for this month. We can’t calculate the monthly balance.",
       "native": {
         "action": "Analyze insights",
         "running": "Analyzing insights…",
@@ -6070,7 +6071,8 @@
       "range": "{first} to {last} of {total}"
     },
     "metrics": {
-      "collectedSharesHelp": "Each percentage shows mentions for that option as a share of all mentions collected with these filters.",
+      "collectedSharesHelp": "Each percentage uses all mentions collected for the corresponding period, topic or month. When that total is unavailable, each option shows its mention count.",
+      "trendCounts": "Mentions by month",
       "sharesHelp": "Each row shows mentions by option. In the breakdown and trend, the percentage uses that row’s sum.",
       "title": "Brand questions",
       "body": "Answers within the selected period and filters. Some questions apply only to consumers.",

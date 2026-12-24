@@ -323,7 +323,7 @@ window.fetch = async (url, opts) => {
       const counts=(ns:number[])=>ns.map((roots,i)=>({roots,option:["home_delivery","pickup","other"][i]}));
       const distribution=counts(question_key==="delivery_0"?[145,50,5]:[45,140,15]);
       return Response.json(listeningMetricsForReaderV1({question_key:question_key!,revision:1,answered:200,distribution,
-        by_topic:["orders","tracking","payment"].flatMap((topic_key,i)=>counts([40+i*2,10+i*4,1]).map(row=>({...row,topic_key}))),
+        by_topic:["delivery","tracking","payment"].flatMap((topic_key,i)=>counts([40+i*2,10+i*4,1]).map(row=>({...row,topic_key}))),
         trend:Array.from({length:6},(_,i)=>counts([18+i*2,12-i,1]).map(row=>({...row,period:new Date(Date.UTC(2026,6+i,1)).toISOString().slice(0,10)}))).flat()},team));
     }
     if (url.endsWith("/mentions/attributes"))

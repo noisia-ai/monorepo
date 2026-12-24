@@ -59,5 +59,8 @@ test("monthly sentiment uses the collected volume for the same window and hides 
   assert.equal(result.metric.previous,80/3200);
   assert.equal(items[1]!.evidence!.evidence_count,1710);
   items.shift();
-  assert.deepEqual(monthlyInsightsForReader(view,false).monthly_insights.items,[]);
+  const unavailable=monthlyInsightsForReader(view,false).monthly_insights;
+  assert.deepEqual(unavailable.items,[]);
+  assert.ok("sentiment_unavailable" in unavailable && unavailable.sentiment_unavailable);
+  assert.doesNotMatch(JSON.stringify(unavailable),/1,?710|classified/);
 });

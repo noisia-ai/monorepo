@@ -1094,6 +1094,9 @@ export function SignalV2BrandMonitoring({
   const cut = listeningCut(collected, data.filter.date_range, questionFilters);
   const nativeTopicNames: Record<string, string> = topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1"
     ? Object.fromEntries(topicsNarrativesData.terms.map((term) => [term.term_key, localizedSignalTopic(term, locale).label])) : {};
+  const topicTotals = topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1"
+    ? Object.fromEntries(topicsNarrativesData.terms.filter(term => term.kind === "topic").map(term => [term.term_key, term.mention_count]))
+    : {};
   const nativeSourceCoverage = data.freshness.data.source_coverage as {
     content_type_known: number; thread_id_known: number; engagement_known_root_posts: number; views_known_root_posts: number
   } | undefined;
@@ -2161,6 +2164,7 @@ export function SignalV2BrandMonitoring({
           </>
         )}
         {currentModule === "monitoring" ? <SignalListeningMetrics workspaceId={data.workspace.id} topicNames={nativeTopicNames} query={cut.query}
+          topicTotals={topicTotals} monthlyVolume={data.filter.granularity === "day" || data.filter.granularity === "month" ? data.volume.points : []}
           collected={collected} key={data.workspace.id + cut.query + data.read_scope?.scope_digest} /> : null}
         </div>
         )}

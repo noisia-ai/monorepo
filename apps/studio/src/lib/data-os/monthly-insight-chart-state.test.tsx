@@ -22,7 +22,7 @@ let currentChart: echarts.EChartsType;
 
 /** Use real React reconciliation and real ECharts option merging, substituting
  * its supported SVG SSR renderer for Canvas. No model, series or axes are mocked. */
-function SvgChart({ option }: { option: echarts.EChartsCoreOption }) {
+function SvgChart({ option, onActivate }: { option: echarts.EChartsCoreOption; onActivate?: () => void }) {
   const chart = useRef<echarts.EChartsType | null>(null);
   const [svg, setSvg] = useState("");
   useEffect(() => {
@@ -34,7 +34,7 @@ function SvgChart({ option }: { option: echarts.EChartsCoreOption }) {
     chart.current!.setOption({ ...option, animation: false }, { notMerge: false, replaceMerge: ["dataset", "series"] });
     setSvg(chart.current!.renderToSVGString());
   }, [option]);
-  return createElement("div", { dangerouslySetInnerHTML: { __html: svg } });
+  return createElement("div", { "data-activatable": Boolean(onActivate), dangerouslySetInnerHTML: { __html: svg } });
 }
 const source = await readFile(new URL("../../components/signal-v2/MonthlyInsightCarousel.tsx", import.meta.url), "utf8");
 const exports: Record<string, unknown> = {};
@@ -90,3 +90,42 @@ for (const locale of ["es-MX", "en-US"]) test(`${locale}: changing insight chart
     await select("sentiment"); await select("volume"); visibleVolume();
   } finally { await act(async () => root.unmount()); element.remove(); }
 });
+
+for (const locale of ["es-MX","en-US"] as const) for (const withVolume of [true,false]) {
+  test(locale+" monthly balance "+(withVolume?"has no empty evidence action":"explains the missing volume"),async()=>{
+    const {monthlyInsightsForReader}=await import("./workspace-monitoring-insights");
+    const {readerMessages}=await import("../../i18n/reader-messages");
+    const {renderToString}=await import("react-dom/server");
+    const {hydrateRoot}=await import("react-dom/client");
+    const messages=readerMessages(JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`,import.meta.url),"utf8")), locale);
+    const sentiment={...insights.items[2]!,kind:"sentiment_balance",evidence:{mention_ids:["private"],evidence_count:1710}};
+    const view={monthly_insights:{...insights,items:withVolume?[sentiment,insights.items[0]]:[sentiment]}};
+    const served=JSON.stringify(monthlyInsightsForReader(view as unknown as Parameters<typeof monthlyInsightsForReader>[0],false));
+    assert.doesNotMatch(served,/private|1710/);
+    const tree=<NextIntlClientProvider locale={locale} messages={messages} timeZone="UTC">
+      <MonthlyInsightCarousel insights={JSON.parse(served).monthly_insights} onOpenEvidence={()=>assert.fail("empty evidence")}/>
+    </NextIntlClientProvider>;
+    const element=document.createElement("div");
+    document.body.appendChild(element);
+    element.innerHTML=renderToString(tree);
+    const initial=element.textContent;
+    let root!:ReturnType<typeof hydrateRoot>;
+    const errors:unknown[]=[];
+    await act(async()=>{root=hydrateRoot(element,tree,{onRecoverableError:e=>errors.push(e)});});
+    try {
+      assert.deepEqual(errors,[]);
+      if(withVolume){
+        const why=element.querySelector<HTMLButtonElement>('article button[aria-expanded]')!;
+        await act(async()=>why.click());
+        assert.ok(element.querySelector('[role="dialog"]'));
+        assert.equal(element.querySelector('[role="dialog"] button'),null);
+        assert.equal(element.querySelector("[data-activatable=true]"),null);
+      } else {
+        const reason=locale==="es-MX"?/Falta el total de menciones/i:/total number of mentions is unavailable/i;
+        assert.match(initial!,reason);
+        assert.match(element.textContent!,reason);
+        assert.equal(element.querySelector("svg"),null);
+      }
+    } finally {await act(async()=>root.unmount());element.remove();}
+  });
+}

@@ -43,7 +43,7 @@ export function clientMonitoring(data: SignalBrandMonitoringV1): SignalBrandMoni
     platforms: { ...data.platforms, buckets: counts(data.platforms.buckets, current) },
     topics: { ...data.topics, buckets: counts(data.topics.buckets, current, false) },
     narratives: { ...data.narratives, buckets: counts(data.narratives.buckets, current, false) },
-    monthly_insights: { ...data.monthly_insights, items: clientMonthlyCards(data.monthly_insights.items) }
+    monthly_insights: { ...data.monthly_insights, ...clientMonthlyCards(data.monthly_insights.items) }
   };
 }
 

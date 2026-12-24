@@ -761,7 +761,9 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
         await questions.getByText("145",{exact:true}).waitFor();
         assert.equal(await questions.getByRole("table").count(),0);
         assert.ok(await questions.evaluate(box=>box.scrollWidth<=box.clientWidth+1),"question and percentages fit their column");
-        assert.equal(await questions.locator('[data-plot="stacked"]').count(),3);
+        // Only delivery has a known topic volume (1,200). Other client rows keep counts.
+        assert.equal(await questions.locator('[data-plot="stacked"]').count(),audience === "team" ? 3 : 1);
+        if (audience === "client") assert.match(await questions.innerText(), /3[.,]3\s?%/);
         assert.equal(await questions.locator('[data-plot="line"]').count(),1);
         // Same 145 mentions, two authorized bases. The client sees the collected
         // cut (34,802). The internal question table can use its 200 answers.

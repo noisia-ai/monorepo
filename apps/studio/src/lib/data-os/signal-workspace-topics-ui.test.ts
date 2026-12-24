@@ -920,3 +920,12 @@ test("legacy group, history and term detail never send the classified base to a 
   assert.equal(detail.sentiment.positive_mentions,327);
   assert.equal(section.coverage.processed_mentions,1801);
 });
+
+test("only team relationship lift uses the classified base", async()=>{
+  const {buildRelationshipMetrics}=await import("../../components/signal-v2/SignalV2TopicsNarratives");
+  const terms=[{term_key:"a",mention_count:10},{term_key:"b",mention_count:20}];
+  const pairs=[{left_term_key:"a",right_term_key:"b",mention_count:4,meaning:"cooccurrence_not_causality" as const}];
+  const coverage={included_mentions:200,classified_mentions:100};
+  assert.equal(buildRelationshipMetrics(terms,pairs,coverage,false)[0]!.lift,4);
+  assert.equal(buildRelationshipMetrics(terms,pairs,coverage,true)[0]!.lift,2);
+});

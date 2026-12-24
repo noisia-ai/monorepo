@@ -15,7 +15,14 @@ const isMissing = (key: string) => /(?:^|[_ -])(?:no[_ -]especificad[oa]|unspeci
 const ratio = (part:number,total:number) => total ? part / total * 100 : 0;
 
 /** Signal: a generic view of any question with options. Distribution, cross with topics and monthly trend. */
-export function SignalListeningMetrics({ workspaceId, collected, query = "", topicNames = {} }: { workspaceId: string; collected: number; query?: string; topicNames?: Record<string, string> }) {
+export function SignalListeningMetrics({ workspaceId, collected, query = "", topicNames = {}, topicTotals, monthlyVolume }: {
+  workspaceId: string;
+  collected: number;
+  query?: string;
+  topicNames?: Record<string, string>;
+  topicTotals: Record<string, number>;
+  monthlyVolume: { period_start: string; value: number | null }[];
+}) {
   const t = useTranslations("Listening.metrics"), locale = useLocale();
   const base = `/api/data-os/signal/${encodeURIComponent(workspaceId)}/listening`;
   const [all, showAll] = useState(false);
@@ -74,11 +81,28 @@ export function SignalListeningMetrics({ workspaceId, collected, query = "", top
     return [...rows].map(([period, counts]) => ({ period, counts, total: Object.values(counts).reduce((sum, value) => sum + value, 0) }))
       .sort((a, b) => a.period.localeCompare(b.period)).slice(-18);
   }, [metrics]);
+  // A weekly bucket may cross a month boundary. Only the page's daily or
+  // monthly series can supply a denominator, and it must cover the same cut.
+  const months = useMemo(() => {
+    const totals = new Map<string, number>();
+    let sum = 0;
+    for (const point of monthlyVolume) {
+      if (point.value == null || point.value < 0) return null;
+      const month = point.period_start.slice(0,7);
+      totals.set(month, (totals.get(month) ?? 0) + point.value);
+      sum += point.value;
+    }
+    return sum === collected ? totals : null;
+  }, [monthlyVolume, collected]);
   // Nothing to show until the brand defines a question: the widget stays out of the way.
   if (!questions.length) return null;
   const baseCount = metrics ? listeningDistributionBaseV1(metrics, collected) : 0;
   const team = metrics && "answered" in metrics;
 
+  // Keep the entire line in one unit when even one monthly total is missing.
+  const monthBase = (row: typeof periods[number]) => team ? row.total : months?.get(row.period.slice(0,7)) ?? 0;
+  const trendShares = periods.every(row => monthBase(row) >= row.total && row.total > 0);
+  const trendTitle = t(trendShares ? "trend" : "trendCounts");
   const help=(title:string)=>({title,body:t("body"),reading:t(team ? "sharesHelp" : "collectedSharesHelp")});
   const percent=(n:number)=>(n/100).toLocaleString(locale,{style:"percent",maximumFractionDigits:1});
   const section=(title:string)=><h2 className="ui-section-title">{title} <UiHelp content={help(title)}/></h2>;
@@ -101,10 +125,15 @@ export function SignalListeningMetrics({ workspaceId, collected, query = "", top
         {topics.length ? <UiSeriesKey names={cross.map(optionName)} series={cross.map(key=>options.indexOf(key))}/> : <p>{t("empty")}</p>}
         {(all ? topics : topics.slice(0,5)).map(row=>{
           const title=topicNames[row.topic_key] ?? signalKeyAsWordsV1(row.topic_key, locale);
-          const rows=cross.map(option=>({name:optionName(option),color:seriesColor(options.indexOf(option)),value:ratio(row.counts[option]??0,team ? row.total : baseCount)}));
+          const total = team ? row.total : topicTotals[row.topic_key];
+          const shares = total !== undefined && total >= row.total;
+          const rows=cross.map(option=>{
+            const count=row.counts[option]??0;
+            return {name:optionName(option),color:seriesColor(options.indexOf(option)),value:shares ? ratio(count,total) : count};
+          });
           return <Card key={row.topic_key} title={title} help={help(t("byTopic"))}>
-            <UiChart label={title} plot={{kind:"stacked",rows}}/>
-            <span className="ui-secondary">{rows.map(r=>r.name+" "+percent(r.value)).join(" · ")}</span>
+            {shares && <UiChart label={title} plot={{kind:"stacked",rows,percent:true}}/>}
+            <span className="ui-secondary">{rows.map(r=>r.name+" "+(shares ? percent(r.value) : r.value.toLocaleString(locale))).join(" · ")}</span>
           </Card>;
         })}
         {topics.length > 5 && <UiChipRow><UiButton expanded={all} onClick={()=>showAll(!all)}>
@@ -112,11 +141,15 @@ export function SignalListeningMetrics({ workspaceId, collected, query = "", top
         </UiButton></UiChipRow>}
       </>}
       {periods.length>1 && <>
-        {section(t("trend"))}
+        {section(trendTitle)}
         <Card><UiStack>
           <UiSeriesKey names={names}/>
-          <UiChart label={t("trend")} plot={{kind:"line",labels:periods.map(row=>row.period.slice(0,7)), tracks:options.map((option,i)=>({
-            name:names[i]!,format:percent,data:periods.map(row=>ratio(row.counts[option]??0,team ? row.total : baseCount))
+          <UiChart label={trendTitle} plot={{kind:"line",labels:periods.map(row=>row.period.slice(0,7)), tracks:options.map((option,i)=>({
+            name:names[i]!,format:trendShares ? percent : undefined,data:periods.map(row=>{
+              const count=row.counts[option]??0;
+              if (!trendShares) return count;
+              return ratio(count, monthBase(row));
+            })
           }))}}/>
         </UiStack></Card>
       </>}
