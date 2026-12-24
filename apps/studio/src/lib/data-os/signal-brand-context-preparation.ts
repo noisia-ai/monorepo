@@ -1,3 +1,4 @@
+import { readMutationWorkspaces, readContextHead } from "@noisia/db/studio-brand-context";
 import {
   advanceSignalBrandContextPreparationsV1,
   ensureSignalBrandContextPreparationV1,
@@ -127,11 +128,7 @@ export async function ensureBrandContextAfterCommittedMutationV1(args: {
   };
   let workspaceId: string | null = null;
   try {
-    const lookup = await pool.query<{ workspace_id: string }>(`
-      SELECT id::text AS workspace_id
-      FROM signal_workspaces
-      WHERE brand_id=$1::uuid AND status='active'
-    `, [args.brandId]);
+    const lookup = await readMutationWorkspaces(pool, args);
     if (lookup.rowCount !== 1) {
       return { preparation: null, advancement: [], error_code: "brand_context_workspace_unavailable" };
     }
@@ -204,11 +201,7 @@ async function reconcileClientBrandContextAfterCommittedMutationV1(args: {
 }): Promise<BrandContextPreparationMutationResultV1> {
   let workspaceId: string | null = null;
   try {
-    const lookup = await pool.query<{ workspace_id: string }>(`
-      SELECT id::text AS workspace_id
-      FROM signal_workspaces
-      WHERE brand_id=$1::uuid AND status='active'
-    `, [args.brandId]);
+    const lookup = await readMutationWorkspaces(pool, args);
     if (lookup.rowCount !== 1) return {
       preparation: null, advancement: [], error_code: "brand_context_reconciliation_unavailable"
     };
@@ -229,13 +222,7 @@ export async function reconcileClientBrandContextForWorkspaceV1(args: {
     preparation: null, advancement: [], error_code: "brand_context_reconciliation_forbidden"
   };
   try {
-    const head = await pool.query<{ generation_id: string }>(`
-      SELECT id::text AS generation_id
-      FROM signal_semantic_context_generations
-      WHERE workspace_id=$1::uuid
-      ORDER BY generation_version DESC
-      LIMIT 1
-    `, [args.workspaceId]);
+    const head = await readContextHead(pool, args);
     // This free reconciliation seals source lineage, not permission to send. It
     // needs valid server configuration but neither provider credentials nor queue health.
     const configuration = signalSemanticContextProposalRuntimeConfigurationFromEnvV1();
