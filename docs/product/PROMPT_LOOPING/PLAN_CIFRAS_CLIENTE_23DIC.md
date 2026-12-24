@@ -10,11 +10,15 @@ En la vista cliente y en la vista previa de Escucha y Estudios, la base de volum
 - [x] Revisar la lectura inicial, el refresco, las preguntas y las tarjetas mensuales de Resumen. Revisar el tablero, el detalle del mapa y las rutas anteriores de Tópicos.
 - [x] Probar Menciones y la apertura de un estudio publicado. Corregir también el informe anterior de Triggers & Barriers, incluido el texto para lectores de pantalla.
 - [x] Contrastar el resultado en Chromium y WebKit, en escritorio de 1440 px y teléfono de 390 px.
-- [ ] Comprobar en el PR contra develop los trabajos de CI del último commit, incluido journey. Anotar el resultado en PROGRESO.md y conservar una copia fuera de .data. El auditor decide la integración.
+- [x] Abrir [PR #939](https://github.com/noisia-ai/monorepo/pull/939) contra develop. Verificar la compilación de producción y el catálogo de ambos idiomas.
+- [x] Corregir la prueba de galería que exigía al cliente dividir por las respuestas. Pasaron los cuatro casos de cliente y equipo en cada motor.
+- El resultado definitivo de CI, incluido journey, se registra por commit en el PR y en la entrega de PROGRESO.md. El auditor decide la integración.
 
 ## Sorpresas y descubrimientos
 
 El centro de la gráfica podía representar dos cosas distintas. En la reproducción sintética aparecía el tono mayoritario, 820, al aplicar el filtro de cliente. Con el componente anterior sin ese indicador aparecía la suma de tonos, 1,710. Las etiquetas positivas, neutrales y negativas del ejemplo son 615, 820 y 275. El volumen recolectado es 3,849. El detalle de un tópico aún enviaba el número sin clasificar. Las preguntas reconstruían la base al sumar las respuestas y el mapa dividía por las menciones asignadas. El informe anterior de estudios usaba la cifra codificada aunque ya disponía del corpus filtrado.
+
+La primera galería esperaba 72.5 % para 145 respuestas de 200 con ambas audiencias. El simulador ahora aplica el lector real de preguntas. El cliente ve 0.4 % sobre las 34,802 menciones recolectadas. El equipo conserva el detalle sobre 200 respuestas. La prueba verifica también el cambio a una segunda pregunta.
 
 ## Registro de decisiones
 
@@ -38,7 +42,7 @@ Para comprobar el navegador desde la raíz, ejecutar una vez con cada motor.
 ```bash
 for engine in chromium webkit; do
   STUDIO_BROWSER="$engine" RUNNER_TEMP="$HOME/Documents/Noisia/auditor/codex/cifras-cliente-23/$engine" \
-    node --require ./scripts/journey/offline.cjs --test --test-name-pattern='Brand shell' scripts/studio-ui-browser.mjs
+    node --require ./scripts/journey/offline.cjs --test --test-name-pattern='Brand shell|^Phone (client|team)-listening(-1440)?$' scripts/studio-ui-browser.mjs
 done
 ```
 
