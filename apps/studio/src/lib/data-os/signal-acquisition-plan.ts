@@ -1,3 +1,4 @@
+import { discardAcquisitionDraft } from "@noisia/db/acquisition-draft";
 import { acquisitionCatalog, acquisitionSequence, buildDesiredSlots, latestSlots, identityKey, type AcquisitionSlotRow as SlotRow } from "@noisia/db";
 import { assertWorkspaceImportAuthorityV1 } from "./workspace-import-authority";
 import { createHash } from "node:crypto";
@@ -522,15 +523,11 @@ export async function discardSignalAcquisitionPlanDraftV1(args: {
     },
   });
   if (operation.replay) return operation.replay;
-  await args.queryable.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
-    `signal-acquisition-plan:${args.workspace.id}`,
-  ]);
-  const closed = await args.queryable.query(`
-    UPDATE signal_acquisition_plans SET status='discarded',retired_at=clock_timestamp(),retired_by_user_id=$2
-    WHERE workspace_id=$1 AND status='draft' AND plan_version=$3 AND draft_revision=$4 AND draft_digest=$5
-    RETURNING plan_version
-  `, [args.workspace.id,args.actor.id,args.expectedDraftVersion,args.expectedDraftRevision,args.expectedDraftDigest]);
-  if (!closed.rows.length) throw new SignalAcquisitionPlanError("draft_cas_conflict",409);
+  const closed = await discardAcquisitionDraft(args.queryable, {
+    workspaceId: args.workspace.id, actorId: args.actor.id, version: args.expectedDraftVersion,
+    revision: args.expectedDraftRevision, digest: args.expectedDraftDigest,
+  });
+  if (!closed) throw new SignalAcquisitionPlanError("draft_cas_conflict",409);
   const result = { plan_version: args.expectedDraftVersion, status: "discarded" as const };
   await completeSignalProductOperationV1({ queryable: args.queryable, workspaceId: args.workspace.id,
     key: operation.key, result });
