@@ -13,6 +13,7 @@ En la vista cliente y en la vista previa de Escucha y Estudios, la base de volum
 - [x] Abrir [PR #939](https://github.com/noisia-ai/monorepo/pull/939) contra develop. Verificar la compilación de producción y el catálogo de ambos idiomas.
 - [x] Corregir la prueba de galería que exigía al cliente dividir por las respuestas. Pasaron los cuatro casos de cliente y equipo en cada motor.
 - [x] Incorporar la devolución de #939. Rebasar en bd07131bb con #937 y #938, validar los mensajes y repetir las pruebas de ambos idiomas.
+- [x] Rebasar la misma rama sobre 792ece0a9, que incorpora #933 y #935. Repetir la prueba en rojo sobre f14272323 y en verde con dos opciones en cada mes, en ambos idiomas.
 - El resultado definitivo de CI, incluido journey, se registra por commit en el PR y en la entrega de PROGRESO.md. El auditor decide la integración.
 
 ## Sorpresas y descubrimientos
@@ -21,7 +22,7 @@ El centro de la gráfica podía representar dos cosas distintas. En la reproducc
 
 La primera galería esperaba 72.5 % para 145 respuestas de 200 con ambas audiencias. El simulador ahora aplica el lector real de preguntas. El cliente ve 0.4 % sobre las 34,802 menciones recolectadas. El equipo conserva el detalle sobre 200 respuestas. La prueba verifica también el cambio a una segunda pregunta.
 
-La revisión de #939 reveló que una opción con 20 menciones de 100 en noviembre y 40 de 200 en diciembre daba 6.7 % y 13.3 % al dividir entre 300 en ambos meses. En el tópico con 15 de 75 daba 5 %. Los tres resultados correctos son 20 %. La relación entre dos etiquetas en el ejemplo del equipo tenía un factor de 4 en lugar de 2. En el carrusel había dos accesos a evidencia sin identificadores y el balance desaparecía al faltar el volumen.
+La revisión de #939 reveló que una opción con 20 menciones de 100 en noviembre y 40 de 200 en diciembre daba 6.7 % y 13.3 % al dividir entre 300 en ambos meses. En el tópico con 15 de 75 daba 5 %. Los tres resultados correctos son 20 %. La segunda opción tiene 30 de 100 y 60 de 200. Debe conservar 30 % en ambos meses. La prueba recorre los dos meses con el teclado y comprueba las dos opciones en cada lectura. En el mismo caso el equipo ve 40 % y 60 % sobre las respuestas. Si falta parte del volumen, el cliente lee los pares de conteos 20 y 30, 40 y 60. La relación entre dos etiquetas en el ejemplo del equipo tenía un factor de 4 en lugar de 2. En el carrusel había dos accesos a evidencia sin identificadores y el balance desaparecía al faltar el volumen.
 
 ## Registro de decisiones
 

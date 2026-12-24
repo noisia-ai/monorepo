@@ -10,12 +10,22 @@ import { SignalListeningMetrics } from "../../components/signal-v2/SignalListeni
 import { listeningMetricsForReaderV1 } from "./signal-listening-metrics-reader";
 import { readerMessages } from "../../i18n/reader-messages";
 
-const question = { key:"use", active:true, text:"Delivery?", options:[{ key:"delivery", definition:"Delivery" }] };
+const question = {
+  key: "use", active: true, text: "Delivery?",
+  options: [{ key: "delivery", definition: "Delivery" }, { key: "pickup", definition: "Pickup" }]
+};
+// December has twice the volume. Only half the mentions in each month have an answer.
 const metrics = {
-  question_key:question.key, answered:60, revision:3,
-  distribution:[{ option:"delivery", roots:60 }],
-  by_topic:[{ topic_key:"orders", option:"delivery", roots:15 }],
-  trend:[{ period:"2026-11", option:"delivery", roots:20 }, { period:"2026-12", option:"delivery", roots:40 }]
+  question_key: question.key, answered: 150, revision: 3,
+  distribution: [{ option: "delivery", roots: 60 }, { option: "pickup", roots: 90 }],
+  by_topic: [
+    { topic_key: "orders", option: "delivery", roots: 15 },
+    { topic_key: "orders", option: "pickup", roots: 10 }
+  ],
+  trend: [
+    { period: "2026-11", option: "delivery", roots: 20 }, { period: "2026-11", option: "pickup", roots: 30 },
+    { period: "2026-12", option: "delivery", roots: 40 }, { period: "2026-12", option: "pickup", roots: 60 }
+  ]
 };
 const volume = [
   {period_start:"2026-11-01",value:70}, {period_start:"2026-11-02",value:30}, {period_start:"2026-12-01",value:200}
@@ -51,17 +61,13 @@ for (const locale of ["en-US","es-MX"] as const) {
           return line.nextElementSibling?.textContent;
         };
         const topic = element.querySelector('[data-plot="stacked"]')!.nextElementSibling?.textContent;
-        if (scenario === "topic") return assert.match(topic!,/20\s?%$/);
-        if (scenario === "team") assert.match(topic!,/100\s?%$/);
-        const first=await read("ArrowLeft"), second=await read("ArrowRight");
-        if (scenario === "missing") {
-          assert.match(first!,/ 20$/);
-          assert.match(second!,/ 40$/);
-        } else {
-          const share = scenario === "team" ? /100\s?%$/ : /20\s?%$/;
-          assert.match(first!,share);
-          assert.match(second!,share);
-        }
+        if (scenario === "topic") return assert.match(topic!, /Delivery 20% · Pickup 13[.,]3%$/);
+        if (scenario === "team") assert.match(topic!, /Delivery 60% · Pickup 40%$/);
+        const readings = [await read("ArrowLeft"), await read("ArrowRight")];
+        const expected = scenario === "team" ? ["Delivery 40% · Pickup 60%", "Delivery 40% · Pickup 60%"]
+          : scenario === "missing" ? ["Delivery 20 · Pickup 30", "Delivery 40 · Pickup 60"]
+          : ["Delivery 20% · Pickup 30%", "Delivery 20% · Pickup 30%"];
+        assert.deepEqual(readings, [`2026-11 · ${expected[0]}`, `2026-12 · ${expected[1]}`]);
       } finally {
         if(root) await act(async()=>root!.unmount());
         for (const key of Object.keys(mocks)) {
