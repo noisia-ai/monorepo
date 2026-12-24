@@ -14,6 +14,8 @@ test("a source, connector, batch and contributing study resolve only inside the 
   const db = await database.connect();
   try {
     await db.query("BEGIN");
+    // CI puts public before pg_temp. Resolve the synthetic relations only in this transaction.
+    await db.query("SET LOCAL search_path = pg_temp, public, extensions");
     const { first, second, foreign } = await createProcessingPolicyIdentitiesV1({ database, scoped: db });
     for (const table of ["data_sources","import_batches","signal_provider_mention_observations",
       "signal_workspace_import_outbox","study_corpora"]) {
