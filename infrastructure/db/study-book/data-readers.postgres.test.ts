@@ -4,11 +4,11 @@ import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { compileSignalListeningConfigurationV1,compileSignalStudyAxesV1,
   SIGNAL_STUDY_TB_TEMPLATE_V3_14,studySubjects } from "@noisia/query-engine";
-import { scoped } from "./data-scope";
+import { authorizeStudyScope, scoped } from "./data-scope";
 import { readQuotes } from "./data-quotes";
 import { readMentions } from "./data-mentions";
 import { readCorpus } from "./data-corpus";
-import { readStudy } from "./data-study";
+import { readStudy, studyPeriod } from "./data-study";
 import { readTopics,topicDirectory } from "./data-topics";
 import { readSignals,readReviews } from "./data-signals";
 import { readBrand,readPlan } from "./data-brand";
@@ -633,6 +633,49 @@ test("migrated study references and readers on a classified synthetic brand",{
           assert.throws(()=>resolveDocument(doc,refs,{role,locale:"es-MX",theme:syntheticResolvedPage.theme}),/celda_menor_5/);
         }
       }
+    });
+    await t.test("one million roots reuse the period only within a valid session",async t=>{
+      await client.query("BEGIN");
+      try {
+        const info={...await authorizeStudyScope(client,s),start:null,end:null};
+        assert.ok(info.mapVersion);
+        // Only the two relations in the aggregate are temporary. Keep authorization,
+        // rights and the map projection on the migrated fixture.
+        // The CI database normally resolves public before pg_temp.
+        await client.query("SET LOCAL search_path = pg_temp, public, extensions");
+        await client.query("SET LOCAL work_mem='128MB'");
+        await client.query(`CREATE TEMP TABLE signal_studio_roots ON COMMIT DROP AS
+          SELECT $1::uuid workspace_id,gen_random_uuid() root_id,true metrics,true llm,
+            timestamptz '2026-09-01 12:00:00Z' + (n%90)*interval '1 day' published_at
+          FROM generate_series(1,1000000) n`,[s.workspace]);
+        await client.query(`CREATE TEMP TABLE signal_mass_labeling_items ON COMMIT DROP AS
+          SELECT workspace_id,root_id,$1::uuid map_id FROM signal_studio_roots`,[info.map]);
+        await client.query("ANALYZE signal_studio_roots");
+        await client.query("ANALYZE signal_mass_labeling_items");
+        assert.equal((await client.query("SELECT count(*)::int n FROM signal_studio_roots")).rows[0].n,1000000);
+        assert.equal((await client.query("SELECT count(*)::int n FROM signal_mass_labeling_items")).rows[0].n,1000000);
+        let scans=0;
+        const db=new Proxy(client,{get(target,key){
+          if(key!=="query") return Reflect.get(target,key);
+          return (sql:string,params:unknown[])=>{
+            if(sql.includes("bool_and(coalesce(r.metrics")) scans++;
+            return target.query(sql,params);
+          };
+        }});
+        const measure=async(session?:{scope:object;database:Pool})=>{
+          const start=performance.now();
+          const period=await studyPeriod(db,s,info,session);
+          assert.deepEqual(period,{from:"2026-09-01",to:"2026-11-29"});
+          return (performance.now()-start).toFixed(2);
+        };
+        const before=[await measure(),await measure()];
+        assert.equal(scans,2);
+        scans=0;
+        const session={scope:{},database:pool};
+        const after=[await measure(session),await measure(session)];
+        assert.equal(scans,1);
+        t.diagnostic(`STUDY_PERIOD_1M ms before=[${before}] after=[${after}] scans=2->1`);
+      } finally { await client.query("ROLLBACK"); }
     });
     const result=await readStudy(pool,s);
     assert.equal(result.motives[0]?.mentions,11);

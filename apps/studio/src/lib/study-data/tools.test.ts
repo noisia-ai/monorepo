@@ -49,19 +49,19 @@ const text={name:"Tiempo",definition:"Tiempo de espera",notes:"privado"};
 function fixture() {
   const writes:unknown[][]=[];
   const queries:string[]=[];
-  const source={undated:false,excerpt:"",pairs:[] as unknown[],countries:["MX"],market:undefined as string[]|undefined,country:"MX" as string|null,hasQuotes:true,duplicate:false,months:[{key:"2026-01",mentions:48}],mentions:48,trigger:28,industry:"Servicios",root:"original"};
+  const source={mapVersion:"a",allowed:true,undated:false,excerpt:"",pairs:[] as unknown[],countries:["MX"],market:undefined as string[]|undefined,country:"MX" as string|null,hasQuotes:true,duplicate:false,months:[{key:"2026-01",mentions:48}],mentions:48,trigger:28,industry:"Servicios",root:"original"};
   const client={release(){},async query(sql:string,p:unknown[]=[]) {
     queries.push(sql);
     const rows=(...values:unknown[])=>({rowCount:values.length,rows:values});
     if (sql.includes("workspace.status workspace_status")) return rows({workspace_status:"active",brand_status:"active",
       actor_status:p[1]==="blocked"?"suspended":"active",user_type:actor.userType,primary_role:actor.primaryRole});
     if (sql.includes("JOIN users u ON u.id")) return p[0]==="workspace" && p[1]==="brand" && p[2]==="org"?rows({}):rows();
-    if (sql.includes("st.cut->>")) return p[3]==="study"?rows({name:"Marca sintética",today:"2026-03-31",countries:source.countries,market:source.market,map:"map",
+    if (sql.includes("st.cut->>")) return p[3]==="study"?rows({name:"Marca sintética",today:"2026-03-31",countries:source.countries,market:source.market,map:"map",mapVersion:source.mapVersion,
       start:source.undated?null:"2026-01-01",end:source.undated?null:"2026-03-31",timezone:"UTC"}):rows();
     if (sql.includes("s.projection,s.interests")) return rows({interests:[]});
     if (sql.includes("q.snapshot->>'text' AS text") && source.excerpt)
       return rows({text:source.excerpt,source:source.excerpt,writer:null,network:"Web",date:"2026-01-10"});
-    if (sql.includes("bool_and")) return rows({ok:true,first:"2025-03-01",last:"2026-02-28"});
+    if (sql.includes("bool_and")) return rows({ok:source.allowed,first:"2025-03-01",last:"2026-02-28"});
     if (sql.includes("output FROM signal_studies")) return rows({output:{
       contract_version:"signal-study-output-v1",cut:{corpus_mentions:150,answered:120},spent_micro_usd:55,
       motives:[{motive_key:"private_key",wording:{original_language:"es",original:text,en:text,es:text},
@@ -491,4 +491,24 @@ test("undated study uses all twelve local months for the total, cover and readin
   const {page}=resolveDocument(doc,{[total.ref]:total},{role:"team",locale:"es-MX",theme:syntheticResolvedPage.theme});
   assert.match(page.slides[0]!.editionLabel!,/marzo.*2025.*febrero.*2026/);
   assert.match(page.slides[1]!.footnote,/marzo.*2025.*febrero.*2026/);
+});
+
+test("one period scan per study session, with live access and projection invalidation",async()=>{
+  const {ctx,source,queries}=fixture();
+  source.undated=true;
+  const scans=()=>queries.filter(q=>q.includes("bool_and")).length;
+  const [first,again]=await Promise.all([run("estudio.motivos",study,ctx),
+    run("estudio.motivos",study,{...ctx,turn:"new-tool-call"})]);
+  assert.deepEqual(again,first);
+  assert.equal(scans(),1);
+  assert.ok(queries.filter(q=>q.includes("s.projection,s.interests")).length>=4);
+  await assert.rejects(run("estudio.motivos",study,{...ctx,scope:{...scope,brandId:"other"}}),{code:"acceso_denegado"});
+  await run("estudio.motivos",study,{...ctx,scope:{...scope}});
+  assert.equal(scans(),2);
+  source.mapVersion="b";
+  source.allowed=false;
+  await assert.rejects(run("estudio.motivos",study,ctx),{code:"acceso_denegado"});
+  source.allowed=true;
+  await run("estudio.motivos",study,ctx);
+  assert.equal(scans(),4);
 });

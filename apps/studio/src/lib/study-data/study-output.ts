@@ -11,7 +11,7 @@ export async function fixed(c:Session,f:F,monthly=false,quotes=false) {
   const country=market.length===1 && market[0]===f.pais ? undefined : f.pais;
   const cut={...f,pais:country};
   filters(cut,quotes?["periodo","pais"]:["periodo"]);
-  const source=await readStudy(c.db,c.s,monthly);
+  const source=await readStudy(c.db,c.s,monthly,c.periodScope);
   if (f.periodo && (f.periodo.from!==source.period.from || f.periodo.to!==source.period.to)) unsupported("periodo");
   const motives=source.motives.map((m,i)=>{
     const key=code("m",i);
