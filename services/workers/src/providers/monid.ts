@@ -2,7 +2,7 @@ import { monidCountry, monidLanguage } from "@noisia/db/monid-labels";
 import { createHash } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ConnectorAdapter, ConnectorInput, ConnectorPage } from "@noisia/db";
-import { ProviderFailure } from "./mention-connectors";
+import { ProviderFailure, type CaptureFailureCode } from "./mention-connectors";
 import { field, normalizeMonid, object, type RecordData } from "./monid-normalize";
 import { initial, options, prepareRequest, recipes, reserveMicroUsd } from "./monid-recipes";
 
@@ -98,7 +98,7 @@ function advance(i: ConnectorInput, p: Prepared, output: unknown) {
   let skipped = 0;
   const finish = (cursor: string | null) => {
     if (delivered && skipped === delivered) throw Error("invalid_monid_output");
-    return { rows, delivered: i.replay ? rows.length : delivered, cursor, skipped, ...(archive ? {archive} : {}) };
+    return { rows, ...(state.backup ? { usedBackup: true } : {}), delivered: i.replay ? rows.length : delivered, cursor, skipped, ...(archive ? {archive} : {}) };
   };
   const rows: ConnectorPage["rows"] = [];
   if (i.project === "maps" && state.phase === "posts") {
@@ -244,19 +244,34 @@ export function monidConnector(key: string, io: Transport = network) {
     count: false,
     leaseSeconds: 420,
     reserveMicroUsd,
+    backupCursor(input: ConnectorInput) {
+      const { state, plan } = prepare(input);
+      if (state.backup || !plan.backup) return null;
+      delete state.token;
+      return JSON.stringify({ ...state, backup: true, retry: 0, dry: 0 });
+    },
     requestKey: (input: ConnectorInput) =>
       createHash("sha256").update(JSON.stringify(prepare(input).body)).digest("hex"),
   } as const;
   async function fetchPage(i: ConnectorInput): Promise<ConnectorPage> {
     const p = prepare(i);
+    if (i.recoveryExhausted) throw new ProviderFailure("uncertain", undefined, i.recovery?.microUsd, "storage");
     if (i.replay) return { ...advance(i,p,null), bytes:0, microUsd:"0" };
     const signal = AbortSignal.timeout(360000);
+    let stage: CaptureFailureCode = "download";
+    let completed = false;
+    async function checkpoint(cursor: NonNullable<ConnectorInput["recovery"]>) {
+      stage = "storage";
+      await i.checkpoint?.(cursor);
+      stage = "format";
+    }
     let bytes = 0,
       microUsd: string | undefined;
     async function read(url: URL, body?: unknown, download = false) {
       const headers = new Headers();
       if (!download) headers.set("Authorization", "Bearer " + key);
       if (body) headers.set("Content-Type", "application/json");
+      stage = "download";
       const response = await io.send({
         url,
         init: {
@@ -277,12 +292,13 @@ export function monidConnector(key: string, io: Transport = network) {
             const { value, done } = await reader.read();
             if (done) break;
             bytes += value.byteLength;
-            if (bytes > maxBytes) throw new Error("oversize_monid_output");
+            if (bytes > maxBytes) throw new ProviderFailure("uncertain", undefined, microUsd, "size", completed);
             text += decoder.decode(value, { stream: true });
           }
         } finally {
           await reader.cancel().catch(() => undefined);
         }
+      stage = "format";
       let data: unknown;
       try {
         data = JSON.parse(text + decoder.decode());
@@ -296,7 +312,8 @@ export function monidConnector(key: string, io: Transport = network) {
       const saved = i.recovery;
       if (saved?.stored) bytes = saved.stored.size_bytes;
       // Never fall through to POST when an attempt is already checkpointed.
-      if (saved && !(saved.runId || saved.download || saved.stored)) throw new ProviderFailure("uncertain");
+      if (saved && !(saved.runId || saved.download || saved.stored)) throw new ProviderFailure("uncertain", undefined, undefined, "format");
+      if (saved?.stored) stage = "storage";
       const first = saved
         ? {
             status: 200,
@@ -309,13 +326,14 @@ export function monidConnector(key: string, io: Transport = network) {
                 },
           }
         : await read(new URL(api + "run"), p.body);
+      stage = "format";
       let data = object(first.data);
       const runId = field(data, "runId");
       if (runId && !/^[a-zA-Z0-9_-]{1,200}$/.test(runId)) throw new Error("invalid_run");
       microUsd = saved?.microUsd ?? cost(data);
-      if (runId && !saved) await i.checkpoint?.({ runId, microUsd });
+      if (runId && !saved) await checkpoint({ runId, microUsd });
       if (first.status >= 500 && (runId || first.status !== 503 || microUsd !== "0"))
-        throw new ProviderFailure("uncertain", undefined, microUsd);
+        throw new ProviderFailure("uncertain", undefined, microUsd, "download");
       if (![200, 202, 429, 503].includes(first.status)) {
         if ([400, 401, 403, 404, 422].includes(first.status))
           throw new ProviderFailure("rejected", undefined, microUsd ?? "0");
@@ -326,10 +344,10 @@ export function monidConnector(key: string, io: Transport = network) {
         let elapsed = 0;
         let delay = saved ? 0 : 1000;
         for (;;) {
-          if ((elapsed += delay) > 330000 || signal.aborted) throw new Error("timeout");
+          if ((elapsed += delay) > 330000 || signal.aborted) throw new ProviderFailure("uncertain", undefined, microUsd, "timeout");
           if (delay) await io.sleep(delay);
           const poll = await read(new URL(api + "runs/" + runId));
-          if ([404, 410].includes(poll.status)) throw new ProviderFailure("missing_run", undefined, microUsd);
+          if ([404, 410].includes(poll.status)) throw new ProviderFailure("missing_run", undefined, microUsd, "download");
           if ([429, 503].includes(poll.status)) {
             delay = 20000;
             continue;
@@ -344,14 +362,16 @@ export function monidConnector(key: string, io: Transport = network) {
         }
       }
       const providerError = object(data.error);
-      const status =
+      const upstream = data.status === "COMPLETED" ? Number(object(data.providerResponse).httpStatus) : NaN;
+      const status = upstream >= 400 && upstream < 600 ? upstream :
         data.status === "FAILED" && first.status < 400
           ? Number(providerError.statusCode ?? providerError.status)
           : first.status;
       microUsd = cost(data) ?? microUsd;
-      if (runId && microUsd !== undefined) await i.checkpoint?.({ runId, microUsd });
-      if (runId && status >= 500 && microUsd === undefined) throw new ProviderFailure("uncertain");
-      if ((status === 429 || status === 503) && (microUsd ?? "0") === "0") {
+      if (runId && microUsd !== undefined) await checkpoint({ runId, microUsd });
+      if (runId && status >= 500 && microUsd === undefined) throw new ProviderFailure("uncertain", undefined, undefined, "format");
+      if (upstream >= 400 && (microUsd === undefined || (microUsd === "0" && cost(data) === undefined))) throw new ProviderFailure("uncertain", undefined, undefined, "format");
+      if ((status === 429 || (status >= 500 && status < 600)) && (microUsd ?? "0") === "0") {
         const { state, plan } = p;
         const delay = plan.backoff[state.retry++];
         microUsd ??= "0";
@@ -372,28 +392,40 @@ export function monidConnector(key: string, io: Transport = network) {
           retryAfterSeconds: delay,
         };
       }
+      if (upstream >= 500 || upstream === 429)
+        throw new ProviderFailure("uncertain", undefined, microUsd, "download", true);
+      if (upstream >= 400) throw new ProviderFailure("rejected", undefined, microUsd);
       if (data.status === "FAILED" && (microUsd ?? "0") === "0") throw new ProviderFailure("rejected", undefined, "0");
       if (data.status && data.status !== "COMPLETED") throw new Error("unexpected_status");
       if (microUsd === undefined) throw new Error("missing_cost");
+      completed = true;
       let output = data.output;
+      const end = object(output);
+      if (i.project === "instagram" && data.status === "COMPLETED" && microUsd === "0" &&
+          end.found === false && end.data === null && end.reason === "not_found") output = [];
       const link = field(object(object(output).data), "download_link");
       if (!runId && !saved && i.checkpoint) {
         if (link && link.length > 8192) throw Error("invalid_download");
-        await i.checkpoint(
+        stage = "storage";
+        await checkpoint(
           link ? { download: link, microUsd } : { stored: await persistOutput(i, output, io.storage), microUsd },
         );
       }
       if (link) {
+        stage = "download";
         const url = new URL(link);
         if (url.origin !== "https://sfs.monid.ai" || url.username || url.password) throw new Error("invalid_download");
         const download = await read(url, undefined, true);
-        if (download.status !== 200) throw new Error("failed_download");
+        if (download.status !== 200) throw new ProviderFailure("uncertain", undefined, microUsd, "download");
         output = download.data;
       }
+      stage = "format";
       return { ...advance(i, p, output), bytes, microUsd };
     } catch (err) {
       if (err instanceof ProviderFailure) throw err;
-      throw new ProviderFailure("uncertain", undefined, microUsd);
+      const code = signal.aborted || (err instanceof Error && ["TimeoutError","AbortError"].includes(err.name))
+        ? "timeout" : stage;
+      throw new ProviderFailure("uncertain", undefined, microUsd, code, completed && code === "format");
     }
   }
   const adapter: ConnectorAdapter = { ...capabilities, supports, fetch: fetchPage };

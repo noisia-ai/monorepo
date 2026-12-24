@@ -57,6 +57,7 @@ export const catalog = {
 export type Network = keyof typeof catalog;
 export type Probe = {
   raw?: number;
+  usedBackup?: boolean;
   fresh: number;
   relevant: number;
   texts: string[];
@@ -171,7 +172,7 @@ export function decide(c: Channel, p: Probe, term?: string, reason = "cooccurren
     if (p.fresh < 5 || p.relevant * 2 <= p.fresh || current.terms.length >= c.versions[0]!.terms.length + 20)
       return "reject";
     recordChange(c,[...current.terms, term],current.backup,reason);
-  } else if (!(p.raw ?? p.fresh) && !current.backup && "fallback" in catalog[c.network]) {
+  } else if (!(p.raw ?? p.fresh) && !p.usedBackup && !current.backup && "fallback" in catalog[c.network]) {
     changeRecipe(c, true, "low_yield");
     return "retry";
   }
@@ -261,6 +262,7 @@ export function nextSteps(plan: Plan, runs: Capture[]) {
       (prior.step.probe === "candidate" && (prior.step.version !== c.versions.length ||
         !c.pending.some(item => item.term === prior.step.term))) ||
       (prior.step.retry ?? 0) >= 3 ||
+      prior.reason === "provider_exhausted" ||
       prior.reason === "authority" ||
       prior.reason === "closed" ||
       prior.reason === "superseded" ||

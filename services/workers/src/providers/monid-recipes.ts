@@ -16,6 +16,7 @@ export const options = z
 type Context = {
   q: string;
   language?: string;
+  proxyRegion?: string;
   start: string;
   end: string;
   last: string;
@@ -56,7 +57,9 @@ export const recipes: Record<string, { posts: Recipe; comments?: Recipe; reviews
         "scrapecreators",
         "/tiktok/search-keyword",
         "cursor",
-        ({ q, period }) => ({ query: q, date_posted: period, trim: true }),
+        ({ q, period, proxyRegion }) => ({
+          query: q, date_posted: period, trim: true, ...(proxyRegion && { region: proxyRegion }),
+        }),
         "queryParams",
       ),
       route(
@@ -172,6 +175,7 @@ export function prepareRequest(i: ConnectorInput) {
   const args = target.build({
     q: i.query.trim(),
     language: i.language,
+    proxyRegion: i.proxyRegion,
     start: isoDay(state.start),
     end: isoDay(end),
     last: isoDay(end - 1),

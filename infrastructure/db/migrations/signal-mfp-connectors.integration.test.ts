@@ -253,7 +253,7 @@ test(scenario+": "+cases[scenario],{
             await client.query(`INSERT INTO brand_engagement_brief_revisions(id,engagement_id,revision,template_key,template_version,
               answers,content_digest,provenance,created_by_user_id) VALUES($1,$2,1,'synthetic',1,$3,$4,'human',$5)`,
               [revision,engagement,scenario==="maps"?{networks:["google_maps"],markets:"México",keywords:"NUB, NUB México",history_months:["m1"]}:scenario==="badTag"?{keywords:"!!!"}:scenario==="badTerm"?{keywords:"one\u0001two",networks:["x"]}:
-                {networks:scenario==="partialManual"?["x","tiktok"]:scenario==="legacyInvalid" || scenario==="invalidManual"?[]:scenario==="multiple"?["tiktok","x","instagram","facebook"]:["tiktok"],keywords:"Nube",history_months:["m3"]},sha("Nube"),owner]);
+                {...(scenario==="review"?{markets:"México"}:{}),networks:scenario==="partialManual"?["x","tiktok"]:scenario==="legacyInvalid" || scenario==="invalidManual"?[]:scenario==="multiple"?["tiktok","x","instagram","facebook"]:["tiktok"],keywords:"Nube",history_months:["m3"]},sha("Nube"),owner]);
             await client.query(`INSERT INTO brand_onboarding_conversations(id,opened_by_user_id,brand_id,engagement_id,locale,linked_at)
               VALUES($1,$2,$3,$4,$5,now())`,[conversation,owner,brand,engagement,scenario==='maps'?'en-US':'es-MX']);
             await client.query("INSERT INTO onboarding_agent_sessions(conversation_id) VALUES($1)",[conversation]);
@@ -655,6 +655,12 @@ test(scenario+": "+cases[scenario],{
                 decide(channel,{fresh:8,relevant:7,texts:[]},"Alba","synthetic");
                 assert.deepEqual(channel.versions.at(-1).terms,["Nube","Alba"]);
                 await client.query("UPDATE signal_source_plans SET state=$2 WHERE revision_id=$1",[revision,plan]);
+                await client.query("BEGIN");
+                await client.query("UPDATE signal_connector_runs SET status='partial',reason='incomplete',until_at=$2 WHERE source_revision_id=$1",[revision,end]);
+                await scheduleConnectors(pool);
+                const continued=await client.query("SELECT from_at FROM signal_connector_runs WHERE workspace_id=$1 AND automatic",[workspace]);
+                assert.equal(+continued.rows[0]?.from_at,+end,"an incomplete historical import cannot permanently block daily capture");
+                await client.query("ROLLBACK");
                 await client.query("UPDATE signal_connector_runs SET status='empty',until_at=$2 WHERE source_revision_id=$1",[revision,end]);
                 await scheduleConnectors(pool);
                 const daily=(await client.query("SELECT * FROM signal_connector_runs WHERE workspace_id=$1 AND automatic",[workspace])).rows;
@@ -757,6 +763,36 @@ test(scenario+": "+cases[scenario],{
             if(scenario==="review"){
               const {resolveSourceRun}=await import("../source-plans");
               await client.query("BEGIN");
+              const calls:string[]=[];
+              let anchor=0;
+              const downloaded=monidConnector(account,{sleep:async()=>{},send:async({init})=>{
+                calls.push(init.method!);
+                if(calls.length===1) return Response.json({runId:"large"},{status:202});
+                if(calls.length===2) return Response.json({status:"COMPLETED",providerResponse:{httpStatus:200},
+                  cost:{value:0.00188},output:{data:{download_link:"https://sfs.monid.ai/synthetic"}}});
+                return Response.json({success:true,cursor:30,search_item_list:Array.from({length:30},(_,n)=>({
+                  aweme_id:String(100+n),create_time:Math.floor(anchor/1000)+(n<15?60:-60),
+                  desc:"Synthetic entry number "+n,author:{nickname:"Synthetic",bio:"a".repeat(40000)},
+                  statistics:{digg_count:n},url:"https://example.test/"+n,
+                }))});
+              }});
+              const big=await reserveConnector(pool,(await dueConnectors(pool))[0]!,new Map([[downloaded.format,downloaded]]));
+              assert.ok(big);
+              assert.equal(big.input.proxyRegion,"MX");
+              anchor=Date.parse(big.input.from);
+              const page=await downloaded.fetch(big.input);
+              assert.ok(page.bytes>1200000 && page.bytes<1250000);
+              assert.deepEqual([page.delivered,page.rows.length,page.archive?.rows.length],[30,15,30]);
+              await settleConnector(pool,big,{page});
+              assert.deepEqual(calls,["POST","GET","GET"]);
+              const persisted=await client.query(`SELECT r.reason,p.row_count,rc.deliveries,rc.micro_usd,rc.bytes,
+                r.recovery_cursor IS NULL cleared,jsonb_array_length(p.source_archive->'rows') archived
+                FROM signal_connector_pages p JOIN signal_connector_runs r ON r.id=p.run_id
+                JOIN signal_connector_receipts rc ON rc.attempt_id=p.attempt_id WHERE p.attempt_id=$1`,[big.token]);
+              assert.deepEqual(persisted.rows,[{reason:"sample_review",row_count:15,deliveries:"30",micro_usd:"1880",
+                bytes:String(page.bytes),cleared:true,archived:30}]);
+              await client.query("ROLLBACK");
+              await client.query("BEGIN");
               const adapter=monidConnector(account,{send:async()=>{throw Error("unexpected request")},sleep:async()=>{}});
               const registry=new Map([[adapter.format,adapter]]);
               const held=await reserveConnector(pool,(await dueConnectors(pool))[0]!,registry);
@@ -769,6 +805,60 @@ test(scenario+": "+cases[scenario],{
               const checkpoint={runId:"synthetic",microUsd:"380"};
               await held.input.checkpoint!(checkpoint);
               await client.query("UPDATE signal_connector_runs SET status='reconciliation_required',reason='recover' WHERE id=$1",[held.run.id]);
+              // Existing five-try reconciliations retain the exact paid attempt. The
+              // plan may spend on the other route only after the last free read.
+              for(const available of [true,false]){
+                await client.query("BEGIN");
+                await client.query("UPDATE signal_connector_runs SET failures=5,ceiling=20000 WHERE id=$1",[held.run.id]);
+                const calls:string[]=[];
+                const rescue=monidConnector(account,{sleep:async()=>{},send:async({init})=>{
+                  calls.push(init.method==="GET"?"GET":JSON.parse(String(init.body)).provider);
+                  if(!available && init.method==="GET")throw Error("offline");
+                  return Response.json({status:"COMPLETED",cost:{value:0.00038},runId:"synthetic",
+                    output:{data:[{id:"result",text:"A synthetic test entry",createdAt:Date.parse(held.input.from)+60000}]}});
+                }});
+                const inspect=async():Promise<{reason:string;status:string;seconds:number}>=> (await client.query(`SELECT status,reason,
+                  CASE WHEN isfinite(due_at) THEN extract(epoch FROM due_at-now())::integer END seconds FROM signal_connector_runs WHERE id=$1`,[held.run.id])).rows[0];
+                assert.equal((await dueConnectors(pool)).length,0);
+                const first=await inspect();
+                assert.equal(first.status,"waiting");
+                const projected=(await sourcePanel(pool,workspace,actor))!.view.channels[0]!;
+                assert.equal(projected.progress,"recover");
+                assert.ok(!("recipe" in projected));
+                assert.ok(first.seconds>0);
+                const next=async():ReturnType<typeof reserveConnector>=>{
+                  await client.query("UPDATE signal_connector_runs SET due_at=now() WHERE id=$1",[held.run.id]);
+                  const job=(await dueConnectors(pool)).find(j=>j.id===held.run.id);
+                  assert.ok(job);
+                  return reserveConnector(pool,job,new Map([[rescue.format,rescue]]));
+                };
+                const read=async()=>{
+                  const got=await next();
+                  assert.ok(got);
+                  if(got.input.recovery)assert.equal(got.token,held.token);
+                  const result=await rescue.fetch(got.input).then(page=>({page}),e=>({error:e.kind,microUsd:e.microUsd}));
+                  await settleConnector(pool,got,result);
+                };
+                await read();
+                if(!available){
+                  assert.ok((await inspect()).seconds>first.seconds);
+                  await read();
+                  assert.equal((await inspect()).reason,"backup");
+                  assert.equal((await sourcePanel(pool,workspace,actor))!.view.channels[0]?.progress,"backup");
+                  await client.query("BEGIN");
+                  await client.query("UPDATE signal_connector_runs SET ceiling=7200 WHERE id=$1",[held.run.id]);
+                  assert.equal(await next(),null);
+                  assert.equal((await inspect()).status,"paused_budget");
+                  await client.query("ROLLBACK");
+                  await read();
+                }
+                assert.equal((await inspect()).reason,"sample_review");
+                assert.deepEqual(calls,available?["GET"]:["GET","GET","unlimitedscrapers"]);
+                const receipts:{rows:{micro_usd:string}[]}=await client.query(`SELECT rc.micro_usd FROM signal_connector_receipts rc
+                  JOIN signal_connector_attempts a ON a.id=rc.attempt_id WHERE a.run_id=$1`,[held.run.id]);
+                assert.deepEqual(receipts.rows.map(r=>r.micro_usd),available?["380"]:["380","380"]);
+                await client.query("ROLLBACK");
+              }
               await assert.rejects(resolveSourceRun(pool,{...s,actor:randomUUID()},revision,held.run.id,"retry"));
               await retry();
               await assert.rejects(retry());
@@ -1117,6 +1207,43 @@ test(scenario+": "+cases[scenario],{
             }
             return;
           }
+          // Exhaustion after a paid page must still seal and import that page.
+          for (const partial of [false,true]) {
+            await client.query("BEGIN");
+            await client.query("UPDATE signal_connector_runs SET ceiling=20000 WHERE id=$1",[id]);
+            const data = [{aweme_id:"first",create_time:Math.floor(quotedAt/1000)-3600,desc:"Synthetic paid historical entry"}];
+            const responses = [
+              {runId:"paid",status:"COMPLETED",cost:{value:0.00188},output:{search_item_list:data,cursor:2}},
+              ...Array.from({length:4},()=>partial
+                ? {runId:"free",status:"COMPLETED",cost:{value:0},output:null,providerResponse:{httpStatus:504}}
+                : {runId:"end",status:"COMPLETED",cost:{value:0},output:{data:[]}})
+            ];
+            const adapter=monidConnector(account,{sleep:async()=>{},send:async()=>Response.json(responses.shift()!)});
+            for(let n=0;n<(partial?5:2);n++){
+              await client.query("UPDATE signal_connector_runs SET due_at=now() WHERE id=$1",[id]);
+              const job=(await dueConnectors(pool)).find(j=>j.id===id);
+              assert.ok(job);
+              const held=await reserveConnector(pool,job,new Map([[adapter.format,adapter]]));
+              assert.ok(held);
+              const result=await adapter.fetch(held.input).then(page=>({page}),e=>({error:e.kind,microUsd:e.microUsd}));
+              await settleConnector(pool,held,result);
+            }
+            const sealed=(await client.query("SELECT id,worker_job_id FROM import_batches WHERE connector_run_id=$1",[id])).rows[0];
+            assert.ok(sealed,"paid pages imported");
+            await dispatchAndBegin(client,sealed.id,sealed.worker_job_id);
+            const reader=createSignalSentioneCsvIngester(pool);
+            const stored=await connectorObject(pool,sealed.id,workspace,source);
+            const inspection=await reader.inspectSentioneCsvStream({connectorFormat:stored.format,stream:stored.stream});
+            const imported=await reader.ingestSentioneCsvStream({workspaceId:workspace,dataSourceId:source,
+              importBatchId:sealed.id,sourceFileName:"monid-v1",sourceTimezone:"UTC",connectorFormat:stored.format,
+              stream:(await connectorObject(pool,sealed.id,workspace,source)).stream});
+            assert.equal(imported.stats.record_count,1);
+            await client.query("SELECT * FROM complete_signal_workspace_import_v1($1,$2,$3,1,1,0,0,$4)",
+              [sealed.id,sealed.worker_job_id,imported.fileHash,inspection.sizeBytes]);
+            await dueConnectors(pool);
+            assert.equal((await status()).status,partial?"partial":"accepted");
+            await client.query("ROLLBACK");
+          }
           // A lost worker, a failed download and a second worker all share a single paid attempt.
           await client.query("BEGIN");
           const calls:string[]=[];
@@ -1389,3 +1516,51 @@ test(scenario+": "+cases[scenario],{
   }
 });
 }
+
+test("Monid label scan starts from batch memberships and reads only owned rows across pages", {
+  skip:process.env.NOISIA_MFP_PG_CI!=="true"
+}, async()=>{
+  const {openDatabase}=await import(new URL("../../../scripts/dev-corpus/guard.mjs",import.meta.url).href);
+  const {backfillMonidLabels}=await import("../monid-backfill");
+  const physical:Pool=await openDatabase(), db=await physical.connect();
+  const workspace=randomUUID(), source=randomUUID(), batch=randomUUID();
+  try {
+    await db.query("BEGIN");
+    await db.query(`
+      SET LOCAL search_path=pg_temp;
+      CREATE TEMP TABLE import_batches(id uuid PRIMARY KEY,workspace_id uuid,data_source_id uuid,source_system text,
+        provider_schema_version text,status text) ON COMMIT DROP;
+      CREATE TEMP TABLE mentions(id uuid PRIMARY KEY,workspace_id uuid,source_file_id uuid,data_source_id uuid,
+        text_raw text,text_clean text,title text,language text,country text,raw_metadata jsonb) ON COMMIT DROP;
+      CREATE TEMP TABLE signal_mention_import_memberships(import_batch_id uuid,mention_id uuid,workspace_id uuid,
+        PRIMARY KEY(import_batch_id,mention_id)) ON COMMIT DROP`);
+    await db.query("INSERT INTO import_batches VALUES($1,$2,$3,'monid','monid-v1','completed')",[batch,workspace,source]);
+    await db.query(`INSERT INTO mentions(id,workspace_id,source_file_id,data_source_id,text_raw,language)
+      SELECT gen_random_uuid(),$1,CASE WHEN n<=4000 THEN $2::uuid ELSE gen_random_uuid() END,$3,'🌤️','es'
+      FROM generate_series(1,93000) n`,[workspace,batch,source]);
+    // Include an unrelated original subsequently seen as a duplicate.
+    await db.query(`INSERT INTO signal_mention_import_memberships
+      SELECT $1,id,workspace_id FROM mentions WHERE source_file_id=$1 OR id=(SELECT id FROM mentions WHERE source_file_id<>$1 LIMIT 1)`,[batch]);
+    await db.query("ANALYZE pg_temp.mentions");
+    await db.query("ANALYZE pg_temp.signal_mention_import_memberships");
+    let lookups=0;
+    const traced={query:async(sql:string,values:unknown[])=>{
+      if(sql.includes("m.raw_metadata")) {
+        const plan=await db.query("EXPLAIN (FORMAT JSON,ANALYZE) "+sql,values);
+        const explain=JSON.stringify(plan.rows);
+        assert.ok(explain.includes("signal_mention_import_memberships"),"use the batch index for pagination");
+        assert.ok(!explain.match(/"Node Type":"Seq Scan"[^{}]*"Relation Name":"mentions"/u),"avoid a workspace scan per page");
+        lookups++;
+      }
+      return db.query(sql,values);
+    }};
+    const report=await backfillMonidLabels(traced as Pick<Pool,"query">,workspace);
+    assert.equal(report.scanned,4000);
+    assert.equal(report.missingCountry,4000);
+    assert.ok(lookups>=8);
+  } finally {
+    await db.query("ROLLBACK");
+    db.release();
+    await physical.end();
+  }
+});

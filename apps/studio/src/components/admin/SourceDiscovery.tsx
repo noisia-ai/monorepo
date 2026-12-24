@@ -54,6 +54,11 @@ export function SourceDiscovery({ workspace, timezone }: { workspace: string; ti
         <UiSection title={t("title")}>
           {view.replaced ? <UiMessage>{t("replaced")}</UiMessage> : null}
           <UiMessage>{t(view.issue)}</UiMessage>
+          {view.channels.map(c => (
+            <UiProperty key={c.network} label={names[c.network]}>
+              {t("total", { n: view.daily.filter(d => d.network === c.network).reduce((sum,d) => sum + d.count, 0) })}
+            </UiProperty>
+          ))}
         </UiSection>
       </UiSheet>
     );
@@ -136,12 +141,12 @@ export function SourceDiscovery({ workspace, timezone }: { workspace: string; ti
           <UiSection
             key={c.network}
             title={names[c.network]}
-            description={c.connected ? t("total", { n: counts.reduce((a, b) => a + b.count, 0) }) : t("unavailable")}
+            description={t("total", { n: counts.reduce((a, b) => a + b.count, 0) })}
           >
             <UiStack>
+              <UiMessage>{t("progress." + (c.progress ?? "collecting"))}</UiMessage>
               {c.network === "maps" && view.mapsScope ? <UiMessage>{t("mapsScope")}</UiMessage> : null}
               <UiProperties>
-                <UiProperty label={t("recipe")}>{c.recipe}</UiProperty>
                 <UiProperty label={t("query")}>{current.terms.join(" · ")}</UiProperty>
                 {c.comments ? <UiProperty label={t("comments")}>{t("limit", c.comments)}</UiProperty> : null}
                 {c.pending.length ? <UiProperty label={t("testing")}>{c.pending.join(" · ")}</UiProperty> : null}

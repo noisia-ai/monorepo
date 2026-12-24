@@ -1,6 +1,6 @@
 import {sourceActor,sourceBudgetAllows,replacedSourceApproval,sentSourcePageBefore} from "./source-authority";
 import {catalog,type Network,latest,summarize,type SourceStep,type Plan as SourcePlan} from "./source-discovery";
-import {samplingLanguage} from "./source-market";
+import {samplingLanguage,samplingRegion} from "./source-market";
 import {briefCollection} from "./brief-collection";
 import { ingestionErrorCode, refreshIngestion } from "./continuous-ingestion";
 import {businessFeature} from "./noisia-features";
@@ -131,13 +131,13 @@ async function authority(db:PoolClient,s:Scope,query:string,mode:Mode,write:bool
       lineage.ids lineage,
       (SELECT max(r.until_at) FROM signal_connector_runs r
         WHERE r.workspace_id=w.id AND r.connection_id=ANY(lineage.ids) AND r.mode=$3 AND r.source_revision_id IS NULL
-        AND r.status IN ('accepted','empty')) previous,
+        AND (r.status IN ('accepted','empty') OR (r.status='partial' AND r.reason='incomplete'))) previous,
       (SELECT max(r.until_at) FROM signal_connector_runs r
         WHERE r.workspace_id=w.id AND r.connection_id=ANY(lineage.ids) AND r.daily_grant IS NOT NULL
           AND r.status='failed' AND r.reason='authority_changed') interrupted,
       (SELECT max(h.until_at) FROM signal_connector_runs h WHERE h.workspace_id=w.id
         AND h.connection_id=ANY(lineage.ids) AND h.daily_grant IS NULL AND h.source_revision_id IS NOT DISTINCT FROM c.source_revision_id
-        AND h.status IN ('accepted','empty')) history,c.revision,b.definition_hash rights,
+        AND (h.status IN ('accepted','empty') OR (h.status='partial' AND h.reason='incomplete'))) history,c.revision,b.definition_hash rights,
       least(c.expires_at,b.effective_to,t.retain_until,t.effective_to,l.effective_to,g.effective_to) expiry,
       a.tariff_revision tariff,a.page_micro_usd price,a.tranche_micro_usd tranche,
       a.cycle_start cycle,a.cycle_end reset,a.request_limit,a.delivery_limit,a.byte_limit,a.window_limit,a.parallelism,
@@ -245,7 +245,7 @@ async function dailySource(db:PoolClient,a:Authority):Promise<DailyPlan> {
       AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(state->'windows') w
         WHERE NOT EXISTS (SELECT 1 FROM signal_connector_runs h
           WHERE h.workspace_id=p.workspace_id AND h.source_revision_id=p.revision_id
-          AND h.connection_id=ANY($5::uuid[]) AND h.status IN ('accepted','empty')
+          AND h.connection_id=ANY($5::uuid[]) AND (h.status IN ('accepted','empty') OR (h.status='partial' AND h.reason='incomplete'))
           AND h.from_at=(w->>'from')::timestamptz AND h.until_at=(w->>'until')::timestamptz))`,
     [a.workspace,a.source_revision_id,a.project,a.query_id,a.lineage])).rows[0]?.state;
   const channel=plan?.channels.find(c=>c.network===a.project);
@@ -465,6 +465,7 @@ export async function startApprovedConnector(db:PoolClient,s:Scope,slot:string) 
 }
 
 export type ConnectorJob={id:string;generation:string;account:string};
+const recoveryLimit = 7;
 export async function dueConnectors(pool:Pick<Pool,"connect"|"query">) {
   // Roll only expired subscriptions. Serialize with reservations on each
   // account, preserve the configured UTC boundary and skip idle months.
@@ -482,10 +483,18 @@ export async function dueConnectors(pool:Pick<Pool,"connect"|"query">) {
     cycle_end=(boundary+(k+1)*interval '1 month') AT TIME ZONE 'UTC' FROM current_cycle c WHERE a.id=c.id`);
   // A crash after the provider acknowledgement must only resume the free read.
   await pool.query(`UPDATE signal_connector_runs SET
-      status=CASE WHEN reason='recover' AND failures>=4 THEN 'reconciliation_required' ELSE 'waiting' END,
-      failures=CASE WHEN reason='recover' THEN failures+1 ELSE 0 END,reason='recover',due_at=now(),
+      status='waiting',failures=CASE WHEN reason='recover' THEN failures+1 ELSE 0 END,reason='recover',
+      due_at=now()+CASE WHEN reason='recover' THEN interval '20 seconds'*power(2,least(6,failures+1)) ELSE interval '0' END,
       generation=generation+1,lease_until=NULL
     WHERE status='sending' AND lease_until<now() AND recovery_cursor IS NOT NULL`);
+  // Old runs stopped after five unsuccessful reads. Reclaim only the same
+  // checkpoint and unsettled lease. reserveConnector rechecks the live rights.
+  await pool.query(`UPDATE signal_connector_runs r SET status='waiting',lease_until=NULL,
+      generation=r.generation+1,due_at=now()+interval '20 seconds'*power(2,least(6,r.failures))
+    FROM signal_connector_attempts a JOIN signal_connector_accounts account ON account.id=a.account_id
+    WHERE r.status='reconciliation_required' AND r.reason='recover' AND account.provider='monid'
+      AND a.id=r.lease AND a.workspace_id=r.workspace_id AND a.run_id=r.id AND a.page=r.page
+      AND r.recovery_cursor IS NOT NULL AND NOT EXISTS (SELECT FROM signal_connector_receipts WHERE attempt_id=a.id)`);
   // Without a provider acknowledgement never transfer the purchase to another sender.
   await pool.query(`UPDATE signal_connector_runs SET status='reconciliation_required',reason='lost_receipt'
     WHERE status='sending' AND lease_until<now() AND recovery_cursor IS NULL`);
@@ -502,13 +511,16 @@ export async function dueConnectors(pool:Pick<Pool,"connect"|"query">) {
     generation=generation+1 WHERE status='reconciliation_required'
     AND NOT EXISTS (SELECT 1 FROM signal_connector_connections c JOIN signal_connector_accounts a ON a.id=c.account_id
       WHERE c.id=signal_connector_runs.connection_id AND a.provider='monid')`);
-  await pool.query(`UPDATE signal_connector_runs r SET status=CASE WHEN b.status='completed' THEN 'accepted' ELSE 'failed' END,
+  await pool.query(`UPDATE signal_connector_runs r SET status=CASE WHEN b.status='failed' THEN 'failed'
+      WHEN r.reason='incomplete' THEN 'partial' ELSE 'accepted' END,
     source_input_revision=CASE WHEN b.status='completed' AND r.source_revision_id IS NOT NULL THEN
       (SELECT input_revision FROM signal_corpus_preparation_input_state i WHERE i.workspace_id=r.workspace_id) END,
-    reason=CASE WHEN b.status='failed' THEN 'import_failed' END
+    reason=CASE WHEN b.status='failed' THEN 'import_failed' WHEN r.reason='incomplete' THEN r.reason END
     FROM import_batches b WHERE b.connector_run_id=r.id AND b.workspace_id=r.workspace_id AND r.status='importing'
     AND b.status IN ('completed','failed')`);
-  await pool.query(`UPDATE signal_connector_runs r SET recovery_cursor=NULL
+  await pool.query(`UPDATE signal_connector_runs r SET recovery_cursor=NULL,
+      status=CASE WHEN r.status IN ('queued','waiting','reconciliation_required') THEN 'failed' ELSE r.status END,
+      reason=CASE WHEN r.status IN ('queued','waiting','reconciliation_required') THEN 'scope' ELSE r.reason END
     FROM signal_connector_connections c JOIN signal_provenance_policy_bindings b ON b.id=c.binding_id
       JOIN signal_retention_policies t ON t.id=b.retention_policy_id
     WHERE r.connection_id=c.id AND r.workspace_id=c.workspace_id AND r.recovery_cursor IS NOT NULL
@@ -588,6 +600,7 @@ function inputOf(a:Authority,r:Run):ConnectorInput {
     : project==="maps" && location ? {...a.filters,location} : a.filters;
   return {windowAnchor:r.quoted_at.toISOString(),provider:a.provider,format:a.format,syntax:a.syntax,query:step?.term??r.daily_plan?.terms[r.daily_term]??a.query,project,filters,backup:step?.backup??r.daily_plan?.backup,cacheable:!!step,
     ...(/^[a-z]{2}$/.test(language)?{language}:{}),
+    ...(a.provider==="monid" && project==="tiktok"?{proxyRegion:samplingRegion(a.markets)}:{}),
     fingerprint:a.fingerprint,enterprise:a.enterprise,axis:a.provider!=="monid" && a.enterprise && r.mode==="incremental"?"collectedAt":"publishedAt",
     cursor:r.cursor_private,from:r.from_at.toISOString(),until:r.until_at.toISOString(),publishedFrom:r.daily_grant?r.from_at.toISOString():a.start.toISOString(),
     publishedUntil:r.daily_grant?r.until_at.toISOString():new Date(Math.min(+r.until_at,+a.end)).toISOString()};
@@ -695,6 +708,7 @@ export async function reserveConnector(pool:Pick<Pool,"connect"|"query">,job:Con
         [r.lease,r.id,s.workspace,a.account,r.page])).rows[0];
       if(!previous || a.provider!=="monid") return stop("reconciliation_required","orphan_cursor");
       input.recovery=JSON.parse(r.recovery_cursor);
+      input.recoveryExhausted=r.failures>=recoveryLimit;
       return dispatch(r.lease,previous.micro_usd);
     }
     const price=adapter.reserveMicroUsd?.(input)??a.price;
@@ -719,7 +733,7 @@ export async function reserveConnector(pool:Pick<Pool,"connect"|"query">,job:Con
 }
 
 type Reservation=NonNullable<Awaited<ReturnType<typeof reserveConnector>>>;
-export type ConnectorResult={page:ConnectorPage}|{error:"rate"|"rejected"|"uncertain"|"server"|"missing_run";resumeAt?:number;microUsd?:string};
+export type ConnectorResult={page:ConnectorPage}|{error:"rate"|"rejected"|"uncertain"|"server"|"missing_run";resumeAt?:number;microUsd?:string;terminal?:boolean};
 export async function settleConnector(pool:Pick<Pool,"connect"|"query">,held:Reservation,result:ConnectorResult) {
   return transaction(pool,async db=>{
     const {token,scope,adapter}=held;
@@ -730,32 +744,56 @@ export async function settleConnector(pool:Pick<Pool,"connect"|"query">,held:Res
       await db.query(`UPDATE signal_connector_runs SET status=$2,reason=$3,failures=$5,
         due_at=now()+$4*interval '1 second',generation=generation+1 WHERE id=$1`,[r.id,status,reason,seconds,failures]);
     };
-    if("error" in result && result.error==="uncertain" && r.recovery_cursor) {
-      // The original send buys the page. Only subsequent attempts count as recoveries.
+    const unavailable=adapter.provider==="monid" && "error" in result &&
+      (result.error==="missing_run" || result.error==="uncertain" && (r.recovery_cursor!==null || result.terminal));
+    if ("error" in result && result.error==="uncertain") {
+      if (!unavailable) return stop("reconciliation_required","uncertain");
+      // Five fast reads, then two slower reads on the same purchase.
       const failures=held.input.recovery?r.failures+1:0;
-      if(failures>=5) return stop("reconciliation_required","recover",0,failures);
-      return stop("waiting","recover",Math.min(300,20*2**failures),failures);
+      if(!result.terminal && failures<recoveryLimit){
+        if(failures===5) return stop("reconciliation_required","recover",0,failures);
+        return stop("waiting","recover",20*2**failures,failures);
+      }
     }
-    if("error" in result && result.error==="missing_run" && result.microUsd===undefined)
-      return stop("reconciliation_required","missing_run");
-    if ("error" in result && result.error==="uncertain")
-      return stop("reconciliation_required","uncertain");
     const page="page" in result?result.page:null;
     if (page && ((!Number.isSafeInteger(page.delivered) || page.delivered>adapter.maxRows) || page.bytes>adapter.maxBytes || page.delivered<page.rows.length))
       return stop("reconciliation_required","invalid_page");
     const rate="error" in result && result.error==="rate";
     const localRejection="error" in result && result.error==="rejected" && result.microUsd===undefined;
-    const actual=localRejection?"0":"error" in result?result.microUsd:result.page.microUsd;
+    const reported=localRejection?"0":"error" in result?result.microUsd??held.input.recovery?.microUsd:result.page.microUsd;
+    // Pending runs can report zero before they finish. Do not release that
+    // money on timeout or loss of the result. Keep the full reservation.
+    const unpriced=unavailable && (!reported || reported==="0" && !result.terminal);
+    const actual=unpriced?held.price:reported;
     if(adapter.provider==="monid" && (actual===undefined || !/^\d+$/.test(actual)))
       return stop("reconciliation_required","missing_cost");
     const charged=actual??(page?held.price:"0");
     const outcome=connectorReceiptOutcome("error" in result?result.error:page?.outcome??"received",charged,held.price);
     const over=outcome==="over_reservation";
-    await db.query(`INSERT INTO signal_connector_receipts(attempt_id,outcome,requests,deliveries,bytes,micro_usd,skipped_rows)
+    if(unpriced) await db.query(`INSERT INTO signal_connector_receipts(attempt_id,outcome,requests,deliveries,bytes,micro_usd)
+      SELECT id,'reserved_maximum',requests,deliveries,bytes,micro_usd FROM signal_connector_attempts WHERE id=$1`,[token]);
+    else await db.query(`INSERT INTO signal_connector_receipts(attempt_id,outcome,requests,deliveries,bytes,micro_usd,skipped_rows)
       VALUES($1,$2,$3,$4,$5,$6,$7)`,[token,held.input.replay?"reused_page":outcome,rate||localRejection||held.input.replay?0:1,held.input.replay?0:page?.delivered??0,page?.bytes??0,charged,page?.skipped??0]);
-    if("error" in result && result.error==="missing_run") return stop("reconciliation_required","missing_run");
     if(r.recovery_cursor) await db.query("UPDATE signal_connector_runs SET recovery_cursor=NULL WHERE id=$1",[r.id]);
     if(!page && over) return stop("reconciliation_required","over_reservation");
+    if(unavailable || (!page && adapter.provider==="monid" && "error" in result && result.error==="rejected" && !localRejection)) {
+      let current:Authority;
+      try {current=await authority(db,scope,r.query_id,r.mode,true,r.automatic,r.source_revision_id,r);}
+      catch(e){if(e instanceof ConnectorUnavailable) return stop("failed","authority");throw e;}
+      if(!stillAuthorized(r,current)) return stop("failed","authority");
+      const backup=unavailable && !current.superseded && adapter.backupCursor?.(held.input);
+      if(backup){
+        // No new request here. The next reservation checks this run's ceiling,
+        // the source plan, and account quota before buying the other route.
+        await db.query("UPDATE signal_connector_runs SET cursor_private=$2,lease=NULL,lease_until=NULL WHERE id=$1",[r.id,backup]);
+        return stop("waiting","backup",25,0);
+      }
+      if(!r.page) return stop("failed","provider_exhausted");
+      await db.query(`UPDATE signal_connector_runs SET status='importing',reason='incomplete',
+        lease=NULL,lease_until=NULL,generation=generation+1 WHERE id=$1`,[r.id]);
+      await finishCapture(db,{...r,page:r.page-1,reason:"incomplete"},current,adapter.adapter);
+      return;
+    }
     if(!page) {
       if("error" in result && result.error==="server")
         return r.failures<3?stop("waiting","server",2**(r.failures+1)+Math.random()):stop("failed","server");
@@ -771,7 +809,7 @@ export async function settleConnector(pool:Pick<Pool,"connect"|"query">,held:Res
       // A rejected request has a receipt but contributes no import part.
       await db.query(`UPDATE signal_connector_runs SET cursor_private=$2,lease=NULL,lease_until=NULL WHERE id=$1`,
         [r.id,page.cursor]);
-      return over?stop("paused_budget","over_reservation"):stop("waiting",page.outcome,page.retryAfterSeconds);
+      return over?stop("paused_budget","over_reservation"):stop("waiting",page.outcome,page.retryAfterSeconds,0);
     }
     const cursorHash=(cursor:string|null)=>connectorDigest(r.daily_plan?[r.daily_term,cursor]:cursor);
     let next=a.superseded?null:page.cursor;
@@ -799,6 +837,7 @@ export async function settleConnector(pool:Pick<Pool,"connect"|"query">,held:Res
       // Places are parents, so take the first page of reviews as the sample.
       if(a.project==="maps" && !r.page && next)return;
       const summary=await probeSummary(db,r,page.rows);
+      if(page.usedBackup) summary.usedBackup=true;
       await db.query(`UPDATE signal_connector_runs SET status='waiting',reason='sample_review',due_at='infinity',
         source_summary=$2 WHERE id=$1`,[r.id,summary]);
       return;
@@ -813,7 +852,7 @@ async function finishCapture(db:PoolClient,r:Run,a:Authority,adapter:string) {
     WHERE workspace_id=$1 AND run_id=$2 AND expires_at>now() ORDER BY page`,[r.workspace_id,r.id])).rows;
   requireFact(pages.length===r.page+1 && pages.every((p,i)=>p.page===i && p.size!==null));
   if(!pages.some(p=>p.row_count>0)) {
-    await db.query("UPDATE signal_connector_runs SET status='empty' WHERE id=$1",[r.id]);
+    await db.query("UPDATE signal_connector_runs SET status=$2 WHERE id=$1",[r.id,r.reason==="incomplete"?"partial":"empty"]);
     return;
   }
   const size=pages.reduce((n,p)=>n+p.size,0);
