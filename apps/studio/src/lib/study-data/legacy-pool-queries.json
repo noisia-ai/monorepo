@@ -19,16 +19,6 @@
     "1c612295ca92882a329b",
     "3d56b43ef2ecd300f9a6"
   ],
-  "lib/data-os/workspace-async-import.ts": [
-    "f78a5b01984cf120d8c0",
-    "58b36ff79dde3da491f9",
-    "e981a60968c7c7f8d373"
-  ],
-  "lib/data-os/workspace-ingestion.ts": [
-    "ecd34a34b0a32d45b4d1",
-    "7801884142e9a48dad87",
-    "17d8b63bdc0aec7d5710"
-  ],
   "lib/data/admin-workspace.ts": [
     "36c610007168a6d20997",
     "13503692b0fd381990ae",

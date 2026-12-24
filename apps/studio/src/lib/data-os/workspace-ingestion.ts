@@ -1,3 +1,4 @@
+import { ensureIngestionSource, findStudyWorkspace, readStudyContribution } from "@noisia/db/studio-imports";
 import { and, desc, eq } from "drizzle-orm";
 import { createHash, randomUUID } from "node:crypto";
 import type {
@@ -39,29 +40,7 @@ export async function resolveWorkspaceIngestionForCorpus(
   studyCorpusId: string,
   sourceSystem: string
 ): Promise<WorkspaceIngestionContext> {
-  const result = await pool.query<{
-    workspace_id: string;
-    data_source_id: string;
-  }>(`
-    WITH resolved AS (
-      SELECT workspace.id AS workspace_id
-      FROM study_corpora corpus
-      JOIN signal_workspaces workspace
-        ON workspace.brand_id IS NOT DISTINCT FROM corpus.brand_id
-       AND workspace.theme_id IS NOT DISTINCT FROM corpus.theme_id
-      WHERE corpus.id = $1::uuid
-        AND workspace.status = 'active'
-      ORDER BY workspace.created_at, workspace.id
-      LIMIT 1
-    )
-    SELECT
-      resolved.workspace_id::text,
-      ensure_signal_compatibility_data_source(
-        resolved.workspace_id,
-        $2
-      )::text AS data_source_id
-    FROM resolved
-  `, [studyCorpusId, sourceSystem]);
+  const result = await ensureIngestionSource(pool, studyCorpusId, sourceSystem);
   const row = result.rows[0];
   if (!row) throw new Error("Study corpus does not resolve to an active Signal workspace.");
   return {
@@ -72,17 +51,7 @@ export async function resolveWorkspaceIngestionForCorpus(
 }
 
 export async function resolveSignalWorkspaceIdForStudyCorpus(studyCorpusId: string) {
-  const result = await pool.query<{ workspace_id: string }>(`
-    SELECT workspace.id::text AS workspace_id
-    FROM study_corpora corpus
-    JOIN signal_workspaces workspace
-      ON workspace.brand_id IS NOT DISTINCT FROM corpus.brand_id
-     AND workspace.theme_id IS NOT DISTINCT FROM corpus.theme_id
-    WHERE corpus.id = $1::uuid
-      AND workspace.status = 'active'
-    ORDER BY workspace.created_at, workspace.id
-    LIMIT 1
-  `, [studyCorpusId]);
+  const result = await findStudyWorkspace(pool, studyCorpusId);
   const workspaceId = result.rows[0]?.workspace_id;
   if (!workspaceId) throw new Error("Study corpus does not resolve to an active Signal workspace.");
   return workspaceId;
@@ -93,16 +62,7 @@ export async function validateWorkspaceStudyContribution(
   studyCorpusId: string | null
 ) {
   if (!studyCorpusId) return null;
-  const result = await pool.query<{ id: string }>(`
-    SELECT corpus.id::text
-    FROM study_corpora corpus
-    JOIN signal_workspaces workspace
-      ON workspace.brand_id IS NOT DISTINCT FROM corpus.brand_id
-     AND workspace.theme_id IS NOT DISTINCT FROM corpus.theme_id
-    WHERE workspace.id = $1::uuid
-      AND corpus.id = $2::uuid
-    LIMIT 1
-  `, [workspaceId, studyCorpusId]);
+  const result = await readStudyContribution(pool, workspaceId, studyCorpusId);
   if (!result.rows[0]) {
     throw new WorkspaceIngestionValidationError(
       "Contributing study must belong to the same Signal workspace."
