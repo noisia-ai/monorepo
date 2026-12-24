@@ -1,3 +1,4 @@
+import { readInterestStatusV1 } from "@noisia/db/studio-interests";
 import {
   beginSignalWorkspaceClassificationWithClientV1,
   bootstrapSignalInterestDecisionModelAuthorityV1,
@@ -178,19 +179,7 @@ export async function startDefinedInterestDecisionSelfServiceV1(scope: Scope, id
 export async function loadDefinedInterestDecisionProductV1(scope: Scope) {
   assertScope(scope);
   const { pool } = await import("@/lib/db");
-  const result = await pool.query<{ result: Record<string, unknown> }>(`SELECT
-    signal_interest_decision_status_v1(owner.id,$2::uuid)||jsonb_build_object(
-      'classification_status',execution.status,
-      'classification_processed_roots',execution.processed_roots,
-      'classification_total_roots',execution.denominator,
-      'classification_error_code',execution.error_code,
-      'generation_status',generation.status) result
-    FROM signal_interest_decision_owners_v1 owner
-    JOIN signal_classification_generations generation ON generation.id=owner.generation_id
-    JOIN signal_topic_catalog_executions execution ON execution.generation_id=generation.id
-      AND execution.workspace_id=owner.workspace_id
-    WHERE owner.workspace_id=$1::uuid AND owner.actor_user_id=$2::uuid AND owner.term_key=$3
-    ORDER BY owner.created_at DESC,owner.id DESC LIMIT 1`, [scope.workspace_id,scope.actor_user_id,scope.term_key]);
+  const result = await readInterestStatusV1(pool, scope);
   return result.rows[0]?.result ?? { status: "not_started", expected_roots: 0,
     manifest_roots: 0, accepted_roots: 0, unknown_batches: 0, unsettled_calls: 0,
     classification_status: null, classification_processed_roots: 0,

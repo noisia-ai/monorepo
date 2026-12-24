@@ -1,24 +1,4 @@
 {
-  "lib/data-os/signal-admin-mention-operator.ts": [
-    "79fbf037815523f91ade",
-    "554e90686f87b1c8ca38",
-    "a4975f2d3dbda1c797a9"
-  ],
-  "lib/data-os/signal-defined-interest-decision-v2.ts": [
-    "447b7857132f95a0d039"
-  ],
-  "lib/data-os/signal-defined-interest-decision.ts": [
-    "fb8188cac04f95b5ab95"
-  ],
-  "lib/data-os/signal-defined-interest-selection.ts": [
-    "043051b8cd746346a9e5",
-    "53a47ca73d3519fba63b"
-  ],
-  "lib/data-os/signal-semantic-resolution.ts": [
-    "aab845807a2ecba006ab",
-    "1c612295ca92882a329b",
-    "3d56b43ef2ecd300f9a6"
-  ],
   "lib/data/admin-workspace.ts": [
     "36c610007168a6d20997",
     "13503692b0fd381990ae",

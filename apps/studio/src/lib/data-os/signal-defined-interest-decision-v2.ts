@@ -1,3 +1,4 @@
+import { readInterestStatusV2 } from "@noisia/db/studio-interests";
 import {
   beginSignalWorkspaceClassificationWithClientV1,
   bootstrapSignalInterestDecisionModelAuthorityV2,
@@ -224,27 +225,7 @@ export async function loadDefinedInterestDecisionProductV2(scope: Scope,
   database?: Pick<Pool, "query">) {
   assertScope(scope);
   const pool = database ?? (await import("@/lib/db")).pool;
-  const result = await pool.query<{ result: Record<string, unknown> }>(`SELECT
-    (CASE WHEN owner.provider_contract_version=2
-      THEN signal_interest_decision_status_v2(owner.id,$2::uuid)
-      ELSE signal_interest_decision_status_v1(owner.id,$2::uuid) END)||jsonb_build_object(
-      'classification_status',execution.status,
-      'classification_processed_roots',execution.processed_roots,
-      'classification_total_roots',execution.denominator,
-      'classification_error_code',execution.error_code,
-      'generation_status',generation.status,
-      'prepared_batches',(SELECT count(*) FROM signal_interest_decision_batches_v1 batch
-        WHERE batch.owner_id=owner.id AND batch.state='prepared'),
-      'recoverable_batches',(SELECT count(*) FROM signal_interest_decision_batches_v1 batch
-        WHERE batch.owner_id=owner.id AND batch.state='rejected'
-          AND batch.last_error_code='provider_inventory_absent')) result
-    FROM signal_interest_decision_owners_v1 owner
-    JOIN signal_classification_generations generation ON generation.id=owner.generation_id
-    JOIN signal_topic_catalog_executions execution ON execution.generation_id=generation.id
-      AND execution.workspace_id=owner.workspace_id
-    WHERE owner.workspace_id=$1::uuid AND owner.actor_user_id=$2::uuid AND owner.term_key=$3
-    ORDER BY owner.provider_contract_version DESC,owner.created_at DESC,owner.id DESC LIMIT 1`,
-  [scope.workspace_id,scope.actor_user_id,scope.term_key]);
+  const result = await readInterestStatusV2(pool, scope);
   return result.rows[0]?.result ?? { status: "not_started", expected_roots: 0,
     manifest_roots: 0, accepted_roots: 0, unknown_batches: 0, unsettled_calls: 0,
     prepared_batches: 0, recoverable_batches: 0,
