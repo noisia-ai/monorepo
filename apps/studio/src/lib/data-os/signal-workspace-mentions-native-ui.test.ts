@@ -22,15 +22,20 @@ const data: SignalMentionsViewData = {
     available_dates: { date_from: "2026-09-01", date_to: "2026-09-09" }, filters: { date_from: null, date_to: null, search_query: null, platforms: [] },
     sort_direction: "desc", collected_total: 10, metric_denominator: 9, evidence_visible_total: 7, withheld_evidence_count: 2, integrity_withheld_count: 1 }
 };
-async function render(locale: string, payload = data, drawer = false) {
+async function render(locale: string, payload = data, drawer = false, teamView = false) {
   const messages = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8"));
   return renderToStaticMarkup(createElement(NextIntlClientProvider,
     { locale, messages, timeZone: "UTC" } as React.ComponentProps<typeof NextIntlClientProvider>,
     createElement(SignalV2Mentions, { brandName: "Sample brand", coverage: { date_from: "2026-09-01", date_through: "2026-09-09" },
-      data: payload, initialMention: drawer ? record : null, loading: false, onApplyFilter: async () => true, onDataChange: () => undefined,
+      data: payload, teamView, initialMention: drawer ? record : null, loading: false, onApplyFilter: async () => true, onDataChange: () => undefined,
       onOpenControls: () => undefined, workspaceId: "workspace" })));
 }
 for (const locale of ["es-MX", "en-US"]) {
+  test(`${locale}: only the team sees usage diagnostics even with cached team counts`, async () => {
+    const warning = locale === "es-MX" ? /permisos de uso actuales/ : /current usage permissions/;
+    assert.match(await render(locale, data, false, true), warning);
+    assert.doesNotMatch(await render(locale), warning);
+  });
   test(`${locale}: native list uses its whole readable universe and does not invent legacy enrichment`, async () => {
     const html = await render(locale, { ...data, filter: { ...data.filter, timezone: "America/Mexico_City" } });
     assert.doesNotMatch(html, /matching the selected filters|cumplen los filtros elegidos/iu);

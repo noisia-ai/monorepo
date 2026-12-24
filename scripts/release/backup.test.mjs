@@ -250,3 +250,10 @@ test("0403 recognizes the receipted final page and rejects partial settlement gu
   }
   assert.equal(hasSettlementGuard("sp.state->>'cancelled'='superseded'"), false);
 });
+
+test("0409 detects unconverted active Monid licenses and permits an empty fleet", () => {
+  const before = {...lateAt("0403"), private_daily_pause:2};
+  checkLateMarkers({...before, monid_rights:1},"0408");
+  assert.throws(()=>checkLateMarkers({...before, monid_rights:0},"0409"),/0409/);
+  checkLateMarkers({...before, monid_rights:1},"0409");
+});

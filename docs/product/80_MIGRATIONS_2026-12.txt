@@ -368,3 +368,4 @@
 0406_study_publications_by_study.sql
 0407_analyst_boards.sql
 0408_acquisition_draft_discard.sql
+0409_monid_mention_rights.sql

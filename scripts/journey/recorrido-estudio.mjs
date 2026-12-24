@@ -73,10 +73,10 @@ async function recordedDraft(db, ctx, scope, run, env) {
     [scope.workspace],
   );
   assert.equal(rows.length, 52);
-  const licensed = (m) => m.url.startsWith("https://licensed.example.invalid/");
-  assert.equal(rows.filter(licensed).length, 12);
+  const manual = (m) => m.url.startsWith("https://licensed.example.invalid/");
+  assert.equal(rows.filter(manual).length, 12);
   assert.equal(rows.filter((m) => m.url.startsWith("https://posts.example.invalid/")).length, 40);
-  for (const m of rows) assert.equal(m.evidence, licensed(m));
+  for (const m of rows) assert.equal(m.evidence, true);
   assert.equal(total.rows[0].mentions, rows.length);
   for (const r of months.rows) assert.equal(r.mentions, rows.filter((m) => m.month === r.mes.k).length);
   assert.equal(
@@ -113,17 +113,17 @@ async function recordedDraft(db, ctx, scope, run, env) {
         assert.equal(r.mentions, originals.filter((m) => m[field] === r[dimension].k).length);
     }
     const packet = await read("citas.candidatas", { ...study, motivo: row.motivo.k, n: 12 });
-    assert.equal(packet.items.length, 6);
+    assert.equal(packet.items.length, 12);
+    assert.ok(packet.items.some(item => item.url.startsWith("https://posts.example.invalid/")));
     for (const item of packet.items)
       assert.ok(
         item.verified &&
-          item.country === "MX" &&
-          licensed(item) &&
+          item.country === (manual(item) ? "MX" : undefined) &&
           originals.some(
             (m) => m.url === item.url && m.text_clean.includes(item.text) && m.platform === item.network,
           ),
       );
-    quotes.push(packet.items[0]);
+    quotes.push(packet.items.find(manual) ?? packet.items[0]);
   }
   // Only the text and layout belong to the recorded editorial turn. Every
   // reference is issued by the same reader that replays it on publication.

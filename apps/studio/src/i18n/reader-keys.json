@@ -1645,7 +1645,6 @@
   "SignalV2.mentions.native.unassigned",
   "SignalV2.mentions.native.unavailable",
   "SignalV2.mentions.native.unavailableBody",
-  "SignalV2.mentions.native.withheld",
   "SignalV2.mentions.newRows",
   "SignalV2.mentions.pagination.next",
   "SignalV2.mentions.pagination.perPage",

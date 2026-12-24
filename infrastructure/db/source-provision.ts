@@ -67,8 +67,8 @@ async function bindPolicy(db: PoolClient, workspace: string, organization: strin
   );
   await db.query(
     `INSERT INTO signal_licensing_policy_usages(workspace_id,licensing_policy_id,usage_purpose,decision)
-          VALUES($1,$2,'client-derived-metrics','allowed'),($1,$2,'client-mention-list','prohibited'),
-          ($1,$2,'client-text-or-excerpt','prohibited'),($1,$2,'llm-processing','allowed')`,
+          VALUES($1,$2,'client-derived-metrics','allowed'),($1,$2,'client-mention-list','allowed'),
+          ($1,$2,'client-text-or-excerpt','allowed'),($1,$2,'internal-qa','allowed'),($1,$2,'llm-processing','allowed')`,
     [workspace, license],
   );
   await db.query(
