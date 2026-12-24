@@ -75,6 +75,8 @@ export function SignalV2TriggersBarriers({
   const router = useRouter();
   const [mentionNavigationPending, startMentionNavigation] = useTransition();
   const [filterNavigationPending, startFilterNavigation] = useTransition();
+  const classified = data.metrics?.coded_mentions_total;
+  const mentionBase = classified ?? data.corpus.total_mentions;
   const initialId = data.initial_finding?.finding_id
     ?? data.findings.find((finding) => finding.frequency_mentions > 0)?.finding_id
     ?? "";
@@ -351,13 +353,13 @@ export function SignalV2TriggersBarriers({
               body: t("dataScope.body"),
               coverage: t("dataScope.coverage"),
               eyebrow: t("dataScope.eyebrow"),
-              mentions: t("dataScope.mentions"),
+              mentions: t(classified != null ? "dataScope.classified" : "dataScope.mentions"),
               open: t("dataScope.open")
             }}
             coverageFrom={data.coverage.date_from}
             coverageThrough={data.coverage.date_through}
             disabled={filterNavigationPending}
-            mentionCount={data.corpus.total_mentions}
+            mentionCount={mentionBase}
             onOpenMentions={onOpenMentions}
           />
           <UiSelectField hideLabel label={t("filters.polarityLabel")} value={polarityFilter}
@@ -422,7 +424,8 @@ export function SignalV2TriggersBarriers({
                           maxFrequency={maxFrequency}
                           onSelect={selectFinding}
                           selected={finding.finding_id === selectedId}
-                          totalCollected={data.corpus.total_mentions}
+                          mentionBase={mentionBase}
+                          classified={classified != null}
                         />
                       ))}
                       {cellFindings.length === 0 ? <span className="signal-v2-tb-matrix__empty">{t("decision.emptyCell")}</span> : null}
@@ -438,9 +441,10 @@ export function SignalV2TriggersBarriers({
               <span><i data-polarity="barrier" />{t("polarity.barrier")}</span>
               <span><i data-polarity="mixed" />{t("polarity.mixed")}</span>
               <SignalMetricHelp
-                content={translatedHelp(t, "helpers.denominator", {
-                  count: data.corpus.total_mentions
-                })}
+                content={{
+                  ...translatedHelp(t, "helpers.denominator", { count: mentionBase }),
+                  ...(classified != null ? { body: t("helpers.denominator.classified", { count: classified }) } : {})
+                }}
                 display={<Info aria-hidden size={15} />}
                 label={t("decision.denominatorLabel")}
                 variant="icon"
@@ -736,13 +740,15 @@ function FindingBubble({
   maxFrequency,
   onSelect,
   selected,
-  totalCollected
+  mentionBase,
+  classified
 }: {
   finding: PublicTbFinding;
   maxFrequency: number;
   onSelect: (findingId: string) => Promise<void>;
   selected: boolean;
-  totalCollected: number;
+  mentionBase: number;
+  classified: boolean;
 }) {
   const t = useTranslations("SignalV2.triggersBarriers");
   const anchorRef = useRef<HTMLButtonElement>(null);
@@ -800,11 +806,11 @@ function FindingBubble({
     <>
       <Button variant="quiet"
         aria-describedby={tooltipOpen ? tooltipId : undefined}
-        aria-label={t("decision.bubbleLabel", {
+        aria-label={t(classified ? "decision.classifiedBubbleLabel" : "decision.bubbleLabel", {
           name: finding.finding_name,
           polarity: t(`polarity.${finding.polarity}`),
           frequency: finding.frequency_mentions,
-          total: totalCollected
+          total: mentionBase
         })}
         aria-pressed={selected}
         data-polarity={finding.polarity}

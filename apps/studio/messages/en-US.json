@@ -1716,6 +1716,7 @@
       "dataScope": {
         "eyebrow": "Published study data",
         "body": "Changing the dates filters the evidence from this brand’s published study. The conclusions stay the same.",
+        "classified": "Classified mentions",
         "mentions": "Collected mentions",
         "coverage": "Published dates",
         "open": "Open mentions"
@@ -1754,6 +1755,7 @@
       "layerCount": "{count, plural, one {# finding} other {# findings}}",
       "emptyCell": "No active findings",
       "moreFindings": "{count, plural, one {# more finding in this cell} other {# more findings in this cell}}",
+      "classifiedBubbleLabel": "{name}, {polarity}, {frequency, number} of {total, number} classified mentions",
       "bubbleLabel": "{name}, {polarity}, {frequency, number} of {total, number} collected mentions",
       "tooltipClassification": "{polarity} · {layer} · {mobility}",
       "tooltipFrequencyShort": "{frequency, plural, one {# mention supports this finding} other {# mentions support this finding}}",
@@ -1954,6 +1956,7 @@
           "reading": "Larger bubbles represent more mentions. Each quadrant is sorted by volume. Priority appears separately."
         },
         "denominator": {
+          "classified": "The period includes {count, number} classified mentions. Each bubble shows how many support that finding.",
           "title": "What frequency means",
           "body": "The period includes {count, number} collected mentions. Each bubble is sized by the number that support that finding.",
           "reading": "One conversation may support more than one finding, so do not add bubbles as if they represented different people."
@@ -2779,6 +2782,11 @@
         "mentions": "mentions",
         "noComparison": "No comparison",
         "vsPrevious": "vs. previous period",
+        "classifiedHelp": {
+          "title": "Sentiment distribution",
+          "body": "The center shows classified mentions. Each color represents one tone within that total.",
+          "reading": "Select a tone to see its mention count."
+        },
         "help": {
           "title": "Sentiment distribution",
           "body": "The center shows all mentions collected in this period. Each color shows the share of that total with a given tone.",
@@ -2805,6 +2813,7 @@
         "help": {
           "title": "Sentiment balance over time",
           "body": "Condenses the difference between positive and negative conversation into one value from −100 to +100. Neutral mentions count in the base but do not push the value up or down.",
+          "classifiedFormula": "Sentiment balance = (positive mentions − negative mentions) ÷ classified mentions × 100",
           "formula": "Sentiment balance = (positive mentions − negative mentions) ÷ collected mentions × 100",
           "reading": "A positive value means positive mentions outweigh negative ones. Compare the balance with the volume for the period."
         }

@@ -1,3 +1,4 @@
+import { signalReaderResponse } from "@/lib/data-os/signal-reader-payload";
 import { allowImportedSignalFallbackV1 } from "@/lib/data-os/signal-imported-serving";
 import { loadSignalWorkspaceContextForTopics, topicError, topicResponse } from "../../topics/_lib";
 import { loadNativeSignalTopicsPageV1 } from "@/lib/data-os/signal-workspace-topics-native";
@@ -18,6 +19,6 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
       workspace_id: scoped.workspace.id, actor_user_id: scoped.session.appUser.id,
       timezone: scoped.workspace.timezone, imported_fallback: allowImportedSignalFallbackV1(scoped.workspace)
     }, params, { surface: "monitoring" });
-    return bundle ? topicResponse(monitoringOverviewForReaderV1(bundle.overview, readsConsumerSignalV1(scoped.session.appUser, request, workspaceId))) : topicResponse({ error: "workspace_topic_not_found" }, 404);
+    return bundle ? signalReaderResponse(request, scoped, monitoringOverviewForReaderV1(bundle.overview, readsConsumerSignalV1(scoped.session.appUser, request, workspaceId))) : topicResponse({ error: "workspace_topic_not_found" }, 404);
   } catch (error) { return topicError(error, "workspace_monitoring_unavailable"); }
 }

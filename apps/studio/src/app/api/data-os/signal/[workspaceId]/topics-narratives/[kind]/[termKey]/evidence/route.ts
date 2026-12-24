@@ -1,3 +1,4 @@
+import { signalReaderResponse } from "@/lib/data-os/signal-reader-payload";
 import { loadSignalWorkspaceModuleContext } from "@/app/api/data-os/_lib/load";
 import { loadSignalWorkspaceContextForTopics, topicError, topicResponse } from "../../../../topics/_lib";
 import { loadNativeSignalTopicEvidenceV1 } from "@/lib/data-os/signal-workspace-topics-native";
@@ -35,7 +36,7 @@ export async function GET(
     if (kind !== "topic" && kind !== "narrative") return topicResponse({ error: "workspace_topic_not_found" }, 404);
     const scoped = await loadSignalWorkspaceContextForTopics(workspaceId);
     if ("response" in scoped) return scoped.response;
-    try { return topicResponse(await loadNativeSignalTopicEvidenceV1({ workspace_id: workspaceId, actor_user_id: scoped.session.appUser.id,
+    try { return signalReaderResponse(request, scoped, await loadNativeSignalTopicEvidenceV1({ workspace_id: workspaceId, actor_user_id: scoped.session.appUser.id,
       timezone: scoped.workspace.timezone }, termKey, params, kind)); }
     catch (error) { return topicError(error, "workspace_topic_evidence_unavailable"); }
   }
@@ -95,6 +96,7 @@ export async function GET(
           evidence_serving_scope: evidenceServingScope
         }
       : payload, {
+      team: loaded.isInternalUser,
       etagSeed: `${servingTokens?.etag_seed ?? "legacy"}:${JSON.stringify([
         payload.filters_hash,
         payload.page.next_cursor,

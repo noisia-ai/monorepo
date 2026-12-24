@@ -30,7 +30,7 @@ const releaseActionSchema = z.discriminatedUnion("action", [
 
 export async function GET(request: Request, context: { params: Promise<{ workspaceId: string }> }) {
   const { workspaceId } = await context.params;
-  const loaded = await loadSignalWorkspaceContext(workspaceId);
+  const loaded = await loadSignalWorkspaceContext(workspaceId, request);
   if ("response" in loaded) return loaded.response;
   try {
     const payload = await loadSignalStrategicReleasesV1(
@@ -38,6 +38,7 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
       loaded.isInternalUser
     );
     return signalJsonResponse(request, payload, {
+      team: loaded.isInternalUser,
       etagSeed: JSON.stringify(payload.history.map((release) => [
         release.release_id,
         release.status,

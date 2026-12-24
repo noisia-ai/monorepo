@@ -42,6 +42,7 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
     return signalJsonResponse(request, servingScopes
       ? { ...payload, serving_scopes: servingScopes }
       : payload, {
+      team: loaded.isInternalUser,
       etagSeed: JSON.stringify([
         servingScopes
           ? Object.values(servingScopes).map(signalServingScopeIdentityHashV1)

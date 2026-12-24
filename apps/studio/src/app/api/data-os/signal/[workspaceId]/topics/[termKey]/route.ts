@@ -1,3 +1,4 @@
+import { signalReaderResponse } from "@/lib/data-os/signal-reader-payload";
 import { loadSignalWorkspaceContextForTopics, requireIdempotencyKey,
   topicError, topicResponse } from "../_lib";
 import { updateSignalTopicProductV1 } from "@/lib/data-os/signal-topics-management";
@@ -13,7 +14,7 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
   if (!idempotencyKey) return topicResponse({ error: "idempotency_key_required",
     message: "Idempotency-Key is required." }, 400);
   try {
-    return topicResponse(await updateSignalTopicProductV1({ workspace: loaded.workspace,
+    return signalReaderResponse(request, loaded, await updateSignalTopicProductV1({ workspace: loaded.workspace,
       actor: loaded.session.appUser, idempotencyKey, termKey, input: await request.json() }));
   } catch (error) {
     return topicError(error, "topic_update_rejected");

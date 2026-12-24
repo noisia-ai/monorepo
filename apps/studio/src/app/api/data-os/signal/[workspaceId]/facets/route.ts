@@ -1,3 +1,4 @@
+import { signalReaderResponse } from "@/lib/data-os/signal-reader-payload";
 import { loadSignalWorkspaceContextForTopics } from "../topics/_lib";
 import {
   loadMentionFacetsAvailabilityV1,
@@ -49,6 +50,7 @@ async function getServingFacets(
       request,
       servingScope ? { ...payload, serving_scope: servingScope } : payload,
       {
+        team: loaded.isInternalUser,
         etagSeed: signalModuleServingEtagSeedV1(etagSeed, servingScope),
         state: "fresh",
       },
@@ -101,15 +103,15 @@ export async function GET(
         value:z.string().max(200).optional(),root_id:z.string().uuid().optional(),cursor:z.string().uuid().optional(),limit:z.coerce.number().int().min(1).max(100).optional()
       }).safeParse(Object.fromEntries([...query].filter(([key]) => key !== "view")));
       if (!parsed.success) return Response.json({error:"facets_filter_invalid"},{status:400,headers});
-      return Response.json(await loadMentionFacetBrowserForActorV1({workspace_id:loaded.workspace.id,
-        actor_user_id:loaded.session.appUser.id,...parsed.data}, request.signal),{headers});
+      return signalReaderResponse(request, loaded, await loadMentionFacetBrowserForActorV1({workspace_id:loaded.workspace.id,
+        actor_user_id:loaded.session.appUser.id,...parsed.data}, request.signal));
     }
     const status = await loadMentionFacetsStatusForActorV1({
         workspace_id: loaded.workspace.id,
         actor_user_id: loaded.session.appUser.id,
       }, request.signal);
     const availability = await loadMentionFacetsAvailabilityV1(loaded.workspace.id);
-    return Response.json({...status, ...availability}, {headers});
+    return signalReaderResponse(request, loaded, {...status, ...availability});
   } catch (error) { return errorResponse(error); }
 }
 export async function POST(
@@ -130,14 +132,13 @@ export async function POST(
     .safeParse(raw);
   if (confirmation.success) {
     try {
-      return Response.json(
+      return signalReaderResponse(request, loaded,
         await confirmMentionFacetsForActorV1({
           workspace_id: loaded.workspace.id,
           actor_user_id: loaded.session.appUser.id,
           run_id: confirmation.data.confirm_run_id,
           entity_context_digest: confirmation.data.entity_context_digest,
-        }),
-        { headers },
+        })
       );
     } catch (error) {
       return errorResponse(error);
@@ -150,13 +151,13 @@ export async function POST(
       { status: 400, headers },
     );
   try {
-    return Response.json(
+    return signalReaderResponse(request, loaded,
       await requestMentionFacetsForActorV1({
         workspace_id: loaded.workspace.id,
         actor_user_id: loaded.session.appUser.id,
         ...body.data,
       }),
-      { status: 202, headers },
+      202
     );
   } catch (error) {
     return errorResponse(error);
@@ -170,8 +171,8 @@ export async function PATCH(request: Request, context: {params:Promise<{workspac
     dimension:z.enum(["entities","unrelated_reason","voice","act","spam_or_bot","language","asunto"]),value:z.unknown()}).strict()).min(1).max(500)}).strict()
     .safeParse(await request.json().catch(()=>null));
   if (!body.success) return Response.json({error:"facets_override_invalid"},{status:400,headers});
-  try { return Response.json(await overrideMentionFacetsForActorV1({workspace_id:loaded.workspace.id,
-    actor_user_id:loaded.session.appUser.id,overrides:body.data.overrides.map(p=>({...p,value:p.value}))}),{headers}); }
+  try { return signalReaderResponse(request, loaded, await overrideMentionFacetsForActorV1({workspace_id:loaded.workspace.id,
+    actor_user_id:loaded.session.appUser.id,overrides:body.data.overrides.map(p=>({...p,value:p.value}))})); }
   catch(error) {
     const code = error instanceof Error ? error.message : "";
     if (code === "facets_forbidden") return Response.json({error:code},{status:403,headers});

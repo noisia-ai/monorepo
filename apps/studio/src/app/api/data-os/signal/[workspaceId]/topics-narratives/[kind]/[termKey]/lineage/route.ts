@@ -52,6 +52,7 @@ export async function GET(
     const response = signalJsonResponse(request, servingScope
       ? { ...payload, serving_scope: servingScope }
       : payload, {
+      team: loaded.isInternalUser,
       etagSeed: signalModuleServingEtagSeedV1(etagSeed, servingScope),
       state: signalWorstResponseStateV1(
         payload.materializations.map((item) => item.state)

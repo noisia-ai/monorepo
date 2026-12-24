@@ -1,3 +1,4 @@
+import * as signalReader from "./signal-reader-payload";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -13,6 +14,7 @@ import ts from "typescript";
 function fixture(denied = 0, failure = false) {
   const calls: string[] = [];
   const dependencies: Record<string, unknown> = {
+    "@/lib/data-os/signal-reader-payload": signalReader,
     "@/lib/data-os/signal-consumer-signal-reader": readerAsTeam,
     "../../../../topics/_lib": {
       loadSignalWorkspaceContextForTopics: async (id: string) => {
@@ -59,6 +61,7 @@ test("page bundle route scopes the first detail and evidence before exposing a f
   for (const deferred of [false,true]) for (const denied of [0, 401, 403, 404]) {
     const calls: string[] = [], exports: Record<string, unknown> = {};
     const dependencies: Record<string, unknown> = {
+    "@/lib/data-os/signal-reader-payload": signalReader,
     "@/lib/data-os/signal-consumer-signal-reader": readerAsTeam,
       "@/lib/data-os/signal-imported-serving": { allowImportedSignalFallbackV1: () => true },
       "../../topics/_lib": {
@@ -86,6 +89,7 @@ function monitoringRouteFixture(denied = 0, failure = false, native = true, prim
   const nativeOverview = { contract_version: "signal-workspace-topics-serving-v1", workspace_id: "workspace", denominator: 3,
     monitoring: { summary: { mentions: 3, classified_sentiment: 2 }, source_coverage: { thread_id_known: 1, content_type_known: 3 } } };
   const dependencies: Record<string, unknown> = {
+    "@/lib/data-os/signal-reader-payload": signalReader,
     "@/lib/data-os/signal-consumer-signal-reader": monitoringReader,
     "@/lib/data-os/signal-imported-serving": { allowImportedSignalFallbackV1: () => true },
     "@/lib/data-os/signal-workspace-topics-native": {
@@ -181,6 +185,7 @@ test("standard brand-monitoring keeps its module scope for requests with no view
     const calls: string[] = [], exports: Record<string, unknown> = {};
     const source = readFileSync(new URL("../../app/api/data-os/signal/[workspaceId]/brand-monitoring/route.ts", import.meta.url), "utf8");
     const dependencies: Record<string, unknown> = {
+      "@/lib/data-os/signal-reader-payload": signalReader,
       "@/lib/data-os/signal-consumer-signal-reader": readerAsTeam,
       "@/lib/data-os/legacy-listening-reader": await import("./legacy-listening-reader"),
       "@/app/api/data-os/_lib/load": { loadSignalWorkspaceModuleContext: async (id: string, module: string) => {
@@ -235,6 +240,7 @@ test("the mounted workspace carries team help regardless of the initial module, 
       "@/lib/data-os/signal-imported-serving": {allowImportedSignalFallbackV1:()=>false},
       "@/lib/db": {pool:{}},
       "@noisia/db": {listeningBounds:async()=>{throw Object.assign(Error(),{code:"workspace_topics_rebuilding",status:503});}},
+      "@/lib/data-os/signal-reader-payload": signalReader,
       "@/lib/data-os/signal-consumer-signal-reader": monitoringReader
     };
     const exports: Record<string, unknown> = {};

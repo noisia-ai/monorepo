@@ -1,3 +1,4 @@
+import { signalReaderPayload } from "./signal-reader-payload";
 import {
   readWorkspaceBootstrap,
   readWorkspaceFacets,
@@ -253,14 +254,19 @@ export function signalBackendErrorResponse(error: unknown) {
 
 export function signalJsonResponse(request: Request, payload: unknown, options: {
   etagSeed?: string;
+  team?: boolean;
+  collected?: number | null;
   state?: string;
   status?: number;
 } = {}) {
-  const etag = options.etagSeed ? weakEtag(options.etagSeed) : null;
+  const body = signalReaderPayload(payload, options.team === true, options.collected);
+  const etag = options.etagSeed
+    ? weakEtag(JSON.stringify([options.team === true, options.collected, options.etagSeed]))
+    : null;
   if (etag && request.headers.get("if-none-match") === etag) {
     return new Response(null, { status: 304, headers: signalCacheHeaders(etag, options.state) });
   }
-  return Response.json(payload, {
+  return Response.json(body, {
     status: options.status ?? 200,
     headers: signalCacheHeaders(etag, options.state)
   });
@@ -283,12 +289,12 @@ export function signalMaterializationResultResponse(
     | { status: "ready"; payload: unknown; etagSeed: string }
     | { status: "pending"; payload: unknown }
     | { status: "missing"; error: SignalBackendContractError },
-  options: { servingScope?: SignalServingScopeDescriptorV1 | null } = {}
+  options: { servingScope?: SignalServingScopeDescriptorV1 | null; team?: boolean; collected?: number | null } = {}
 ) {
   if (result.status === "missing") return signalBackendErrorResponse(result.error);
   const payload = attachServingScope(result.payload, options.servingScope ?? null);
   if (result.status === "pending") {
-    return signalJsonResponse(request, payload, { status: 202, state: "pending" });
+    return signalJsonResponse(request, payload, { status: 202, state: "pending", team: options.team });
   }
   const state = isRecord(payload)
     && isRecord(payload.freshness)
@@ -298,7 +304,7 @@ export function signalMaterializationResultResponse(
   const etagSeed = options.servingScope
     ? `${signalServingScopeIdentityHashV1(options.servingScope)}:${result.etagSeed}`
     : result.etagSeed;
-  return signalJsonResponse(request, payload, { etagSeed, state });
+  return signalJsonResponse(request, payload, { etagSeed, state, team: options.team, collected: options.collected });
 }
 
 function attachServingScope(

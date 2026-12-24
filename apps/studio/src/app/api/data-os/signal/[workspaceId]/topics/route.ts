@@ -1,3 +1,4 @@
+import { signalReaderResponse } from "@/lib/data-os/signal-reader-payload";
 import {
   loadSignalWorkspaceContextForTopics,
   requireIdempotencyKey,
@@ -13,12 +14,12 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET(_request: Request, context: { params: Promise<{ workspaceId: string }> }) {
+export async function GET(request: Request, context: { params: Promise<{ workspaceId: string }> }) {
   const { workspaceId } = await context.params;
   const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
   if ("response" in loaded) return loaded.response;
   try {
-    return topicResponse(await loadSignalTopicsManagementProductV1({
+    return signalReaderResponse(request, loaded, await loadSignalTopicsManagementProductV1({
       workspace: loaded.workspace, actor: loaded.session.appUser
     }));
   } catch (error) {
@@ -37,10 +38,10 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
   try { body = await request.json() as typeof body; }
   catch { return topicResponse({ error: "topic_request_invalid", message: "The topic request is invalid." }, 422); }
   try {
-    if (body.action === "create") return topicResponse(await createSignalTopicProductV1({
+    if (body.action === "create") return signalReaderResponse(request, loaded, await createSignalTopicProductV1({
       workspace: loaded.workspace, actor: loaded.session.appUser, idempotencyKey, input: body.input
     }), 201);
-    if (body.action === "adopt") return topicResponse(await adoptSignalTopicProductV1({
+    if (body.action === "adopt") return signalReaderResponse(request, loaded, await adoptSignalTopicProductV1({
       workspace: loaded.workspace, actor: loaded.session.appUser, idempotencyKey, input: body.input
     }), 201);
     return topicResponse({ error: "topic_action_invalid", message: "The topic action is invalid." }, 422);
