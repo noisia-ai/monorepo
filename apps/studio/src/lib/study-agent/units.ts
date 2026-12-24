@@ -1,5 +1,6 @@
 import { voiceChanges } from "./voices";
 import { providerEvent } from "./provider";
+import type { Finding } from "../study-spec/gates";
 import type { Patch } from "../study-spec/tools";
 import { rotateContext, studyHandoff } from "./session-context";
 import { advisory, reviewerOn, reviewCurrent, type Issue } from "./reviewer";
@@ -399,7 +400,9 @@ export function limits() {
   if (!Number.isSafeInteger(cap) || cap < 10000) return null;
   return { cap, turn: managedSettings("estudio").cents * 10000 };
 }
-export async function validateStage(ctx: StudyDataContext, doc: StudyDocument, final: boolean, selected?: string[]) {
+type Measured = (findings: Finding[]) => void;
+export async function validateStage(ctx: StudyDataContext, doc: StudyDocument, final: boolean,
+  selected?: string[], measured?: Measured) {
   // The stage is validated on the edition the client will read, as publication does.
   const checked = inspect(doc, await sources(ctx, doc, "client"), true);
   const { page, stories } = checked;
@@ -411,6 +414,7 @@ export async function validateStage(ctx: StudyDataContext, doc: StudyDocument, f
   if (!page || (final && !stories)) notes.push("revision_incompleta");
   if (page) {
     const visual = await visualChecks(page, final ? stories : undefined, selected);
+    measured?.(visual);
     notes.push(...gateNotes(visual, doc.page.slides, doc.edition.language));
   }
   return notes;
@@ -543,7 +547,7 @@ type StageIO = {
   repairOpening?(doc: Draft, revision: number): Promise<void>;
   prepareVoices?():Promise<void>;
   review(changed?: string[]): Promise<Issue[]>;
-  validate(doc: StudyDocument, final: boolean, changed?: string[]): Promise<string[]>;
+  validate(doc: StudyDocument, final: boolean, changed?: string[], measured?: Measured): Promise<string[]>;
   turn(issues?: Issue[], checks?: string[]): Promise<{ paused: boolean }>;
   usage(): Promise<{ actual: number | null; bytes: number }>;
 };
@@ -556,14 +560,15 @@ export async function runStage(u: Unit, rules: Rule[], io: StageIO) {
     if(correcting && !u.pause_key)await io.prepareVoices?.();
     const before = correcting ? studyDocumentSchema.safeParse((await io.read())?.document).data : undefined;
     const independent = correcting ? await advisory(io.review) : undefined;
-    const validate = async (doc:StudyDocument, changed?:string[]) => {
-      try { return await io.validate(doc,u.name==="listo",changed); }
+    const validate = async (doc:StudyDocument, changed?:string[], measured?: Measured) => {
+      try { return await io.validate(doc,u.name==="listo",changed,measured); }
       catch (error) {
         if (error instanceof Error && ["acceso_denegado","revision_cambio","lease_changed"].includes(error.message)) throw error;
         return ["visual"];
       }
     };
-    const checks = before ? await validate(before) : undefined;
+    const measured: Finding[] = [];
+    const checks = before ? await validate(before, undefined, findings => measured.push(...findings)) : undefined;
     const result = await retryTurn(io, u.name, independent, checks).catch((error) => {
       if (unitFailure(error) !== "degraded") throw error;
       pending.push(error.message);
@@ -601,17 +606,15 @@ export async function runStage(u: Unit, rules: Rule[], io: StageIO) {
         if (!parsed.success) pending.push("revision_incompleta");
         else {
           const slides = parsed.data.page.slides;
-          const changed = before && slides.flatMap((s,i)=>digest(s)===digest(before.page.slides[i] ?? null)?[]:[s.id]);
-          const unchanged = changed?.length === 0 && before?.page.slides.length === slides.length;
+          const prior = before && new Map(before.page.slides.map(slide => [slide.id, digest(slide)]));
+          const changed = prior && slides.filter(slide => prior.get(slide.id) !== digest(slide)).map(slide => slide.id);
+          const unchanged = before && digest(before) === digest(parsed.data);
           if (unchanged && checks) pending.push(...checks);
           else {
-            pending.push(...await validate(parsed.data,changed));
-            // Preserve visual findings on untouched slides. Final validation measures everything again.
-            for(const note of checks ?? []) {
-              const pos = /^(?:Lámina|Slide) (\d+) ·/.exec(note)?.[1];
-              const slide = pos && slides[Number(pos)-1];
-              if (slide && !changed?.includes(slide.id)) pending.push(note);
-            }
+            pending.push(...await validate(parsed.data, changed));
+            // Gates are recomputed above. Only measurements of surviving, unedited slides are reusable.
+            const retained = new Set(slides.filter(slide => !changed?.includes(slide.id)).map(slide => slide.id));
+            pending.push(...gateNotes(measured.filter(f => retained.has(f.lamina)), slides, parsed.data.edition.language));
           }
           const results = unchanged && independent ? independent : await advisory(()=>io.review(changed));
           if (u.name === "revision" && results.some(f => f.severidad === "alto")) pending.unshift("revision_alta");
@@ -722,7 +725,7 @@ export async function drive(
           return reviewCurrent(ctx,snapshot);
         },
         turn: (issues, checks) => unitTurn(db, ctx, u, issues, checks),
-        validate: (doc, final, changed) => validateStage(ctx, doc, final, changed),
+        validate: (doc, final, changed, measured) => validateStage(ctx, doc, final, changed, measured),
         usage: async () => {
           journal = (await studyJournal(db, s, u.thread).read()).data;
           return readUsage(journal, u.key);
