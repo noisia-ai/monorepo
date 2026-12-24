@@ -63,7 +63,9 @@ test("classification → automatic listening → category labels on every Studio
     let focus = 0, threads = 0;
     const result = await processSignalListeningRunV1({ database: pool, run, max_in_flight: 5, page_size: 31,
       store_raw: async () => "synthetic", client: {
-        async evaluate(request: { model: string; state: string; questions: Record<string, { type: string; criteria: Record<string, unknown> }> }) {
+        async evaluate(request: { model: string; state: string; questions: Record<string, { type: string; criteria: Record<string, unknown> }> },
+          options: { beforeSend: () => Promise<void> }) {
+          await options.beforeSend();
           const answers = Object.fromEntries(Object.entries(request.questions).map(([id, q]) => {
             if (q.type === "noul") return [id, { type: "noul", noul: 0.1 }];
             const isFocus = "about" in q.criteria && "passing" in q.criteria;

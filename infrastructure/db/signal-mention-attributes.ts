@@ -116,7 +116,8 @@ export async function resolveSignalMentionAttributeSourcesV1(database: Queryable
     if (focus_id !== undefined && !activation && (await database.query(`SELECT 1 FROM signal_listening_runs r
       JOIN signal_listening_configurations c ON c.workspace_id=r.workspace_id AND c.id::text=r.plan->>'configuration_id'
       WHERE r.workspace_id=$1 AND r.kind='listening' AND r.status='completed' AND r.plan->>'map_id'=$2
-        AND r.plan->>'category_focus'='all_roots_v1' AND r.plan->>'lexicon_revision'=$3
+        AND r.plan->>'category_focus'='all_roots_v1' AND r.receipt->>'category_focus'='all_roots_v1'
+        AND r.plan->>'lexicon_revision'=$3
         AND c.configuration->>'category'=$4 AND c.configuration->>'model'=$5 LIMIT 1`,
     [args.workspace_id, args.map_id, String(composed.policy_revision), configuration.category, configuration.model])).rows.length) {
       sources.focus_all_roots = true;
