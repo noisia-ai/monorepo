@@ -1,5 +1,5 @@
 import { answerChart, honestComparison } from "./chart-reading";
-import { signalKeyAsWordsV1 } from "../../components/signal-v2/signal-display-text";
+import { signalKeyAsWordsV1 } from "../data-os/signal-key-as-words";
 import { mobileChart } from "../study-stories/mobile-chart";
 import {sceneForSlide} from "../study-spec/image-plan";
 import {sanitizeFree} from "../study-page/free";

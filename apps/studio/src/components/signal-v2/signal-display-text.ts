@@ -13,15 +13,6 @@ export function signalDisplayTextV1(text: string): string {
   });
 }
 
-/**
- * A stored key read as words: «gobierno_o_autoridad» becomes «Gobierno o autoridad». Only the first letter is raised,
- * so an accented word and a name keep the case they were written in.
- */
-export function signalKeyAsWordsV1(key: string, locale = "es"): string {
-  const words = key.replace(/[_-]+/gu, " ").trim();
-  return words ? words.charAt(0).toLocaleUpperCase(locale) + words.slice(1) : key;
-}
-
 /** The names of the platforms as they write themselves. Any other is shown as words, with each one's first letter raised. */
 const PLATFORM: Array<[RegExp, string]> = [[/^(x|twitter)$/u, "X"], [/facebook/u, "Facebook"], [/instagram/u, "Instagram"], [/tiktok/u, "TikTok"],
   [/youtube/u, "YouTube"], [/reddit/u, "Reddit"], [/linkedin/u, "LinkedIn"]];
