@@ -1,5 +1,6 @@
 import type { Pool } from "pg";
-import { interruptedStudies, ledger, spendingPause, type Unit } from "@noisia/db/study-book/composition-units";
+import { interruptedStudies, ledger, spendingPause, terminalUnit, type RecoveryCursor, type Unit } from "@noisia/db/study-book/composition-units";
+import { prepareRecoveryMap } from "@noisia/db/study-book/composition-map";
 import { revisionStore } from "@noisia/db/study-book/composition-revisions";
 import { canRestartStage } from "@noisia/db/study-book/turn-recovery";
 import { composerEnabled } from "./catalog";
@@ -7,7 +8,7 @@ import { scope } from "./compose";
 import { afterUnit, context, drive, previewRecovery, type Start } from "./units";
 
 export function recoveryStart(last: Unit, expectedHead?: string): Start | undefined {
-  if (last.instruction === "review-publication" || spendingPause(last) ||
+  if (terminalUnit(last) || last.instruction === "review-publication" || spendingPause(last) ||
       last.status === "approval" || (last.status === "done" && last.name === "listo") ||
       (last.status === "running" && !last.stale)) return;
   const stamp = { expected: last.key, recoveryLease: last.lease };
@@ -19,10 +20,12 @@ export function recoveryStart(last: Unit, expectedHead?: string): Start | undefi
     ...(last.pending?.includes("turno_recuperado") ? { reconcileOnly: true } : {}) };
 }
 
-export async function sweepStudyUnits(db: Pool, run = drive, cursor?: string) {
+export async function sweepStudyUnits(db: Pool, run = drive, cursor?: RecoveryCursor, slots = 16) {
   if (!composerEnabled()) return;
   const candidates = await interruptedStudies(db, cursor);
   for (const row of candidates) {
+    if (!slots) break;
+    cursor = {study:row.study,interrupted:row.interrupted};
     await afterUnit(async () => {
       const { actor, status, userType, primaryRole, organizationId } = row;
       const ctx = context(db, row, { id: actor, status, userType, primaryRole, organizationId }, row.language);
@@ -32,17 +35,29 @@ export async function sweepStudyUnits(db: Pool, run = drive, cursor?: string) {
       if (!last || last.key !== row.key || last.lease !== row.lease || last.actor_id !== actor) return;
       const head = last.status === "paused" ? await revisionStore(db, s).read() : undefined;
       const action = recoveryStart((await previewRecovery(book, last))!, head?.id);
-      if (action) await run(db, ctx, action);
+      if (!action) return;
+      const code = last.pending?.find(p=>p==="unidad_incompleta" || p==="proveedor_no_disponible");
+      console.warn("study_unit_recovery_pending", {code: code ?? action.request});
+      // Reconciliation must still collect a receipt if the map has changed.
+      try {
+        if (!action.reconcileOnly && !await prepareRecoveryMap(db,s)) return;
+        slots--;
+        await run(db, ctx, action);
+      } catch (error) {
+        if (error instanceof Error && (error.message === "acceso_denegado" ||
+            ("code" in error && error.code === "acceso_denegado"))) await book.denyRecovery(last);
+        throw error;
+      }
     });
   }
-  return candidates.at(-1)?.study;
+  return candidates.length === 16 || !slots ? cursor : undefined;
 }
 
 // One timer per Studio process. A slow study cannot delay discovery of other
 // orphans. Concurrent replicas still compete for the same locked DB lease.
 export function startStudyRecovery(db: Pool) {
   let scanning = false;
-  let cursor: string | undefined;
+  let cursor: RecoveryCursor | undefined;
   const active = new Set<string>();
   const tick = () => {
     if (scanning || active.size >= 2) return;
@@ -53,7 +68,7 @@ export function startStudyRecovery(db: Pool) {
         if (active.has(id) || active.size >= 2) return;
         active.add(id);
         void afterUnit(() => drive(pool, ctx, action)).finally(() => active.delete(id));
-      }, cursor);
+      }, cursor, 2-active.size);
     }).finally(() => { scanning = false; });
   };
   tick();

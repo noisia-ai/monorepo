@@ -8,7 +8,7 @@ import { resolveDocument } from "../study-data/resolve";
 import type { StudyDataContext } from "../study-data/scope";
 import { studyDocumentSchema, type StudyDocument } from "../study-spec/layers";
 import { assertClientSafe } from "../study-spec/privacy";
-import { gateNotes } from "./notices";
+import { gateNotes, missingChapter } from "./notices";
 import { inspect, type Sources } from "./gates";
 import { exporters, posters, visualChecks } from "./render";
 import { scope, sources } from "./compose";
@@ -54,6 +54,9 @@ export async function publish(ctx: StudyDataContext, id: string) {
   const last = (await ledger(db, s).state()).at(-1);
   if (!head || head.id !== id || last?.name !== "listo" || last.status !== "done") throw Error("revision_cambio");
   const d = studyDocumentSchema.parse(head.document);
+  if (missingChapter(d)) throw new PublicationGates([d.edition.language === "es-MX"
+    ? "Completa los capítulos del plan antes de publicar."
+    : "Complete the planned chapters before publishing."]);
   const src = await sources(ctx, d, "client");
   requireClientReferences(d, src.refs);
   const assets = Object.fromEntries(

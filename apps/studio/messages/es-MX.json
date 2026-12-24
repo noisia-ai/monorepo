@@ -560,6 +560,8 @@
     "pausa": "Studio retomará la composición automáticamente desde el último paso guardado. Puedes salir de esta página.",
     "pending": "Revisa estos puntos antes de publicar.",
     "revision_incompleta": "Revisa la edición incompleta en la conversación.",
+    "acceso_denegado": "No se pudieron leer los datos del estudio. Revisa los permisos y el mapa de origen antes de reanudar.",
+    "estudio_incompleto": "El estudio quedó incompleto tras tres intentos. Revisa con el equipo qué contenido falta.",
     "unidad_incompleta": "Un paso terminó sin todo el contenido previsto.",
     "visual": "Revisa la distribución. La comprobación visual no pudo terminar.",
     "tool_limit": "Un paso alcanzó su límite de herramientas. Revisa si falta contenido.",

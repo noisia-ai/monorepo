@@ -6,7 +6,7 @@ import { rotateContext, studyHandoff } from "./session-context";
 import { advisory, reviewerOn, reviewCurrent, type Issue } from "./reviewer";
 import { runStudyDataTool } from "../study-data/run";
 import { canRestartStage } from "@noisia/db/study-book/turn-recovery";
-import { ledger, spendingPause, type NoEffect, type Unit } from "@noisia/db/study-book/composition-units";
+import { ledger, spendingPause, terminalUnit, exhaustedStage, type NoEffect, type Unit } from "@noisia/db/study-book/composition-units";
 import { revisionStore, type Scope } from "@noisia/db/study-book/composition-revisions";
 import { studyJournal } from "@noisia/db/study-agent";
 import { trackUpload } from "@noisia/db/agent-platform";
@@ -26,7 +26,7 @@ import { scoped } from "@noisia/db/study-book/data-scope";
 import { composerEnabled, composerTools } from "./catalog";
 import { runTool, scope, sources, toolFailure, type Draft } from "./compose";
 import { inspect } from "./gates";
-import { gateNotes, boundedNotes } from "./notices";
+import { gateNotes, boundedNotes, missingChapter } from "./notices";
 import { visualChecks } from "./render";
 import { studyDocumentSchema, type StudyDocument } from "../study-spec/layers";
 import type { Pool } from "pg";
@@ -83,6 +83,7 @@ export function sequence(d?: Draft): Stage[] {
 }
 type Progress = Pick<Unit, "name" | "status" | "pending">;
 export function nextStage(rows: Progress[], d?: Draft) {
+  if (exhaustedStage(rows)) return;
   // Count settled attempts, never polls or budget pauses. Unlike Continue, a
   // new "next" claim cannot extend the study allowance.
   return sequence(d).find(({ name }) => {
@@ -93,7 +94,6 @@ export function nextStage(rows: Progress[], d?: Draft) {
     // ledger reserves each attempt from the same allowance, including outages.
     if (name === "plan" || name === "hallazgos") return !complete({name,revision:0},0,d);
     const offline = (attempt: Progress) => attempt.pending?.includes("proveedor_no_disponible");
-    if (attempts.length >= 3) return false;
     if (offline(last)) return true;
     return last.pending?.includes("unidad_incompleta");
   });
@@ -358,6 +358,7 @@ export type Start = {
 };
 export function unitState(last?: Unit) {
   if (!last) return "new";
+  if (terminalUnit(last)) return "failed";
   if ((last.status === "done" && last.name !== "listo") || last.status === "failed" ||
       (last.status === "paused" && !spendingPause(last))) return "running";
   return last.status;
@@ -603,7 +604,7 @@ export async function runStage(u: Unit, rules: Rule[], io: StageIO) {
       }
       if (["revision", "listo"].includes(u.name)) {
         const parsed = studyDocumentSchema.safeParse(d);
-        if (!parsed.success) pending.push("revision_incompleta");
+        if (!parsed.success || (u.name === "listo" && missingChapter(parsed.data))) pending.unshift("revision_incompleta");
         else {
           const slides = parsed.data.page.slides;
           const prior = before && new Map(before.page.slides.map(slide => [slide.id, digest(slide)]));
@@ -634,7 +635,10 @@ export async function runStage(u: Unit, rules: Rule[], io: StageIO) {
     const kind = unitFailure(error);
     if (kind === "wait") return;
     const tranche = Number(process.env.NOISIA_STUDY_REVIEWER_CAP_MICRO_USD);
-    if (error instanceof Error && error.message === "review_cap" && Number.isSafeInteger(tranche) && tranche > 0) {
+    if (error instanceof Error && (error.message === "acceso_denegado" || ("code" in error && error.code === "acceso_denegado"))) {
+      status = "failed";
+      pending.unshift("acceso_denegado");
+    } else if (error instanceof Error && error.message === "review_cap" && Number.isSafeInteger(tranche) && tranche > 0) {
       status = "paused";
       pause = "review:" + tranche;
     } else if (providerFailure(error)) {
@@ -647,6 +651,7 @@ export async function runStage(u: Unit, rules: Rule[], io: StageIO) {
   }
   if (io.profile && u.profile_version && io.profile.version !== u.profile_version) pending.push("perfil_cambio");
   if (io.profile && u.sandbox_mode && io.profile.mode !== u.sandbox_mode) pending.push("sandbox_cambio");
+  if (terminalUnit({...u,status,pending})) status = "failed";
   const usage = await io.usage();
   return { status, pause, pending: boundedNotes(pending), ...usage };
 }
@@ -665,12 +670,6 @@ export async function drive(
     const timer = setInterval(() => void book.heartbeat(u).catch(() => {}), 30000);
     try {
       let journal: unknown;
-      // The heartbeat above continues through both backoff windows. Throttle
-      // repeated prerequisite failures even if a turn used no tools.
-      if ((u.name === "plan" || u.name === "hallazgos") && u.attempt > 3) {
-        await new Promise(resolve => setTimeout(resolve, 30000));
-        await book.heartbeat(u);
-      }
       const snapshot: import("./reviewer").ReviewState = {};
       const outcome = await runStage(u, rules, {
         profile: {
@@ -732,7 +731,7 @@ export async function drive(
         },
       });
       if (!outcome) return;
-      await book.finish(
+      const settled = await book.finish(
         u,
         outcome.status,
         outcome.actual,
@@ -741,7 +740,9 @@ export async function drive(
         outcome.bytes,
         recoveredUsage(journal),
       );
-      if (outcome.status !== "done") return;
+      const problem = outcome.pending.find(code=>recoveryCodes.has(code));
+      if (problem) console.warn("study_unit_recovery_pending", {code: problem});
+      if (settled !== "done") return;
     } finally {
       clearInterval(timer);
     }
@@ -774,6 +775,7 @@ const recoveryCodes = new Set([
   "57014", "23505", "23514", "40001", "40P01", "55P03", "57P01", "53300", "08006",
   "ECONNRESET", "ECONNREFUSED", "ETIMEDOUT", "agent_disconnected", "agent_unavailable",
   "turn_in_progress", "lease_changed", "study_session_changed", "acceso_denegado",
+  "unidad_incompleta", "revision_incompleta", "estudio_incompleto", "proveedor_no_disponible",
   "study_changed", "study_unavailable", "budget_invalid", "revision_cambio", "profile_changed",
 ]);
 // A failed finish leaves its lease recoverable. Never settle it twice in the same callback.
@@ -792,7 +794,9 @@ export function studyProgress(rows: Pick<Unit, "status"|"name">[], draft?:Draft)
   const steps=sequence(draft);
   const last=rows.at(-1);
   const completed=new Set(rows.filter(row=>row.status==="done").map(row=>row.name));
-  const current=last?.status==="done"?nextStage(rows,draft)?.name:last?.name;
+  const missing = draft && last?.name === "listo" && missingChapter(draft);
+  const current = missing ? "capitulo-"+missing.id :
+    exhaustedStage(rows)?.name ?? (last?.status==="done"?nextStage(rows,draft)?.name:last?.name);
   let chapter=0;
   return steps.map(({name})=>{
     const item=name.startsWith("capitulo-")?{label:"chapter",number:++chapter}:{label:name};

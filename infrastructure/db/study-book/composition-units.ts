@@ -34,7 +34,29 @@ export type Unit = Partial<NoEffect> & {
   reconcileOnly?: boolean;
   context_bytes?: string | number;
 };
-type Interrupted = Scope & {
+type Progress = Pick<Unit,"name"|"status"|"pending">;
+export function terminalUnit(u: Progress) {
+  return u.pending?.includes("acceso_denegado") || u.pending?.includes("estudio_incompleto") ||
+    (u.name === "listo" && (u.pending?.includes("revision_incompleta") || u.pending?.includes("unidad_incompleta")));
+}
+
+// Count outcomes, never lease changes, budget pauses or journal reconciliation.
+function exhausted(rows: Progress[], last: Progress) {
+  const failed = (u: Progress) => u.name === last.name && u.status === "done" &&
+    (u.pending?.includes("unidad_incompleta") || u.pending?.includes("proveedor_no_disponible"));
+  return terminalUnit(last) || (failed(last) && rows.filter(failed).length >= 3);
+}
+
+// Older versions could skip exhausted chapters and record later stages.
+// Only a successful replacement of that stage supersedes its last failure.
+export function exhaustedStage(rows: Progress[]) {
+  const settled = rows.filter(row => row.status === "done" || row.status === "failed");
+  const latest = new Map(settled.map(row => [row.name,row]));
+  return [...latest.values()].find(row => exhausted(settled,row));
+}
+
+export type RecoveryCursor = { interrupted: string; study: string };
+type Interrupted = Scope & RecoveryCursor & {
   key: string;
   lease: string;
   language: Unit["language"];
@@ -46,30 +68,38 @@ type Interrupted = Scope & {
 
 // Discovery grants no rights. The ledger rechecks the actor, scope, feature,
 // current head and lease under the study lock before anything can run.
-export async function interruptedStudies(db: Pick<Pool, "query">, cursor?: string) {
+export async function interruptedStudies(db: Pick<Pool, "query">, cursor?: RecoveryCursor) {
   const { rows } = await db.query<Interrupted>(`
     WITH latest AS (
       SELECT DISTINCT ON (study_id) study_id,workspace_id,actor_id,key,lease,language,
         status,name,finished_at,heartbeat_at,pause_key,pending,instruction='review-publication' publication
-      FROM study_agent_units WHERE ($1::uuid IS NULL OR study_id > $1)
+      FROM study_agent_units
       ORDER BY study_id,started_at DESC,key DESC
     )
-    SELECT u.study_id study, u.workspace_id workspace, u.actor_id actor, w.brand_id brand,
+    SELECT interrupted.at_time::text interrupted, u.study_id study, u.workspace_id workspace, u.actor_id actor, w.brand_id brand,
       w.organization_id organization, true team, u.language,u.key,u.lease,
       a.status,a.primary_role "primaryRole",a.user_type "userType",a.organization_id "organizationId"
     FROM latest u
+    CROSS JOIN LATERAL (SELECT CASE WHEN u.status='running' THEN u.heartbeat_at ELSE u.finished_at END at_time) interrupted
     JOIN users a ON a.id=u.actor_id AND a.status='active' AND a.user_type='noisia_internal'
       AND a.primary_role IN (${NOISIA_TEAM_ROLES_SQL_V1})
     JOIN signal_workspaces w ON w.id=u.workspace_id AND w.status='active'
     JOIN signal_studies s ON s.id=u.study_id AND s.workspace_id=w.id AND s.status='completed'
       AND s.step='published' AND s.output IS NOT NULL AND NOT s.receipt ? 'discarded'
-    WHERE NOT u.publication AND (
+    WHERE NOT u.publication
+      AND ($1::timestamptz IS NULL OR (interrupted.at_time,u.study_id)<($1::timestamptz,$2::uuid))
+      AND NOT u.pending && ARRAY['acceso_denegado','estudio_incompleto']
+      AND NOT (u.name='listo' AND u.pending && ARRAY['revision_incompleta','unidad_incompleta'])
+      AND NOT (u.status='done' AND u.pending && ARRAY['unidad_incompleta','proveedor_no_disponible']
+        AND 3 <= (SELECT count(*) FROM study_agent_units prev WHERE prev.study_id=u.study_id
+          AND prev.name=u.name AND prev.status='done' AND prev.pending && ARRAY['unidad_incompleta','proveedor_no_disponible']))
+      AND (
       (u.status='running' AND u.heartbeat_at < now()-interval '10 minutes') OR
       (u.finished_at < now()-interval '2 minutes' AND (
         (u.status='done' AND u.name<>'listo') OR u.status='failed' OR
         (u.status='paused' AND u.pause_key IS NULL AND cardinality(u.pending)>0)
       )))
-    ORDER BY u.study_id LIMIT 16`, [cursor ?? null]);
+    ORDER BY interrupted.at_time DESC,u.study_id DESC LIMIT 16`, [cursor?.interrupted ?? null,cursor?.study ?? null]);
   return rows;
 }
 
@@ -103,6 +133,12 @@ async function history(db: PoolClient, s: Scope) {
   // The read and the locked claim use the same deadline. Only project the
   // remaining delay to the team, never the journal or its remote identifiers.
   const last = rows.at(-1);
+  // Rows settled by an older Studio can already be over the limit.
+  const stopped = exhaustedStage(rows);
+  if (stopped && last && (last.status === "done" || last.status === "failed")) {
+    last.status = "failed";
+    if (!terminalUnit(last)) last.pending = ["estudio_incompleto", ...(stopped.pending ?? [])];
+  }
   if (last?.status === "paused" && last.pending?.includes("turno_pendiente")) {
     const result = await db.query<{ wait: TurnWait | null; now_ms: string }>(
       `SELECT journal->'turnWait' AS wait, floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS now_ms
@@ -140,6 +176,16 @@ export function ledger(database: Database, s: Scope) {
   }
   return {
     state: () => scoped((db) => history(db, s)),
+    denyRecovery: (unit: Unit) => scoped(async db => {
+      const last = (await history(db,s)).at(-1);
+      if (!last || last.key !== unit.key || last.lease !== unit.lease || last.actor_id !== s.actor ||
+          terminalUnit(last) || (last.status === "done" && last.name === "listo") ||
+          (last.status === "running" && !last.stale) ||
+          spendingPause(last) || last.status === "approval" || last.instruction === "review-publication") return;
+      await db.query(`UPDATE study_agent_units SET status='failed',degraded=true,
+        pending=array_prepend('acceso_denegado',pending),finished_at=clock_timestamp()
+        WHERE study_id=$1 AND key=$2 AND lease=$3 AND actor_id=$4`,[s.study,last.key,last.lease,s.actor]);
+    }),
     expiredJournal: (key: string) => scoped(async (db) => {
       const last = (await history(db, s)).at(-1);
       if (last?.key !== key || last.status !== "paused" || !last.pending?.includes("turno_agotado")) return;
@@ -223,7 +269,7 @@ export function ledger(database: Database, s: Scope) {
       return scoped(async (db) => {
         const rows = await history(db, s),
           last = rows.at(-1);
-        if (last?.instruction === "review-publication") return;
+        if (last?.instruction === "review-publication" || (last && terminalUnit(last))) return;
         if (opts.recoveryLease !== undefined && (
           !last || last.lease !== opts.recoveryLease || last.actor_id !== s.actor ||
           !opts.limits || spendingPause(last) || last.status === "approval" ||
@@ -398,6 +444,15 @@ export function ledger(database: Database, s: Scope) {
     ) =>
       scoped(async (db) => {
         const head = await latest(db, s);
+        if (terminalUnit({...u,status,pending})) status = "failed";
+        else if (status === "done" && (pending.includes("unidad_incompleta") || pending.includes("proveedor_no_disponible"))) {
+          const rows = await history(db,s);
+          const settled = {...u,status,pending};
+          if (exhausted([...rows,settled],settled)) {
+            status = "failed";
+            pending = ["estudio_incompleto",...pending];
+          }
+        }
         const result = await db.query(
           `UPDATE study_agent_units SET status=$3,actual=$4,revision=$5,pause_key=$6,pending=$9::text[],degraded=cardinality($9::text[])>0,context_bytes=$10,
         finished_at=clock_timestamp(),heartbeat_at=clock_timestamp() WHERE key=$1 AND lease=$2 AND status='running'
@@ -418,7 +473,7 @@ export function ledger(database: Database, s: Scope) {
           ],
         );
         if (!result.rowCount) throw Error("lease_changed");
-        if (!recovered) return;
+        if (!recovered) return status;
         // A recovered reading was already receipted by the journal trigger.
         // Replace the matching unit hold without issuing a second debit.
         const held = await db.query<{ key: string }>(
@@ -436,6 +491,7 @@ export function ledger(database: Database, s: Scope) {
             [prior.key, value, s.workspace, s.study, u.thread],
           );
         }
+        return status;
       }),
     tables: () =>
       scoped(

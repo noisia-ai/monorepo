@@ -5,6 +5,7 @@ import {reviews} from "@noisia/db/study-book/composition-reviews";
 import {chatChanges,revisionStore} from "@noisia/db/study-book/composition-revisions";
 import {studyPublication} from "@noisia/db/study-publication";
 import {composerEnabled} from "@/lib/study-agent/catalog";
+import {missingChapter} from "@/lib/study-agent/notices";
 import {context,openingReferences,schedule,shouldCompose,dispatchUnit,previewRecovery,unitState,studyProgress} from "@/lib/study-agent/units";
 import {photoOptions,choosePhoto} from "@/lib/study-agent/photo-choice";
 import {sources,editorialChoice,runtime,suggestionCards,type Draft} from "@/lib/study-agent/compose";
@@ -157,14 +158,19 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
             }
           }else return null;
           const history=await book.state(),last=history.at(-1);
-          const done=last?.name==="listo" && last.status==="done";
           const doc=studyDocumentSchema.safeParse(head?.document);
-          const state=unitState(last);
+          const final=last?.name==="listo" && last.status==="done";
+          const incomplete=final && (!doc.success || !!missingChapter(doc.data));
+          const done=final && !incomplete;
+          const state=incomplete?"failed":unitState(last);
           const draft=head?.document as Draft|undefined;
           const opening=(done || state==="approval") && draft?.page?.slides.length &&
             history.some(u=>u.name==="apertura" && u.pending?.includes("unidad_incompleta"))
               ? await openingReferences(ctx,draft) : undefined;
-          const pending=done || state==="approval"?currentPending(last,head,history,opening):state==="paused"?
+          const pending=incomplete?["revision_incompleta"]:state==="failed"?
+            (last?.pending ?? []).filter(code=>["acceso_denegado","estudio_incompleto","unidad_incompleta",
+              "revision_incompleta","falta_plan","falta_hallazgos","proveedor_no_disponible"].includes(code)):
+            done || state==="approval"?currentPending(last,head,history,opening):state==="paused"?
             ["limitReached",...boundedNotes(last?.pending ?? [])]:
             state==="running" && (last?.stale || last?.status!=="running")?["pausa"]:[];
           if(doc.success && doc.data.page.slides.some(slide=>slide.background==="tema"&&!slide.image&&

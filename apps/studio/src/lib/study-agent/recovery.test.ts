@@ -408,7 +408,7 @@ for (const failure of [
       assert.equal(t.sends(), 0);
       return;
     }
-    assert.equal(result?.status, "done");
+    assert.equal(result?.status, failure === "visual" ? "done" : "failed");
     assert.ok(result?.pending.some((p) => p.includes(failure)));
     assert.equal(result?.actual, 30000);
     assert.equal(t.journal().active, undefined);
@@ -1212,4 +1212,40 @@ test("only an automatic spending pause can accept Continue", async () => {
   const prior = { ...unit("capitulo-c2"), status: "paused", pause_key: "limit" } as Unit;
   await stages.dispatchUnit({op:"unit", request:"continue"}, prior, async start => { sent.push(start); });
   assert.deepEqual(sent, [{request:"continue",expected:"one"}]);
+});
+
+test("B.6b · a denied tool ends the unit, preserves its receipt and stops the sweep", async t => {
+  const logs:unknown[][]=[];
+  t.mock.method(console,"warn",(...args:unknown[])=>logs.push(args));
+  const state=transport([first,tool("estudio__motivos"),idle]);
+  state.args.execute=async()=>({error:true,data:{estado:"validacion",codigo:"acceso_denegado"}});
+  const u=unit("hallazgos");
+  const result=await stages.runStage(u,[],stageIO(async()=>({paused:(await managedTurn(state.args)).estado==="pausa"})));
+  assert.equal(result?.status,"failed");
+  assert.deepEqual(result.pending,["acceso_denegado"]);
+  assert.equal(result.actual,30000);
+  assert.equal(recoveryStart({...u,...result,actual:"30000"}),undefined);
+  assert.equal(stages.unitState({...u,...result,actual:"30000"}),"failed");
+  assert.equal(state.sends(),1);
+  assert.equal(state.journal().active,undefined);
+});
+
+test("B.6b · operator logs contain only allowed tool and recovery codes",async t=>{
+  const logs:unknown[][]=[];
+  t.mock.method(console,"warn",(...args:unknown[])=>logs.push(args));
+  const {toolFailure}=await import("./compose");
+  toolFailure(Object.assign(Error("private"),{code:"acceso_denegado"}));
+  await stages.afterUnit(async()=>{throw Error("unidad_incompleta")});
+  assert.deepEqual(logs,[["study_tool_failure",{code:"acceso_denegado"}],
+    ["study_unit_recovery_pending",{code:"unidad_incompleta"}]]);
+});
+
+test("B.6b · a missing chapter fails finalization even with a previous listo",async()=>{
+  const d=fixture();
+  d.page.slides=d.page.slides.filter(s=>s.chapter!==d.plan.chapters[0]!.id);
+  const u=unit("listo");
+  const result=await stages.runStage(u,[],stageIO(async()=>({paused:false}),d));
+  assert.equal(result?.status,"failed");
+  assert.ok(result.pending.includes("revision_incompleta"));
+  assert.equal(recoveryStart({...u,...result,actual:"30000"}),undefined);
 });

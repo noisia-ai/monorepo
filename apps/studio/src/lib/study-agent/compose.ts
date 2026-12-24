@@ -282,6 +282,8 @@ const validationCodes = new Set([
 export function toolFailure(error: unknown): Result {
   const e = error as { code?: string; message?: string } | null;
   const code = error instanceof z.ZodError ? "entrada_invalida" : (e?.code ?? e?.message ?? "");
+  if (validationCodes.has(code) || ["instantanea_demasiado_grande","cita_no_capturable","revision_cambio",
+    "referencia_cambiada","demasiadas_filas"].includes(code)) console.warn("study_tool_failure", {code});
   if (code === "instantanea_demasiado_grande")
     return { error: true, data: { estado: "validacion", codigo: code, accion: snapshotAction } };
   if (code === "cita_no_capturable")

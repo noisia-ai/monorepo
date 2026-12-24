@@ -70,7 +70,7 @@ type Turn = {
   rejections?: number;
   storyRejections?: number;
   failures?: number;
-  stopped?: "infraestructura" | "tool_limit";
+  stopped?: "infraestructura" | "tool_limit" | "acceso_denegado";
   failure?: string;
   refused?: number;
   blocked?: number;
@@ -750,7 +750,8 @@ export async function managedTurn(args: Args): Promise<Finish> {
         if (output?.estado === "rechazada") current.rejections = (current.rejections ?? 0) + 1;
         else if (/__(guardar|lista|proponer)$/.test(event.name)) current.rejections = 0;
         current.failures = output?.codigo === "infraestructura" ? (current.failures ?? 0) + 1 : 0;
-        if (current.failures >= 2) current.stopped = "infraestructura";
+        if (output?.codigo === "acceso_denegado") current.stopped = "acceso_denegado";
+        else if (current.failures >= 2 && current.stopped !== "acceso_denegado") current.stopped = "infraestructura";
       }
       if (!entry.result.error && entry.result.clue) current.clue = true;
       if (
@@ -823,7 +824,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
     const saveTool =
       (!current.finalSave || current.finalSaveRetry) &&
       (current.finalSaves ?? 0) < FINAL_SAVES &&
-      current.stopped !== "infraestructura"
+      (!current.stopped || current.stopped === "tool_limit")
         ? args.unit?.saveTool
         : undefined;
     if (limited && saveTool && !event.native && !event.thread && event.name === saveTool) {
@@ -981,6 +982,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
           }
           await settle();
           if (lost) break;
+          if (current.stopped === "acceso_denegado") throw Error(current.stopped);
           if (event.reason === "budget_reached" || turn.reviewPaused) {
             journal.paused = true;
             journal.pausedAt = key;
@@ -999,6 +1001,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
     }
     // Retain the cursor for an exact replay but free the session for a new
     // message. Debit information can still be reconciled from the remote log.
+    if (current.stopped === "acceso_denegado") throw Error(current.stopped);
     journal.recoverable = key;
     delete journal.active;
     delete journal.activeSince;
