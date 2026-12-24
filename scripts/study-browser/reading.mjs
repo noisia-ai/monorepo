@@ -186,27 +186,27 @@ for (const engine of [chromium, webkit]) {
     await button.tap();
     assert.deepEqual(await p.evaluate(() => window.calls), ["restart"]);
   });
-  test("813.1 " + engine.name() + " offers Continue while waiting for the session", async (t) => {
+  test("813.1 " + engine.name() + " waits for server recovery without requesting a click", async (t) => {
     const p = await load(t);
     await p.evaluate(() => {
       window.waiting = true;
       window.show("pause");
     });
-    await p.getByRole("button").first().waitFor({ timeout: 3000 });
+    await p.getByText(/cierre del turno/).waitFor({ timeout: 3000 });
     assert.equal(await p.getByRole("button", { name: "Reiniciar esta etapa" }).count(), 0);
-    await p.getByRole("button", { name: "Continuar", exact: true }).tap({ timeout: 3000 });
-    assert.deepEqual(await p.evaluate(() => window.calls), ["continue"]);
+    assert.equal(await p.getByRole("button", { name: "Continuar", exact: true }).count(), 0);
+    assert.deepEqual(await p.evaluate(() => window.calls), []);
   });
   for (const width of [390, 1440]) {
     test(engine.name() + " " + width + " refreshes the available action after a stale Continue", async (t) => {
       const p = await load(t, base, width);
       await p.evaluate(() => {
-        window.reason = "turno_recuperado";
+        window.reason = "limitReached";
         window.notice = "continuar_sin_efecto_revision_cambio";
         window.afterContinue = "turno_agotado";
         window.show("pause");
       });
-      await p.getByText(/sin reenviar la instrucción/).waitFor({ timeout: 3000 });
+      await p.getByText(/Se alcanzó el límite de esta etapa/).waitFor({ timeout: 3000 });
       const button = p.getByRole("button", { name: "Continuar", exact: true });
       if (width === 390) await button.tap();
       else await button.click();

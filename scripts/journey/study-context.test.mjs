@@ -54,7 +54,7 @@ function document() {
 }
 
 // Drive the real locked claim against synthetic rows and capture the INSERT binds.
-function book(rows, head) {
+function connection(rows, head) {
   const db = {
     release() {},
     async query(sql, args) {
@@ -112,8 +112,11 @@ function book(rows, head) {
       return result({ language: "es-MX", enabled: true });
     },
   };
+  return db;
+}
+function book(rows, head) {
   return ledger(
-    { connect: async () => db },
+    { connect: async () => connection(rows,head) },
     { study: "study", workspace: "ws", organization: "org", brand: "brand", actor: "actor", team: true },
   );
 }
@@ -532,4 +535,49 @@ test("a new session retains planned photo keys and the approved story sources, n
     handoff.stories[0].slides,
     d.story_list.items[0].scenes.map((s) => s.from_slide),
   );
+});
+
+test("server resumes an incomplete second chapter at revision 15 without a page or a larger allowance", async t => {
+  for (const flag of ["NOISIA_AGENT_ENABLED", "NOISIA_STUDY_AGENT_ENABLED", "NOISIA_AGENT_STUDIES_ENABLED"]) {
+    const before = process.env[flag];
+    process.env[flag] = "true";
+    t.after(() => { if (before === undefined) delete process.env[flag]; else process.env[flag] = before; });
+  }
+  const doc = document();
+  doc.page.slides = doc.page.slides.filter(s => !s.chapter || s.chapter === "c1");
+  const rows = ["plan","hallazgos","apertura","capitulo-c1","capitulo-c2"].map((name,i) => ({
+    key: name+"-1", name, status:"done", attempt:1, actor_id:"actor", lease:"original",
+    language:"es-MX", thread:i < 3 ? name : "chapters", revision:15,
+    reserved:"100000", actual:"10000", allowance:"500000", pending:i===4 ? ["unidad_incompleta"] : [],
+  }));
+  const head = { id:"edition", revision:15, document:doc };
+  const last = rows.at(-1);
+  const candidate = {team:true,study:"study",workspace:"ws",organization:"org",brand:"brand",key:last.key,lease:last.lease,
+    actor:"actor",primaryRole:"analyst",userType:"noisia_internal",organizationId:null,status:"active",language:"es-MX"};
+  const { sweepStudyUnits } = local("./src/lib/study-agent/recovery.ts");
+  const claims = [];
+  const pool = {query: async () => ({rows:[candidate]}), connect:async()=>connection(rows,head)};
+  const run = async (db,ctx,action) => {
+    assert.equal(ctx.actor.id,"actor");
+    assert.equal(ctx.scope.workspaceId,"ws");
+    assert.equal(action.request,"wake");
+    const claim = await book(rows,head).claim({...action,thread:root,language:"es-MX",
+      limits:{cap:500000,turn:100000},next:(history,d,r)=>stages.planUnit(history,d,r,{
+        language:"es-MX",rules:[],mount:false,restart:false,
+      })});
+    assert.ok(claim);
+    claims.push(claim);
+  };
+  await sweepStudyUnits(pool, run);
+  assert.equal(claims.length,1);
+  const [retry] = claims;
+  assert.equal(retry.name,"capitulo-c2");
+  assert.equal(retry.attempt,2);
+  assert.equal(retry.allowance,500000);
+  assert.equal(retry.revision,15);
+  assert.deepEqual(JSON.parse(retry.instruction).pendientes,["unidad_incompleta"]);
+  assert.notEqual(retry.thread, last.thread);
+  rows.push({...retry,lease:"new"});
+  await sweepStudyUnits(pool, run);
+  assert.equal(claims.length,1);
 });

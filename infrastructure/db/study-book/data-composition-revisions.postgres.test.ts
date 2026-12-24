@@ -11,7 +11,7 @@ import { digest } from "./data-refs";
 import { archivePhoto, approveLogo, getAsset, notePhoto, photoCandidate, photoInventory, plannedScenes } from "./style-assets";
 import { billing } from "./style-usage";
 import { chatChanges, revisionStore } from "./composition-revisions";
-import { ledger } from "./composition-units";
+import { interruptedStudies, ledger } from "./composition-units";
 
 test(
   "composition revisions, leases, pause and continuation on PostgreSQL",
@@ -125,6 +125,43 @@ test(
         limits: { cap: 20000, turn: 20000 },
         next: () => ({ eta: 1, name: "plan", instruction: "synthetic" }),
       };
+      await regression("automatic server sweep", async () => {
+        const other = { ...s, study: randomUUID() };
+        await client.query(`INSERT INTO signal_studies(id,workspace_id,base_map_id,configuration_id,lexicon_revision,
+          name,methodology,subject,cut,status,step,cap_micro_usd,output,completed_at)
+          SELECT $1,w,mp,cfg,1,'Synthetic recovery','{}','{"name":"Recovery"}','{}','completed','published',1,'{}',now()
+          FROM cuts WHERE slot=1`, [other.study]);
+        const b = ledger(pool, other);
+        const candidate = async () => (await interruptedStudies(pool)).find(r => r.study === other.study);
+        const next = () => ({ name:"capitulo-c2", instruction:"synthetic", eta:480 });
+        const chapter = await b.claim({ ...opts, next });
+        assert.ok(chapter);
+        await b.finish(chapter, "done", 10000, undefined, ["unidad_incompleta"]);
+        assert.equal(await candidate(), undefined);
+        const age = (key: string) => client.query(`UPDATE study_agent_units
+          SET finished_at=now()-interval '3 minutes', heartbeat_at=now()-interval '11 minutes' WHERE key=$1`,[key]);
+        await age(chapter.key);
+        const orphan = await candidate();
+        assert.equal(orphan?.actor, other.actor);
+        assert.equal(orphan?.key, chapter.key);
+        const wake = { ...opts, next, request:"wake" as const, expected:chapter.key, recoveryLease:chapter.lease };
+        assert.equal(await b.claim({...wake, recoveryLease:randomUUID()}), undefined);
+        const winners = (await Promise.all([b.claim(wake), b.claim(wake)])).filter(Boolean);
+        assert.equal(winners.length, 1);
+        const retry = winners[0]!;
+        assert.equal(retry.attempt,2);
+        assert.equal(Number(retry.allowance),20000);
+        assert.equal(await candidate(), undefined);
+        await age(retry.key);
+        assert.equal((await candidate())?.key, retry.key);
+        const recovered = await b.claim({...wake,expected:retry.key,recoveryLease:retry.lease});
+        assert.ok(recovered && recovered.lease !== retry.lease && recovered.key === retry.key);
+        await b.finish(recovered, "paused", 10000, "budget");
+        await age(retry.key);
+        assert.equal(await candidate(), undefined);
+        assert.equal(await b.claim({...wake,request:"continue",expected:retry.key,recoveryLease:recovered.lease}), undefined);
+        assert.equal((await b.state()).length,2);
+      });
       const winners = (await Promise.all([book.claim(opts), book.claim(opts)])).filter(Boolean);
       assert.equal(winners.length, 1);
       const u = winners[0]!;

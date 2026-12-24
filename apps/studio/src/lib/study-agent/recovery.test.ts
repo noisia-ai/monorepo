@@ -15,6 +15,7 @@ import { example, fixture } from "./eval";
 import type { Revision } from "@noisia/db/study-book/composition-revisions";
 import { allocation, type Unit } from "@noisia/db/study-book/composition-units";
 import * as stages from "./units";
+import { recoveryStart } from "./recovery";
 import * as render from "./render";
 
 const first: RemoteEvent = { kind: "person", id: "start" };
@@ -509,9 +510,15 @@ test("P3.2.2: opening, polling and live leases never dispatch a paid turn", asyn
     await stages.dispatchUnit({ op: "select" }, prior, send);
     await stages.dispatchUnit({ op: "select" }, prior, send);
     assert.equal(sent.length, 0);
-    assert.equal(stages.unitState(prior), "paused");
+    assert.equal(stages.unitState(prior), row.status === "paused" ? "paused" : "running");
     await stages.dispatchUnit({ op: "unit", request: "continue" }, prior, send);
-    assert.deepEqual(sent.pop(), { request: row.status === "paused" ? "continue" : "wake", expected: "same" });
+    if (row.status === "paused") {
+      assert.deepEqual(sent.pop(), { request: "continue", expected: "same" });
+      assert.equal(recoveryStart(prior), undefined);
+    } else {
+      assert.equal(sent.length, 0);
+      assert.equal(recoveryStart(prior)?.request, "wake");
+    }
   }
   const live = { name: "plan", status: "running", stale: false, key: "same" } as Unit;
   assert.equal(stages.unitState(live), "running");
@@ -915,7 +922,8 @@ for (const reason of ["running", "action", "unavailable", "meter"]) {
       await stages.dispatchUnit({ op: "unit", request }, paused, async (start) => {
         sent.push(start);
       });
-    assert.deepEqual(sent, [{ request: "continue", expected: "chapter" }]);
+    assert.deepEqual(sent, []);
+    assert.equal(recoveryStart(paused)?.expected, "chapter");
     assert.equal(stages.readUsage(t.journal(), "chapter").actual, null);
     remote.state = "idle";
     remote.received = true;
@@ -926,7 +934,7 @@ for (const reason of ["running", "action", "unavailable", "meter"]) {
   });
 }
 
-test("813.2 Continue checks the unfinished previous turn before allowing the next instruction", async () => {
+test("813.2 Automatic recovery checks the unfinished previous turn before allowing the next instruction", async () => {
   const events: RemoteEvent[] = [first];
   const t = transport(events);
   await assert.rejects(managedTurn(t.args), /agent_disconnected/);
@@ -939,15 +947,10 @@ test("813.2 Continue checks the unfinished previous turn before allowing the nex
   assert.equal(waiting?.status, "paused");
   assert.equal(t.sends(), 1);
   events.push(idle);
-  let finished = false;
-  await stages.dispatchUnit(
-    { op: "unit", request: "continue" },
-    { ...u, status: waiting.status, pending: waiting.pending },
-    async (start) => {
-      assert.deepEqual(start, { request: "continue", expected: next.key });
-      finished = (await stages.runStage(u, [], io))?.status === "done";
-    },
-  );
+  const start = recoveryStart({ ...u, status: waiting.status, pending: waiting.pending });
+  assert.equal(start?.request, "continue");
+  assert.equal(start?.expected, next.key);
+  const finished = (await stages.runStage(u, [], io))?.status === "done";
   assert.equal(checked, 2);
   assert.equal(finished, true);
   assert.equal(t.sends(), 2);
@@ -1167,4 +1170,46 @@ test("one automatic correction saves both findings and rechecks only saved slide
   assert.deepEqual(checks,reviews);
   assert.equal(result?.status,"done");
   assert.deepEqual(result.pending,[]);
+});
+
+test("a disconnected chapter reconnects to its journal once without another instruction", async () => {
+  const events: RemoteEvent[] = [first];
+  const t = transport(events);
+  const io = stageIO(async () => ({ paused: (await managedTurn(t.args)).estado === "pausa" }));
+  io.sleep = async ms => {
+    io.waits.push(ms);
+    events.push(idle);
+  };
+  const result = await stages.runStage(unit("capitulo-c1"), [], io);
+  assert.deepEqual(io.waits, [5000]);
+  assert.equal(result?.status, "done");
+  assert.equal(t.sends(), 1);
+  assert.deepEqual(t.raises, []);
+});
+
+test("a lost callback logs only an allowed diagnostic", async t => {
+  const logs: unknown[][] = [];
+  t.mock.method(console, "warn", (...args: unknown[]) => logs.push(args));
+  for (const error of [Object.assign(Error("private"), {code:"57014"}), Error("lease_changed"), Error("private")])
+    await stages.afterUnit(async () => { throw error; });
+  assert.deepEqual(logs, ["57014", "lease_changed", "unknown"].map(code => ["study_unit_recovery_pending", { code }]));
+});
+
+test("only an automatic spending pause can accept Continue", async () => {
+  const sent: stages.Start[] = [];
+  for (const row of [
+    {status: "done", pending: ["unidad_incompleta"]},
+    {status: "running", stale: true},
+    {status: "failed"},
+    {status: "paused", pending: ["entrega_incierta"]},
+    {status: "paused", pending: ["turno_pendiente"]},
+  ]) {
+    const prior = { ...unit("capitulo-c2"), ...row } as Unit;
+    assert.equal(stages.unitState(prior), "running");
+    await stages.dispatchUnit({op:"unit", request:"continue"}, prior, async start => { sent.push(start); });
+  }
+  assert.equal(sent.length, 0);
+  const prior = { ...unit("capitulo-c2"), status: "paused", pause_key: "limit" } as Unit;
+  await stages.dispatchUnit({op:"unit", request:"continue"}, prior, async start => { sent.push(start); });
+  assert.deepEqual(sent, [{request:"continue",expected:"one"}]);
 });

@@ -156,7 +156,7 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
               }
             }
           }else return null;
-          const history=await book.state(),last=await previewRecovery(book,history.at(-1));
+          const history=await book.state(),last=history.at(-1);
           const done=last?.name==="listo" && last.status==="done";
           const doc=studyDocumentSchema.safeParse(head?.document);
           const state=unitState(last);
@@ -165,12 +165,13 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
             history.some(u=>u.name==="apertura" && u.pending?.includes("unidad_incompleta"))
               ? await openingReferences(ctx,draft) : undefined;
           const pending=done || state==="approval"?currentPending(last,head,history,opening):state==="paused"?
-            last?.status==="paused" ? (last.pending?.length?boundedNotes(last.pending):["limitReached"]):["pausa"]:[];
+            ["limitReached",...boundedNotes(last?.pending ?? [])]:
+            state==="running" && (last?.stale || last?.status!=="running")?["pausa"]:[];
           if(doc.success && doc.data.page.slides.some(slide=>slide.background==="tema"&&!slide.image&&
             slide.blocks.some(b=>b.component==="cover"||b.component==="chapter_divider")))pending.push("themeFallback");
           if(notice)pending.unshift(notice);
           const editable=done || state==="approval";
-          const photos=doc.success && last && last.status!=="running"?await photoOptions(ctx,doc.data):[];
+          const photos=doc.success && last && state!=="running"?await photoOptions(ctx,doc.data):[];
           const agent={photos,preview,pending,restartInMs:last?.restartInMs,...(head?await chatChanges(pool,bound):{}),suggestions:editable?suggestionCards(head):[],
             keepStories:editable && head?.authorship?.stories==="persona" && !!draft?.stories && !!draft.stale?.length,kind:"agent" as const,study:cmd.study,state,late:!!last?.late,eta:last?.eta_seconds??0,
             progress:studyProgress(history,draft),expected:digest([bound,last?.key,last?.status,head?.id])};

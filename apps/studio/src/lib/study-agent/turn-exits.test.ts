@@ -3,6 +3,7 @@ import test from "node:test";
 import { digest } from "../agent-tools/contract";
 import { managedTransport, interruptRunning } from "../agent-tools/managed-transport";
 import { managedTurn, type RemoteEvent, type Result } from "../agent-tools/managed-turn";
+import { recoveryStart } from "./recovery";
 import { dispatchUnit, previewRecovery, readUsage, runStage } from "./units";
 import { ledger, type Unit } from "@noisia/db/study-book/composition-units";
 import { fixture } from "./eval";
@@ -347,7 +348,7 @@ test("an explicit restart interrupts only a running composition session", async 
   assert.deepEqual(events, [["running", { events: [{ type: "user.interrupt" }] }]]);
 });
 
-test("the team sees Continue instead of Restart for a completed late delivery, without writing on open", async (t) => {
+test("the server reconciles a completed late delivery without writing on open", async (t) => {
   let now = 1_800_000_000_000;
   t.mock.method(Date, "now", () => now);
   const { run, remote, journal, transport } = session();
@@ -367,7 +368,8 @@ test("the team sees Continue instead of Restart for a completed late delivery, w
   const requests: unknown[] = [];
   for (const request of ["restart", "continue"] as const)
     await dispatchUnit({ op: "unit", request }, view, async (s) => { requests.push(s); });
-  assert.deepEqual(requests, [{ request: "continue", expected: "plan", reconcileOnly: true }]);
+  assert.deepEqual(requests, []);
+  assert.equal(recoveryStart(view!)?.reconcileOnly, true);
   assert.deepEqual(journal(), before);
   assert.equal(remote.sendKeys.length, 1);
 });
