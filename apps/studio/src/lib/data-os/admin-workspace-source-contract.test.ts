@@ -60,15 +60,16 @@ test("single-brand loaders preserve access and lookup without querying workspace
   globalThis.noisiaStudioPgPool = { async query(sql: string, values: unknown[]) {
     queries.push(sql);
     if (sql.includes("WITH filtered AS MATERIALIZED")) {
-      assert.deepEqual(values, ["summary", "fixture", "active", 9, 30]);
+      assert.deepEqual(values, ["summary", "fixture", "active", 9, 30, actor.id]);
+      assert.match(sql, /JOIN users actor ON actor\.id = \$6::uuid AND actor\.status = 'active' AND actor\.user_type = 'noisia_internal'/u);
       assert.doesNotMatch(sql, /mentions|signal_population_memberships|import_batches/iu);
       return { rows: [{ brand_id: brandId, total_count: "1", safe_page: "1" }] };
     }
-    if (sql.includes("FROM brands brand") && sql.includes("JOIN users actor")) {
+    if (sql.includes("FROM brands brand") && sql.includes("AS brand_name,") && !sql.includes("LATERAL")) {
       assert.equal(values.length, 2);
       assert.equal(values[1], actor.id);
       assert.match(sql, /SELECT COALESCE\(brand\.display_name, brand\.name\) AS brand_name,\s+workspace\.id::text AS workspace_id, workspace\.timezone\s+FROM/u);
-      assert.match(sql, /actor\.id = \$2::uuid\s+AND actor\.user_type = 'noisia_internal' AND actor\.status = 'active'/u);
+      assert.match(sql, /actor\.id = \$2::uuid\s+AND actor\.status = 'active' AND actor\.user_type = 'noisia_internal'\s+AND actor\.primary_role IN/u);
       assert.match(sql, /workspace\.brand_id = brand\.id\s+AND workspace\.organization_id = brand\.organization_id AND workspace\.status <> 'archived'/u);
       assert.match(sql, /WHERE brand\.id::text = \$1::text OR brand\.slug = \$1::text/u);
       assert.doesNotMatch(sql, /corpus|mentions|data_sources|import_batches|reports|profiles|count\(|LATERAL/iu);
@@ -76,13 +77,15 @@ test("single-brand loaders preserve access and lookup without querying workspace
         ? [{ brand_name: row.brand_name, workspace_id: row.workspace_id, timezone: row.workspace_id ? row.timezone : null }] : [] };
     }
     if (sql.includes("FROM brands brand")) {
-      if (values.length === 2) {
-        assert.deepEqual(values, [null, [brandId]]);
-        assert.match(sql, /brand\.id=ANY\(\$2::uuid\[\]\)/u);
+      assert.equal(values[1], actor.id);
+      assert.match(sql, /JOIN users actor ON actor\.id = \$2::uuid AND actor\.status = 'active' AND actor\.user_type = 'noisia_internal'/u);
+      if (values.length === 3) {
+        assert.deepEqual(values, [null, actor.id, [brandId]]);
+        assert.match(sql, /brand\.id=ANY\(\$3::uuid\[\]\)/u);
         assert.match(sql, /membership\.removed_at IS NULL\s+AND FALSE/u);
         return { rows: [row] };
       }
-      assert.equal(values.length, 1);
+      assert.equal(values.length, 2);
       return { rows: values[0] === brandId || values[0] === row.brand_slug ? [row] : [] };
     }
     if (sql.includes("FROM signal_workspaces workspace JOIN users actor")) {

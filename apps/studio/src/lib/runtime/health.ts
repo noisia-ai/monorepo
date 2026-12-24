@@ -38,7 +38,8 @@ export async function checkDependencies(probes: Probe, now = Date.now, timeout =
 
 async function database() {
   const { pool } = await import("@/lib/db");
-  await pool.query("select 1");
+  const { probeDatabase } = await import("@noisia/db/studio-health");
+  await probeDatabase(pool);
 }
 
 export async function heartbeatKeys() {
