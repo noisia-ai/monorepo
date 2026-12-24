@@ -48,6 +48,8 @@ export type SignalMentionAttributeSourcesV1 = { workspace_id: string; map_id: st
    * over it. Only these are shown as «in passing» or «another sense». Empty while no line is applied.
    */
   focus_leaving: string[];
+  /** Completed full reading of this map, without pilot exclusion lines. */
+  focus_all_roots?: true;
   /** The receipt of that reading: the lines applied, the ones turned on and not applied with why, and the digests of
    * the brand's activation and of the list above. Null: the brand turned no line on. */
   focus_lines: Pick<SignalCategoryUniverseV1, "exclusion" | "exclusion_skipped" | "activation_digest" | "leaving_digest"> | null;
@@ -108,9 +110,18 @@ export async function resolveSignalMentionAttributeSourcesV1(database: Queryable
     if (market && market_id !== undefined) sources.market = { key: market.key, question_id: Number(market_id), countries: market.countries };
     if (focus_id !== undefined) sources.focus_question_id = Number(focus_id);
     if (thread_id !== undefined) sources.focus_thread_question_id = Number(thread_id);
-    // One rule for what is not about the category: a mention is shown as such only if it leaves the base a loop and a
-    // study count on. A brand with no line turned on loses nothing, and its mentions are not read to find that out.
+    // Keep explicitly calibrated lines and standalone pilots independent of
+    // the automatic screen labels. Do not activate a study exclusion here.
     const activation = focus_id !== undefined ? await (parts.activation ?? readSignalCategoryFocusActivationV1)(database, args.workspace_id) : null;
+    if (focus_id !== undefined && !activation && (await database.query(`SELECT 1 FROM signal_listening_runs r
+      JOIN signal_listening_configurations c ON c.workspace_id=r.workspace_id AND c.id::text=r.plan->>'configuration_id'
+      WHERE r.workspace_id=$1 AND r.kind='listening' AND r.status='completed' AND r.plan->>'map_id'=$2
+        AND r.plan->>'category_focus'='all_roots_v1' AND r.receipt->>'category_focus'='all_roots_v1'
+        AND r.plan->>'lexicon_revision'=$3
+        AND c.configuration->>'category'=$4 AND c.configuration->>'model'=$5 LIMIT 1`,
+    [args.workspace_id, args.map_id, String(composed.policy_revision), configuration.category, configuration.model])).rows.length) {
+      sources.focus_all_roots = true;
+    }
     if (focus_id !== undefined && activation) {
       // Resolving the base reads the label and the text of every mention of the category: about a minute on a large
       // brand. When nothing it is resolved from has changed since it was last resolved for this map, what was kept
@@ -143,7 +154,7 @@ export async function resolveSignalMentionAttributeSourcesV1(database: Queryable
 /** The parameters of the statement below, in its order, from `$first`. */
 export const signalMentionAttributeParamsV1 = (sources: SignalMentionAttributeSourcesV1): unknown[] => [sources.workspace_id, sources.map_id,
   sources.market?.question_id ?? -1, JSON.stringify(sources.market?.countries ?? {}), SIGNAL_STUDY_PAGE_PATTERN_V1, JSON.stringify(sources.pages), [sources.focus_thread_question_id ?? -1, sources.focus_question_id ?? -1],
-  sources.focus_leaving];
+  sources.focus_all_roots ? null : sources.focus_leaving];
 /**
  * One row per mention of the map: `root_id`, `country`, `country_source`, `category_focus`, `category_focus_probability`.
  * To be read as it is or joined, as a CTE, to the population a screen counts. Eight parameters, from `$first`:
@@ -155,7 +166,8 @@ export const signalMentionAttributeParamsV1 = (sources: SignalMentionAttributeSo
  * A mention has one label. A comment the lexicon does not reach was asked with its publication in front, and that
  * answer is its label; where a mention has both answers, that one is read: it was given with more in sight.
  *
- * `category_focus` is `about` as the classifier said it. `passing` and `other_sense` are said only of a mention that
+ * A completed automatic pass with no pilot lines keeps all three answers (null leaving list).
+ * For standalone pilots and brands with explicit lines, a negative label is kept only for a mention that
  * leaves the category by a line the brand turned on: one labelled so under its line, or of a kind of text with no
  * applied line, is `undetermined`, as a mention nobody asked about is. The probability is the classifier's, and it
  * travels with the label it belongs to: an `undetermined` mention has none, which is also what the table that keeps
@@ -165,8 +177,8 @@ export const signalMentionAttributesSqlV1 = (first = 1) => {
   const $ = (offset: number) => `$${first + offset}`;
   return `SELECT item.root_id,${signalMentionCountrySqlV1({ brand: "place.brand", provider: "place.provider", page: "place.page_country" })} country,
     ${SIGNAL_MENTION_COUNTRY_SOURCE_SQL_V1} country_source,
-    CASE WHEN focus.choice='about' THEN 'about' WHEN focus.choice IS NOT NULL AND leaving.root_id IS NOT NULL THEN focus.choice ELSE 'undetermined' END category_focus,
-    CASE WHEN focus.choice='about' OR leaving.root_id IS NOT NULL THEN focus.probability END category_focus_probability
+    CASE WHEN focus.choice='about' THEN 'about' WHEN focus.choice IS NOT NULL AND (${$(7)}::uuid[] IS NULL OR leaving.root_id IS NOT NULL) THEN focus.choice ELSE 'undetermined' END category_focus,
+    CASE WHEN focus.choice='about' OR ${$(7)}::uuid[] IS NULL OR leaving.root_id IS NOT NULL THEN focus.probability END category_focus_probability
   FROM signal_mass_labeling_items item
   JOIN mentions mention ON mention.id=item.root_id AND mention.workspace_id=item.workspace_id
   CROSS JOIN LATERAL (SELECT ${signalMentionBrandCountrySqlV1({ workspace: `${$(0)}::uuid`, map: `${$(1)}::uuid`, question: `${$(2)}::bigint`, countries: $(3) })} brand,

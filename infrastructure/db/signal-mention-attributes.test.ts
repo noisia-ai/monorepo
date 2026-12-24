@@ -49,8 +49,9 @@ test("a study places its mentions with the same pieces: there is no second rule"
 test("one row per mention of the map, with its country, the step that gave it, and whether it is about the category", () => {
   const sql = signalMentionAttributesSqlV1();
   assert.match(sql, /^SELECT item\.root_id,COALESCE\(place\.brand,place\.provider,place\.page_country\) country,/u);
-  // «In passing» and «another sense» are said only of a mention that leaves by a line of the brand; the rest is undetermined.
-  assert.match(sql, /CASE WHEN focus\.choice='about' THEN 'about' WHEN focus\.choice IS NOT NULL AND leaving\.root_id IS NOT NULL THEN focus\.choice ELSE 'undetermined' END category_focus,\s+CASE WHEN focus\.choice='about' OR leaving\.root_id IS NOT NULL THEN focus\.probability END category_focus_probability/u);
+  // The completed all-roots pass has no pilot threshold. Empty pilot lists still exclude nothing.
+  assert.equal(signalMentionAttributeParamsV1({ ...sources, focus_all_roots: true }).at(-1), null);
+  assert.deepEqual(signalMentionAttributeParamsV1(sources).at(-1), []);
   // A mention shown as undetermined carries no probability: the table refuses one (migration 0307), and a refresh that
   // kept it failed whole on the first brand with a label under its line.
   const table = readFileSync(new URL("./migrations/0307_signal_mass_labeling_root_attributes.sql", import.meta.url), "utf8");

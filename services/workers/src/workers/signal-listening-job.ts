@@ -97,14 +97,14 @@ export async function processSignalListeningRunV1(args: {
     } finally { clearInterval(still); }
     if (handed.status === "busy" || handed.status === "moved" || handed.status === "not_ready") throw new SignalListeningRunWaitsV1(`listening_carry_${handed.status}`);
   }
-  const source = planner === "listening_v1" ? await createSignalListeningSourceV1(database, run)
-    : planner === "topics_round_v1" ? await createSignalListeningRoundSourceV1(database, run)
+  const listening = planner === "listening_v1" ? await createSignalListeningSourceV1(database, run) : null;
+  const source = listening ?? (planner === "topics_round_v1" ? await createSignalListeningRoundSourceV1(database, run)
     : planner === "topics_definition_v1" ? await createSignalListeningDefinitionSourceV1(database, run)
     : planner === "category_focus_v1" ? await createSignalCategoryFocusSourceV1(database, run)
     : planner === "category_focus_comments_v1" ? await createSignalCategoryFocusCommentsSourceV1(database, run)
     : planner === "position_direction_v1" ? await createSignalPositionDirectionSourceV1(database, run)
     : planner === "study_market_v1" || planner === "study_axes_v1" || planner === "study_motives_v1" ? await createSignalStudySourceV1(database, run)
-    : await createSignalListeningLegacySourceV1(database, run);
+    : await createSignalListeningLegacySourceV1(database, run));
   const unknown = await reconcileListeningDispatchesV1(database, run);
   let spent = run.spent_micro_usd, leaseLost = false, rawMs = 0, dbMs = 0, rawFailures = 0, pricedTokens = 0;
   const heartbeat = setInterval(() => {
@@ -155,9 +155,10 @@ export async function processSignalListeningRunV1(args: {
     return Math.floor(remaining / reservePerRoot()) - (loadedRoots - settledRoots);
   };
   const overCap = () => { if (affordableRoots() < 1) capped = true; return capped; };
+  let stage: Pick<typeof source, "next" | "rewind"> = source;
   const nextSlice = async () => {
     for (;;) {
-      const slice = await source.next(Math.max(1, Math.min(args.page_size, affordableRoots())));
+      const slice = await stage.next(Math.max(1, Math.min(args.page_size, affordableRoots())));
       const items = slice.filter(item => !unknown.blocked.has(item.root_id));
       if (items.length || !slice.length || args.signal?.aborted || leaseLost) {
         loadedRoots += items.length;
@@ -167,27 +168,39 @@ export async function processSignalListeningRunV1(args: {
   };
   const needsRescan = () => (source as { needs_rescan?: () => boolean }).needs_rescan?.() ?? false;
   let receipt!: ListeningStreamReceiptV1;
+  let priorFailures = 0;
   const passes: ListeningStreamReceiptV1[] = [];
   try {
-    // Roots that failed stay pending; two more passes give transient failures another chance.
-    for (let pass = 0; pass < 3; pass++) {
-      receipt = await runListeningStreamV1({ client: metered, max_in_flight: args.max_in_flight, page_size: args.page_size,
-        release_unsent:root=>releaseUnsentListeningDispatch(database,run,root),
-        next: nextSlice, before_send: roots => markListeningDispatchV1(database, run, roots, reservePerRoot()), flush, should_stop: () => leaseLost || overCap(), signal: args.signal });
-      run.pages += receipt.pages;
-      passes.push(receipt);
-      // Another pass serves two cases: roots that failed, and questions that were
-      // waiting for the base answers this pass just wrote. A pass that asked nothing ends the run.
-      if (receipt.stop_reason !== "exhausted" || pass === 2 || !(receipt.roots_failed || needsRescan())) break;
-      source.rewind();
+    // Finish and flush every ordinary page before sending another state for
+    // the same root. Both stages share the lease, receipt, dispatches and cap.
+    const stages = listening?.focus ? [source, listening.focus] : [source];
+    for (stage of stages) {
+      // One failed base answer must not block focus for the rest of a map.
+      // Unknown deliveries remain reserved and excluded by nextSlice.
+      if (stage !== source) priorFailures = receipt.roots_failed;
+      // Roots that failed stay pending; two more passes give transient failures another chance.
+      for (let pass = 0; pass < 3; pass++) {
+        receipt = await runListeningStreamV1({ client: metered, max_in_flight: args.max_in_flight, page_size: args.page_size,
+          release_unsent:root=>releaseUnsentListeningDispatch(database,run,root),
+          next: nextSlice, before_send: roots => markListeningDispatchV1(database, run, roots, reservePerRoot()), flush, should_stop: () => leaseLost || overCap(), signal: args.signal });
+        run.pages += receipt.pages;
+        passes.push(receipt);
+        // Another pass serves two cases: roots that failed, and questions that were
+        // waiting for the base answers this pass just wrote. A pass that asked nothing ends the run.
+        if (receipt.stop_reason !== "exhausted" || pass === 2 || !(receipt.roots_failed || (stage === source && needsRescan()))) break;
+        stage.rewind();
+      }
+      if (receipt.stop_reason !== "exhausted" || leaseLost || args.signal?.aborted) break;
     }
   } finally { clearInterval(heartbeat); }
   // `roots_failed`: roots that ended without an answer. `failed_attempts`: every failure of a root in any pass.
   const totals = summarizeListeningPassesV1(passes);
-  const summary = { ...receipt, ...totals, roots_failed: totals.roots_failed + unknown.blocked.size, roots_per_second: totals.wall_ms ? Math.round(totals.roots_done / (totals.wall_ms / 1000) * 10) / 10 : 0 };
+  const summary = { ...receipt, ...totals, roots_failed: priorFailures + totals.roots_failed + unknown.blocked.size, roots_per_second: totals.wall_ms ? Math.round(totals.roots_done / (totals.wall_ms / 1000) * 10) / 10 : 0 };
   const status = receipt.stop_reason === "fatal" ? "failed" : receipt.stop_reason === "exhausted" ? "completed"
     : leaseLost ? "running" : capped ? "cap_reached" : "running";
-  const stored = { stream: summary, raw_upload_ms: Math.round(rawMs), database_write_ms: Math.round(dbMs), raw_pages_failed: rawFailures,
+  const stored = { stream: summary,
+    ...(stage === listening?.focus && receipt.stop_reason === "exhausted" ? { category_focus: "all_roots_v1" } : {}),
+    raw_upload_ms: Math.round(rawMs), database_write_ms: Math.round(dbMs), raw_pages_failed: rawFailures,
     tokens_per_root: summary.roots_done ? Math.round(summary.input_tokens / summary.roots_done) : null,
     settings: { max_in_flight: args.max_in_flight, page_size: args.page_size } };
   if (status === "running") await releaseSignalListeningRunV1(database, run);

@@ -731,6 +731,16 @@ export async function brandProgress(args: {database:Database;workspace_id:string
   });
 }
 
+// V2 retired generic relevance. Both the projection and the uncached reader
+// use the category answer; retain spam and fall back to V1 where necessary.
+const massRelevance = (result: "mass_outcome" | "result") => `CASE
+  WHEN (${result}.probabilities#>>'{spam,noul}')::double precision>0.7 THEN 'spam'
+  WHEN attributes.category_focus='about' THEN 'relevant'
+  WHEN attributes.category_focus IN ('passing','other_sense') THEN 'unrelated'
+  WHEN (${result}.probabilities#>>'{relevance,noul}')::double precision>0.7 THEN 'relevant'
+  WHEN (${result}.probabilities#>>'{relevance,noul}')::double precision<0.3 THEN 'unrelated'
+  ELSE 'unknown' END`;
+
 const populationSql = (imported = false, definedInterest = false, consolidated = false, membership = false, facetEnabled = false,
   checkedProjectionSource?: boolean, massLabeling = false, scope: SignalConversationSegmentV1 | PopulationScope = "all", includeMemberships = true, massOverview = false, compactProvenance = false, monitoring = false, importFacts = false, building = false) => `WITH source_generation AS MATERIALIZED (
   SELECT generation.id,generation.workspace_id,generation.preparation_run_id,generation.input_snapshot
@@ -771,11 +781,7 @@ const populationSql = (imported = false, definedInterest = false, consolidated =
     ${monitoring && massLabeling ? "trim(mention.language::text) lang," : ""}
     ${massLabeling ? `segment.conversation_segment,attributes.country attribute_country,COALESCE(attributes.category_focus,'undetermined') category_focus,
     ${signalMentionNamesCategoryJoinSqlV1({ workspace: "$1::uuid", root: "mention.id" }).names} names_category,` : ""}
-    ${massOverview ? `CASE WHEN mass_outcome.status='labeled' THEN
-      CASE WHEN (mass_outcome.probabilities#>>'{spam,noul}')::double precision>0.7 THEN 'spam'
-        WHEN (mass_outcome.probabilities#>>'{relevance,noul}')::double precision>0.7 THEN 'relevant'
-        WHEN (mass_outcome.probabilities#>>'{relevance,noul}')::double precision<0.3 THEN 'unrelated' ELSE 'unknown' END
-      ELSE 'unknown' END relevance,(mass_concept.root_id IS NOT NULL) has_concept,` : ""}
+    ${massOverview ? `${massRelevance("mass_outcome")} relevance,(mass_concept.root_id IS NOT NULL) has_concept,` : ""}
     COALESCE(${massLabeling || compactProvenance ? "received.metrics" : "rights.metrics"},false) metrics,
     COALESCE(${massLabeling || compactProvenance ? "received.evidence" : "rights.evidence"},false) evidence
     ${monitoring ? ",COALESCE(received.llm,false) llm" : ""}
@@ -784,7 +790,7 @@ const populationSql = (imported = false, definedInterest = false, consolidated =
   ${massLabeling ? `JOIN signal_mass_labeling_items frozen ON frozen.map_id=$2::uuid AND frozen.workspace_id=$1::uuid AND frozen.root_id=mention.id
     LEFT JOIN signal_mass_labeling_results mass_outcome ON mass_outcome.map_id=frozen.map_id AND mass_outcome.root_id=frozen.root_id
     JOIN signal_mass_labeling_root_segments segment ON segment.map_id=frozen.map_id AND segment.root_id=frozen.root_id AND segment.workspace_id=$1::uuid
-    LEFT JOIN signal_mass_labeling_root_attributes attributes ON attributes.map_id=frozen.map_id AND attributes.root_id=frozen.root_id
+    LEFT JOIN signal_mass_labeling_root_attributes attributes ON attributes.map_id=frozen.map_id AND attributes.root_id=frozen.root_id AND attributes.workspace_id=frozen.workspace_id
     ${signalMentionNamesCategoryJoinSqlV1({ workspace: "$1::uuid", root: "frozen.root_id" }).join}
     ${includeMemberships ? "LEFT JOIN mass_roots_with_concept mass_concept ON mass_concept.root_id=mention.id" : ""}` : ""}
   ${massLabeling || compactProvenance ? "" : "LEFT JOIN root_rights rights ON rights.root_id=mention.id"}` : `SELECT item.canonical_root_id root_id,item.resolution_state,mention.published_at,
@@ -816,11 +822,11 @@ const populationSql = (imported = false, definedInterest = false, consolidated =
       FROM signal_workspace_concept_memberships_read_v1($1::uuid) WHERE workspace_id=$1::uuid AND verdict='belongs'`}
 ), mfp_facets AS MATERIALIZED (
   ${massLabeling ? `SELECT item.workspace_id,item.root_id,item.input_digest,NULL::text labeler_digest,NULL::text entity_context_digest,
-    NULL::jsonb facets,CASE WHEN (result.probabilities#>>'{spam,noul}')::double precision>0.7 THEN 'spam'
-      WHEN (result.probabilities#>>'{relevance,noul}')::double precision>0.7 THEN 'relevant'
-      WHEN (result.probabilities#>>'{relevance,noul}')::double precision<0.3 THEN 'unrelated' ELSE 'unknown' END relevance
+    NULL::jsonb facets,${massRelevance("result")} relevance
     FROM signal_mass_labeling_items item LEFT JOIN signal_mass_labeling_results result
       ON result.map_id=item.map_id AND result.root_id=item.root_id AND result.status='labeled'
+    LEFT JOIN signal_mass_labeling_root_attributes attributes ON attributes.workspace_id=item.workspace_id
+      AND attributes.map_id=item.map_id AND attributes.root_id=item.root_id
     WHERE item.workspace_id=$1::uuid AND item.map_id=$2::uuid`
     : `SELECT f.workspace_id,f.root_id,f.input_digest,f.labeler_digest,f.entity_context_digest,f.facets,f.relevance
       FROM signal_workspace_mention_facets_read_v1($1::uuid) f WHERE f.workspace_id=$1::uuid`}

@@ -1,4 +1,6 @@
 import test from "node:test";
+import { validateSignalListeningPlanV1 } from "./signal-listening";
+import { focusQuestions, listeningFocusSource } from "./signal-listening-focus";
 import assert from "node:assert/strict";
 import { signalCategoryFocusActivationDigestV1, signalCategoryLeavingDigestV1, signalCategoryFocusQuestionV1, signalCategoryFocusStateV1, signalListeningBaseConfigurationV1, SIGNAL_CATEGORY_FOCUS_RULE_V1,
   type SignalCategoryFocusActivationV1 } from "@noisia/query-engine";
@@ -225,4 +227,40 @@ test("a long article the classifier could not answer holds its line only until a
   assert.deepEqual(asked.params, [workspace, map, "3", JSON.stringify(SIGNAL_CATEGORY_FOCUS_RULE_V1), configuration.model, configuration.category]);
   assert.match(whole, /run\.status='completed' AND run\.plan->>'planner'='category_focus_v1' AND run\.plan->>'map_id'=\$2::text AND run\.plan->>'lexicon_revision'=\$3::text AND NOT run\.plan \? 'roots' AND run\.plan->'rule'=\$4::jsonb/u);
   assert.match(whole, /asked\.configuration->>'model'=\$5 AND btrim\(asked\.configuration->>'category'\)=btrim\(\$6\) LIMIT 1$/u);
+});
+
+test("old authorizations never acquire a new stage on retry", () => {
+  const plan = { planner: "listening_v1", map_id: map, configuration_id: config, lexicon_revision: 1, input_usd_per_mtok: 0.042 };
+  assert.deepEqual(validateSignalListeningPlanV1(plan), plan);
+  assert.throws(() => validateSignalListeningPlanV1({ ...plan, category_focus: "other" }), /listening_plan_invalid/);
+  const current = { ...plan, category_focus: "all_roots_v1" };
+  assert.deepEqual(validateSignalListeningPlanV1(current), current);
+});
+
+test("focus reads late terms and replies, skips cached pages and reopens a changed thread", async () => {
+  const configuration = signalListeningBaseConfigurationV1({ category: "Synthetic", lexicon_terms: ["synthetic"], candidate_language: "en", defined_topics: [] });
+  const ctx = { configuration, workspace, map, revision: 4 };
+  const [post, reply] = focusQuestions(configuration);
+  const ids = new Map([[post.question_digest, 8], [reply.question_digest, 9]]);
+  const rows = [
+    { root_id: root(1), ordinal: 1, text: "x ".repeat(1200) + "synthetic", parent: null, cached: "" },
+    { root_id: root(2), ordinal: 2, text: "When?", parent: "New synthetic product", cached: "" },
+  ];
+  const source = listeningFocusSource({ query: async (_: string, params: unknown[]) => {
+    const cursor = Number(params[2]);
+    assert.deepEqual(params, [ctx.workspace, ctx.map, cursor, 1, 4, 8, 9]);
+    return { rows: rows.slice(cursor, cursor + 1) };
+  } } as never, ctx, ids);
+  for (const [i, question] of [post, reply].entries()) {
+    const [item] = await source.next(1);
+    assert.ok(item);
+    assert.equal(item.questions[0]?.question_digest, question.question_digest);
+    assert.match(String(item.request.state), /synthetic/);
+    rows[i]!.cached = item.input_digest.slice(7);
+  }
+  source.rewind();
+  assert.deepEqual(await source.next(1), []);
+  rows[1]!.parent = "Another synthetic product";
+  source.rewind();
+  assert.deepEqual((await source.next(1)).map(item => item.root_id), [rows[1]!.root_id]);
 });

@@ -1,3 +1,4 @@
+import { SIGNAL_STUDY_PARENT_TEXT_SQL_V1 } from "./signal-focus-input";
 import { marketLanguage, type StudyLanguage } from "./study-book/language";
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
@@ -915,7 +916,7 @@ type SourceRow = { root_id: string; input_digest: string; text: string; parent?:
  * where the importer keeps it: no column of the mention holds it yet. Only a comment has one: on a post the same field
  * repeats the post itself. A comment is any of the names the importer keeps for one, the ones the monitoring reads.
  */
-export const SIGNAL_STUDY_PARENT_TEXT_SQL_V1 = "CASE WHEN mention.content_type IN('comment','comments','comentario','comentarios') THEN NULLIF(btrim(mention.raw_metadata#>>'{row,context}'),'') END";
+export { SIGNAL_STUDY_PARENT_TEXT_SQL_V1 };
 /**
  * The statement of that part. Many comments reply to the same publication, and the lexicon was read against the
  * publication again for each of them, page after page: on a real brand, 50,127 comments under 10,998 publications, and

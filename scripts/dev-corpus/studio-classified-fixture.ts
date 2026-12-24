@@ -9,7 +9,7 @@ import { massLabelingStudyInterestDigestV1 } from "../../infrastructure/db/signa
 import { compileSignalListeningConfigurationV1, entityContextDigestV1 } from "../../packages/query-engine/src/index";
 type PoolClient = Parameters<typeof seed>[0];
 
-export async function populate(client: PoolClient, scale: number, cold = false, shortVoices = false) {
+export async function populate(client: PoolClient, scale: number, cold = false, shortVoices = false, legacyRelevance = true) {
   assert.equal(process.env.GITHUB_ACTIONS, "true");
   assert.equal(process.env.NOISIA_MFP_PG_CI, "true");
   assert.equal((await client.query("SELECT current_database() db")).rows[0].db,"noisia_mfp_ci");
@@ -179,8 +179,8 @@ export async function populate(client: PoolClient, scale: number, cold = false, 
     SELECT call,run,w,'typesafe','jev-1.13.0','sync',call::text,asset,'{}','[]','settled',0,0,asset,'fixture',2,true,current_date,'UTC'
     FROM labeled WHERE n<=$1`,[Math.round(275000*scale)]);
   await q(`INSERT INTO signal_mass_labeling_results(workspace_id,map_id,root_id,run_id,call_id,status,probabilities)
-    SELECT w,mp,root,run,call,'labeled','{"spam":{"noul":0.1},"relevance":{"noul":0.9},"voice":{"choice":"individual","noul":0.9},"trigger_barrier":{"choice":"trigger","probabilities":{"trigger":0.9}},"promotion":{"noul":0.1}}'
-    FROM labeled WHERE n<=$1`,[Math.round(275000*scale)]);
+    SELECT w,mp,root,run,call,'labeled','{"spam":{"noul":0.1},"relevance":{"noul":0.9},"voice":{"choice":"individual","noul":0.9},"trigger_barrier":{"choice":"trigger","probabilities":{"trigger":0.9}},"promotion":{"noul":0.1}}'::jsonb - $2::text[]
+    FROM labeled WHERE n<=$1`,[Math.round(275000*scale),legacyRelevance ? [] : ['relevance','spam']]);
   const interests=Array.from({length:5},(_,n)=>({key:"study"+n,name:"Subject "+n,definition:"Synthetic subject "+n,active:true}));
   await q(`INSERT INTO signal_mass_labeling_study_policies(workspace_id,revision,category,lexicon_terms,candidate_language,
     interests,lexicon_provenance,created_by_user_id) SELECT w,1,'Synthetic',ARRAY['synthetic'],'en',$1,'analyst',actor FROM cuts`,[JSON.stringify(interests)]);
