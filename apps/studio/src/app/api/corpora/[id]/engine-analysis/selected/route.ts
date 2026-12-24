@@ -341,6 +341,8 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     const snapshotLabel = `Pre-engine selected lenses · ${new Date().toISOString().slice(0, 16).replace("T", " ")}`;
     const snapshot = await createCorpusSnapshot({
       corpusId: corpus.id,
+      brandId: corpus.brandId,
+      themeId: corpus.themeId,
       label: snapshotLabel,
       kind: "manual",
       userId: session.appUser.id

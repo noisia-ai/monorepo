@@ -1,3 +1,4 @@
+import { readPersistedIntelligence } from "@noisia/db/studio-studies";
 import { and, asc, desc, eq, gte, ilike, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
 
 import {
@@ -555,7 +556,7 @@ export async function getTbAnalysisForCorpus(
     .limit(1);
 
   if (!analysis) return null;
-  const persistedIntelligence = await loadPersistedIntelligence(analysis.id);
+  const persistedIntelligence = await loadPersistedIntelligence(corpusId, analysis.id);
   const analysisWithPersistedIntelligence = {
     ...analysis,
     metaJson: mergePersistedIntelligence(analysis.metaJson, persistedIntelligence)
@@ -746,161 +747,9 @@ export async function getTbAnalysisForCorpus(
   };
 }
 
-type PersistedInsightRow = {
-  insight_id: string;
-  kind: string;
-  title: string;
-  summary: string;
-  finding_ids: string[] | null;
-  data_basis: string[] | null;
-  source_breakdown: unknown;
-  evidence_quotes: string[] | null;
-  confidence: string;
-};
-
-type PersistedOpenSignalRow = {
-  signal_id: string;
-  title: string;
-  signal_type: string;
-  why_it_matters: string;
-  tags: string[] | null;
-  evidence_count: number;
-  source_breakdown: unknown;
-  evidence_quotes: string[] | null;
-  confidence: string;
-};
-
-type PersistedStrategicOpportunityRow = {
-  opportunity_id: string;
-  title: string;
-  decision: string;
-  why_now: string;
-  level: string;
-  source_mix: string[] | null;
-  related_finding_ids: string[] | null;
-  evidence_summary: string;
-  what_to_do: string;
-  success_signal: string;
-  confidence: string;
-};
-
-type PersistedActionStudioRow = {
-  action_id: string;
-  target_team: string;
-  kind: string;
-  title: string;
-  finding_ids: string[] | null;
-  primary_finding_id: string | null;
-  rationale: string;
-  action_text: string;
-  suggested_channel: string | null;
-  suggested_format: string | null;
-  success_signal: string;
-  estimated_effort: string;
-  estimated_impact: string;
-  confidence: string;
-  priority_rank: number;
-};
-
-async function loadPersistedIntelligence(tbAnalysisId: string) {
-  const [insights, openSignals, strategicOpportunities, actionStudio] = await Promise.all([
-    pool.query<PersistedInsightRow>(
-      `
-        SELECT
-          insight_id,
-          kind,
-          title,
-          summary,
-          finding_ids,
-          data_basis,
-          source_breakdown,
-          evidence_quotes,
-          confidence
-        FROM tb_insights
-        WHERE tb_analysis_id = $1
-        ORDER BY position ASC, created_at ASC
-      `,
-      [tbAnalysisId]
-    ),
-    pool.query<PersistedOpenSignalRow>(
-      `
-        SELECT
-          signal_id,
-          title,
-          signal_type,
-          why_it_matters,
-          tags,
-          evidence_count,
-          source_breakdown,
-          evidence_quotes,
-          confidence
-        FROM tb_open_signals
-        WHERE tb_analysis_id = $1
-        ORDER BY position ASC, created_at ASC
-      `,
-      [tbAnalysisId]
-    ),
-    pool.query<PersistedStrategicOpportunityRow>(
-      `
-        SELECT
-          opportunity.opportunity_id,
-          opportunity.title,
-          opportunity.decision,
-          opportunity.why_now,
-          opportunity.level,
-          opportunity.source_mix,
-          COALESCE((
-            SELECT array_agg(finding.finding_id ORDER BY link.position, finding.finding_id)
-            FROM tb_opportunity_findings link
-            INNER JOIN tb_findings finding ON finding.id = link.finding_id
-            WHERE link.opportunity_id = opportunity.id
-              AND finding.tb_analysis_id = opportunity.tb_analysis_id
-          ), ARRAY[]::text[]) AS related_finding_ids,
-          opportunity.evidence_summary,
-          opportunity.what_to_do,
-          opportunity.success_signal,
-          opportunity.confidence
-        FROM tb_strategic_opportunities opportunity
-        WHERE opportunity.tb_analysis_id = $1
-        ORDER BY opportunity.position ASC, opportunity.created_at ASC
-      `,
-      [tbAnalysisId]
-    ),
-    pool.query<PersistedActionStudioRow>(
-      `
-        SELECT
-          action.action_id,
-          action.target_team,
-          action.kind,
-          action.title,
-          COALESCE((
-            SELECT array_agg(finding.finding_id ORDER BY link.position, finding.finding_id)
-            FROM tb_action_findings link
-            INNER JOIN tb_findings finding ON finding.id = link.finding_id
-            WHERE link.action_id = action.id
-              AND finding.tb_analysis_id = action.tb_analysis_id
-          ), ARRAY[]::text[]) AS finding_ids,
-          primary_finding.finding_id AS primary_finding_id,
-          action.rationale,
-          action.action_text,
-          action.suggested_channel,
-          action.suggested_format,
-          action.success_signal,
-          action.estimated_effort,
-          action.estimated_impact,
-          action.confidence,
-          action.priority_rank
-        FROM tb_action_studio action
-        LEFT JOIN tb_findings primary_finding
-          ON primary_finding.id = action.primary_finding_id
-         AND primary_finding.tb_analysis_id = action.tb_analysis_id
-        WHERE action.tb_analysis_id = $1
-        ORDER BY action.priority_rank ASC, action.created_at ASC
-      `,
-      [tbAnalysisId]
-    )
-  ]);
-
+async function loadPersistedIntelligence(corpusId: string, tbAnalysisId: string) {
+  const { insights, openSignals, strategicOpportunities, actionStudio } =
+    await readPersistedIntelligence(pool, corpusId, tbAnalysisId);
   return {
     emergingPatterns: insights.rows.map((row) => ({
       pattern_id: row.insight_id,
