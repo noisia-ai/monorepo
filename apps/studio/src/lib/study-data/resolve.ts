@@ -221,15 +221,12 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
     const time=data.columns.find(c=>(c.type==="month" || c.type==="date") &&
       (!spec || c.name===(spec.encoding.time ?? spec.encoding.label) ||
         spec.type==="heatmap" && (c.name===spec.encoding.x || c.name===spec.encoding.y)));
-    // A previous-period row can be aligned beyond the last current
-    // observation. Keep the historical value available to explicit queries.
+    // Only trim comparison rows beyond the collection window. A month
+    // with zero mentions is still part of the observed calendar.
     const monthly=time?.type==="month" && data.base.label==="conversacion_recolectada" &&
       data.columns.some(c=>c.name==="anterior") && (!spec || spec.encoding.value==="mentions");
     if(monthly) {
-      const end=rows.reduce((last,row)=>{
-        const date=row[time.name];
-        return date && typeof date==="object" && typeof row.mentions==="number" && row.mentions>0 && date.k>last ? date.k:last;
-      },"");
+      const end=data.base.period.to.slice(0,7);
       rows=rows.filter(row=>{
         const date=row[time.name];
         return date && typeof date==="object" && date.k<=end;
