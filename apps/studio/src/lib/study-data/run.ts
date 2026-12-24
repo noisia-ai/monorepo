@@ -18,6 +18,7 @@ export const rowLimitMessage="Acota el periodo o selecciona un motivo para ver h
 export const snapshotAction="Acota el periodo o pide menos elementos.";
 const messages:Record<string,string>={
   cita_no_capturable:"No se puede mostrar esta cita. Elige otra cita.",
+  mapa_reemplazado:"Se reemplazó el mapa de la marca. Crea un estudio con el nuevo mapa.",
   acceso_denegado:"No tienes acceso a este estudio o a esta marca.",
   entrada_invalida:"Revisa los campos, los límites y las claves locales de la consulta.",
   filtro_no_disponible:"Ese filtro no está disponible en este corte. Usa el periodo original y revisa las claves y los cortes disponibles.",

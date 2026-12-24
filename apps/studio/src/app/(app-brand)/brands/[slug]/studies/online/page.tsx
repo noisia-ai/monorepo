@@ -168,7 +168,7 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
             history.some(u=>u.name==="apertura" && u.pending?.includes("unidad_incompleta"))
               ? await openingReferences(ctx,draft) : undefined;
           const pending=incomplete?["revision_incompleta"]:state==="failed"?
-            (last?.pending ?? []).filter(code=>["acceso_denegado","estudio_incompleto","unidad_incompleta",
+            (last?.pending ?? []).filter(code=>["mapa_reemplazado","acceso_denegado","estudio_incompleto","unidad_incompleta",
               "revision_incompleta","falta_plan","falta_hallazgos","proveedor_no_disponible"].includes(code)):
             done || state==="approval"?currentPending(last,head,history,opening):state==="paused"?
             ["limitReached",...boundedNotes(last?.pending ?? [])]:

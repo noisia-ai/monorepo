@@ -163,7 +163,7 @@ async function mapPeriod(db: PoolClient, s: StudyScope, ctx: Context, session?: 
 
 export async function studyPeriod(db: PoolClient, s: StudyScope, ctx: Context, session?: PeriodSession) {
   if (!s.study) deny();
-  if (ctx.start && ctx.end) return { from: ctx.start, to: ctx.end };
+  // Explicit dates still need the session’s current root permissions.
   return (await mapPeriod(db, s, ctx, session)).period;
 }
 

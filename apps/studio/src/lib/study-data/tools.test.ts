@@ -56,7 +56,7 @@ function fixture() {
     if (sql.includes("workspace.status workspace_status")) return rows({workspace_status:"active",brand_status:"active",
       actor_status:p[1]==="blocked"?"suspended":"active",user_type:actor.userType,primary_role:actor.primaryRole});
     if (sql.includes("JOIN users u ON u.id")) return p[0]==="workspace" && p[1]==="brand" && p[2]==="org"?rows({}):rows();
-    if (sql.includes("st.cut->>")) return p[3]==="study"?rows({name:"Marca sintética",today:"2026-03-31",countries:source.countries,market:source.market,map:"map",mapVersion:source.mapVersion,
+    if (sql.includes("st.cut->>")) return p[3]==="study"?rows({name:"Marca sintética",today:"2026-03-31",countries:source.countries,market:source.market,currentMap:"map",map:"map",mapVersion:source.mapVersion,
       start:source.undated?null:"2026-01-01",end:source.undated?null:"2026-03-31",timezone:"UTC"}):rows();
     if (sql.includes("s.projection,s.interests")) return rows({interests:[]});
     if (sql.includes("q.snapshot->>'text' AS text") && source.excerpt)

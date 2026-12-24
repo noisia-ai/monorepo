@@ -69,10 +69,11 @@ export type StudyView=ReturnType<typeof present>
  | {kind:"clipStatus";state:import("@noisia/db/study-publication").ClipState}
  | {kind:"download";format:"pdf"|"pptx"|"clip";file:string};
 
-export type StudyFailure="chromium"|"printError"|"presentationError"|"conflict"|"database"|"invalidEdit"|"service";
+export type StudyFailure="mapa_reemplazado"|"chromium"|"printError"|"presentationError"|"conflict"|"database"|"invalidEdit"|"service";
 export function reportStudyFailure(error:unknown,op:StudyCommand["op"],team:boolean){
   const code=typeof error==="object" && error!==null && "code" in error?String(error.code):"";
-  const reason:StudyFailure=error instanceof Error && error.message==="chromium_unavailable"?"chromium":
+  const reason:StudyFailure=error instanceof Error && error.message==="mapa_reemplazado"?"mapa_reemplazado":
+    error instanceof Error && error.message==="chromium_unavailable"?"chromium":
     error instanceof Error && error.message==="invalid_print"?"printError":
     error instanceof Error && error.message==="invalid_presentation"?"presentationError":
     code==="23505"?"conflict":/^(?:[0-9A-Z]{5}|ECONNREFUSED|ETIMEDOUT|ECONNRESET)$/.test(code)?"database":

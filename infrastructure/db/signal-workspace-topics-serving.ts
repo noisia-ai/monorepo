@@ -2206,7 +2206,11 @@ export async function loadSignalWorkspaceMentionsV1(args: SignalWorkspaceMention
 // Internal worker entry. Never request another embedding. Replay the original
 // ordering receipt and fail if the signed-in reader would see a different cut.
 export type ExportSelection=(client:PoolClient,map:string|null,sql:string,params:unknown[])=>Promise<void>;
-export async function readMentionCut(args: SignalWorkspaceMentionsArgsV1 & {rootKeysOnly?:boolean}, sink?: ExportSelection, order?:string): Promise<SignalWorkspaceMentionsResultV1 | null> {
+export async function readMentionCut(args: SignalWorkspaceMentionsArgsV1 & {
+  rootKeysOnly?:boolean;
+  // Server-only resolver. Native generation, authorization and evidence stay current.
+  studyMap?:(db:PoolClient,current:string)=>Promise<string>;
+}, sink?: ExportSelection, order?:string): Promise<SignalWorkspaceMentionsResultV1 | null> {
   const request = mentionsRequest(args);
   const text=request.filters.search_query;
   const neighbors=text ? (await queryNeighbors(sink?{...args,embed:undefined}:args,text,order??request.cursor?.order) ?? []) : [];
@@ -2231,8 +2235,10 @@ export async function readMentionCut(args: SignalWorkspaceMentionsArgsV1 & {root
     // Country and «about the category» are read from what is kept per mention of the map the brand is served from.
     // The list of every mention is not tied to a map, so the map is looked up here; without one there is nothing to filter by.
     const wantsAttributes = Boolean(args.with_attributes || args.topic || request.filters.countries || request.filters.category_focus);
-    const attributeMapId = !wantsAttributes ? null : ctx.mass_labeling?.id ?? (await signalWorkspaceFeatureEnabledV1({queryable:client,workspace_id:access.workspace_id,feature:"mass_labeling"})
+    const servingMapId = !wantsAttributes ? null : ctx.mass_labeling?.id ?? (await signalWorkspaceFeatureEnabledV1({queryable:client,workspace_id:access.workspace_id,feature:"mass_labeling"})
       ? (await loadMassLabelingServingContextV1(client, access.workspace_id))?.map.id ?? null : null);
+    const attributeMapId = servingMapId && args.studyMap ? await args.studyMap(client,servingMapId) : servingMapId;
+    if (attributeMapId && !mentionUuid.test(attributeMapId)) return fail("workspace_mentions_request_invalid",422);
     const kept = attributeMapId ? await loadSignalMentionAttributeStateV1(client, { workspace_id: access.workspace_id, map_id: attributeMapId }) : null;
     if (!attributeMapId) { const { countries: _countries, category_focus: _focus, ...plain } = request.filters; request.filters = plain; }
     // Resolve public topic handles inside the same authorized snapshot as the list.
@@ -2243,7 +2249,7 @@ export async function readMentionCut(args: SignalWorkspaceMentionsArgsV1 & {root
     if (attributeMapId && (args.with_attributes || args.topic)) {
       const { signalListeningEditsInternalsV1: edits } = await import("./signal-listening-edits");
       const { listeningWords, mapHandle } = await import("./signal-listening-public");
-      const map = await edits.finalMap(client, access.workspace_id);
+      const map = await edits.finalMap(client, access.workspace_id,args.studyMap ? attributeMapId : null);
       if (map && map.base_map_id === attributeMapId) {
         let selected: string | undefined;
         for (const item of map.catalog) {

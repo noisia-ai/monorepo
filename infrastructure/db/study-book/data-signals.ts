@@ -1,9 +1,9 @@
 import type { PoolClient } from "pg";
 import { signalMentionKeptConditionSqlV1 } from "../signal-mention-attributes-store";
 import { receivedImports } from "../signal-workspace-topics-serving";
-import { focusLabels, mapAttributesJoin, voiceCut, type Filters } from "./data-corpus";
+import { conversationCut, focusLabels, mapAttributesJoin, voiceCut, type Filters } from "./data-corpus";
 import { mentionPage } from "./data-mentions";
-import { requireMap, scoped, unsupported, type Database, type StudyScope } from "./data-scope";
+import { requireMap, scoped, unsupported, type Context, type Database, type StudyScope } from "./data-scope";
 
 type Group = "mes" | "red" | "consulta";
 type ReviewFilters = Filters & {
@@ -12,18 +12,20 @@ type ReviewFilters = Filters & {
 };
 
 // Match the canonical population of corpus.total, without its comparison period.
-async function population(db: PoolClient, s: StudyScope, map: string, timezone: string, f: Filters) {
+async function population(db: PoolClient, s: StudyScope, map: string, ctx: Context, f: Filters) {
+  const {timezone}=ctx;
+  const conversation=conversationCut(ctx.currentMap!==map);
   const params: unknown[] = [s.workspace, map, timezone, f.periodo.from, f.periodo.to,
     f.red ?? null, f.idioma ?? null, f.pais ?? null];
   const bind = (value: unknown) => "$" + params.push(value);
   const voice = await voiceCut(db, s, map, f.voz, bind);
-  const focus = signalMentionKeptConditionSqlV1({ country: "attr.country", category_focus: "r.category_focus",
+  const focus = signalMentionKeptConditionSqlV1({ country: "attr.country", category_focus: conversation.focus,
     names_category: "r.names_category" }, { category_focus: focusLabels(f.foco) });
   const from = `FROM signal_studio_roots r
     JOIN signal_mass_labeling_items item USING(workspace_id,root_id)
-    ${mapAttributesJoin} ${voice.join}`;
+    ${mapAttributesJoin} ${conversation.join} ${voice.join}`;
   const where = `r.workspace_id=$1 AND item.map_id=$2 AND r.metrics AND r.llm
-    AND r.conversation_segment='conversation' AND ${voice.where} AND ${focus ?? "true"}
+    AND ${conversation.where} AND ${voice.where} AND ${focus ?? "true"}
     AND r.published_at>=($4::date::timestamp AT TIME ZONE $3)
     AND r.published_at<(($5::date+1)::timestamp AT TIME ZONE $3)
     AND ($6::text IS NULL OR lower(r.platform)=lower($6)) AND ($7::text IS NULL OR r.lang=$7)
@@ -41,7 +43,7 @@ export function readSignals<K extends "engagement" | "sentiment">(database: Data
   f: Filters, group: Group, metric: K) {
   return scoped(database, s, async (db, ctx) => {
     const map = await requireMap(db, s, ctx);
-    const { params, bind, from, where } = await population(db, s, map, ctx.timezone, f);
+    const { params, bind, from, where } = await population(db, s, map, ctx, f);
     const key = { mes: "to_char(r.published_at AT TIME ZONE $3,'YYYY-MM')",
       red: "coalesce(nullif(trim(r.platform),''),'Web')", consulta: "coalesce(q.source,'sin_consulta')" };
     if (!Object.hasOwn(key, group)) unsupported();
@@ -88,7 +90,7 @@ type Month = { month: string; mentions: number; stars: number | null };
 export function readReviews(database: Database, s: StudyScope, f: ReviewFilters) {
   return scoped(database, s, async (db, ctx) => {
     const map = await requireMap(db, s, ctx);
-    const { params, bind, from, where } = await population(db, s, map, ctx.timezone, f);
+    const { params, bind, from, where } = await population(db, s, map, ctx, f);
     const { app_o_lugar, tienda, estrellas, texto } = f;
     if (estrellas!==undefined && (!Number.isInteger(estrellas) || estrellas<1 || estrellas>5)) unsupported();
     const title = bind(app_o_lugar ?? null), store = bind(tienda ?? null);

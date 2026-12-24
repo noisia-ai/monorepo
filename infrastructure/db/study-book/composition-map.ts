@@ -1,6 +1,6 @@
 import type { Pool } from "pg";
 import { refreshQueuedTopicFacts } from "../signal-topic-refresh";
-import { studioMap } from "../signal-workspace-topics-serving";
+import { studyMapReady } from "./study-map";
 import { transaction, type Scope } from "./composition-revisions";
 import { scoped, requireMap } from "./data-scope";
 
@@ -9,7 +9,7 @@ import { scoped, requireMap } from "./data-scope";
 // marker or read stale roots to get past the rights check.
 export async function prepareRecoveryMap(pool: Pool, s: Scope) {
   const ready = await scoped(pool,s,async (db,ctx) =>
-    !!ctx.map && !!await studioMap(db,s.workspace,ctx.map));
+    !!ctx.map && await studyMapReady(db,s.workspace,ctx.map,ctx.currentMap));
   if (ready) return true;
   // Recheck the processing capability before asking for a rebuild. A change
   // in effective rights can invalidate the digest without leaving a marker.
@@ -17,7 +17,6 @@ export async function prepareRecoveryMap(pool: Pool, s: Scope) {
     await db.query(`INSERT INTO signal_studio_pending(workspace_id)
       SELECT workspace_id FROM signal_studies st
       WHERE st.workspace_id=$1 AND st.id=$2
-        AND NOT EXISTS (SELECT FROM signal_studio_maps m WHERE m.workspace_id=$1 AND m.map_id<>st.base_map_id)
         AND NOT EXISTS (SELECT FROM signal_studio_pending WHERE workspace_id=$1 AND NOT coverage)`,
       [s.workspace,s.study]);
   });

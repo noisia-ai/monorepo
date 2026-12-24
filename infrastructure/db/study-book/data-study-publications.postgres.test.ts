@@ -4,7 +4,7 @@ import test from "node:test";
 import type { Pool } from "pg";
 import { studyPublication } from "../study-publication";
 import { publishedStudyRows } from "../study-revisions";
-import { revisionStore } from "./composition-revisions";
+import { publishFixture } from "./publication.fixture";
 
 test("two publications in one brand retain separate grants, revisions, stories and downloads", {
   skip: process.env.NOISIA_MFP_PG_CI !== "true" || process.env.GITHUB_ACTIONS !== "true",
@@ -37,28 +37,7 @@ test("two publications in one brand retain separate grants, revisions, stories a
         name,methodology,subject,cut,status,step,cap_micro_usd,output,completed_at)
         SELECT $1,w,mp,cfg,1,'Study','{}','{}','{}','completed','published',1,'{}',now() FROM cuts WHERE slot=1`, [study]);
     }
-    async function publish(study: string, base: number) {
-      const title = study + "-" + base;
-      const { id } = await revisionStore(pool, { ...team, study }).save({
-        base, document: { version: "study-agent-v1", edition: { markets: ["MX"] } },
-        key: randomUUID(), input: { title }, reason: "plan", origin: "turno",
-      });
-      const resolved = { page: { title }, stories: { stories: [{ title }] } };
-      const snapshot = Buffer.from(JSON.stringify(resolved));
-      const edition = {
-        snapshot, fingerprint: createHash("sha256").update(snapshot).digest("hex"),
-        manifest: { kit: "study-agent-v1", theme: "resolved", recipe: [], html: null,
-          document: title, language: "es-MX", version: 3 },
-      };
-      const spec = { study, id, resolved, pdf: Buffer.from("%PDF-" + title),
-        pptx: Buffer.concat([Buffer.from([80,75,3,4]), snapshot]) };
-      const cmd = { op: "publish" as const, edition, spec };
-      assert.equal((await studyPublication(pool, team, cmd))?.kind, "done");
-      const link = await studyPublication(pool, team, { op: "share", study, email });
-      assert.ok(link?.kind === "link");
-      assert.equal((await studyPublication(pool, team, cmd))?.kind, "done");
-      return { token: link.token, spec };
-    }
+    const publish=(study:string,base:number)=>publishFixture(pool,team,email,study,base);
     const rows = [a,b,randomUUID()].map(id => ({ id, status: "completed" }));
     const visible = async () => (await publishedStudyRows(pool, team, rows)).map(row => row.id);
     const story = (study: string) => createHash("sha256").update(JSON.stringify(["story",study])).digest("hex").slice(0,32);

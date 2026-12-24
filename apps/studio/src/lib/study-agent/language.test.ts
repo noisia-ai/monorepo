@@ -34,7 +34,9 @@ test("the same unit session and edition survive a handoff between opposite UI la
         actor_status:"active",user_type:"noisia_internal",primary_role:"analyst"}]};
       if (sql.includes("JOIN users u ON u.id"))return {rowCount:1};
       if (sql.includes("st.cut->>"))return {rows:[{language,countries:["MX"],today:"2026-12-21",
-        start:"2026-01-01",end:"2026-12-01"}]};
+        map:"map",currentMap:"map",start:"2026-01-01",end:"2026-12-01"}]};
+      if (sql.includes("s.projection,s.interests"))return {rows:[{interests:[]}]};
+      if (sql.includes("bool_and"))return {rows:[{ok:true}]};
       if (/^(?:BEGIN|COMMIT|ROLLBACK|SET LOCAL)/.test(sql))return {rows:[]};
       throw Error("unexpected query");
     }};

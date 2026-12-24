@@ -1214,15 +1214,16 @@ test("only an automatic spending pause can accept Continue", async () => {
   assert.deepEqual(sent, [{request:"continue",expected:"one"}]);
 });
 
-test("B.6b · a denied tool ends the unit, preserves its receipt and stops the sweep", async t => {
+for (const code of ["acceso_denegado","mapa_reemplazado"])
+test(code+" ends the unit, preserves its receipt and stops the sweep", async t => {
   const logs:unknown[][]=[];
   t.mock.method(console,"warn",(...args:unknown[])=>logs.push(args));
   const state=transport([first,tool("estudio__motivos"),idle]);
-  state.args.execute=async()=>({error:true,data:{estado:"validacion",codigo:"acceso_denegado"}});
+  state.args.execute=async()=>({error:true,data:{estado:"validacion",codigo:code}});
   const u=unit("hallazgos");
   const result=await stages.runStage(u,[],stageIO(async()=>({paused:(await managedTurn(state.args)).estado==="pausa"})));
   assert.equal(result?.status,"failed");
-  assert.deepEqual(result.pending,["acceso_denegado"]);
+  assert.deepEqual(result.pending,[code]);
   assert.equal(result.actual,30000);
   assert.equal(recoveryStart({...u,...result,actual:"30000"}),undefined);
   assert.equal(stages.unitState({...u,...result,actual:"30000"}),"failed");

@@ -110,7 +110,7 @@ function connection(rows, head) {
           sandbox_mode,
         });
       }
-      return result({ language: "es-MX", enabled: true, map:"current" });
+      return result({ language: "es-MX", enabled: true, currentMap:"current", map:"current" });
     },
   };
   return db;

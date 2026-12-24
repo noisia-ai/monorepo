@@ -275,7 +275,7 @@ const validationCodes = new Set([
   "no_disponible",
   "composicion_en_curso",
   "herramienta",
-  "acceso_denegado",
+  "acceso_denegado", "mapa_reemplazado",
   "turno_distinto",
   "study_forbidden",
 ]);
