@@ -15,10 +15,10 @@ export function teamScope(actor:Actor,scope:Scope):StudyScope {
 export async function session(ctx:StudyDataContext) {
   const s = teamScope(ctx.actor,ctx.scope);
   return scoped(ctx.database,s,async (db,info)=>{
-    const period=s.study ? await studyPeriod(db,s,info) : {
+    const period=s.study ? await studyPeriod(db,s,info,ctx) : {
       from:new Date(Date.parse(info.today)-29*86400000).toISOString().slice(0,10),to:info.today
     };
-    return {s,db:ctx.database,info,locale:info.language ?? ctx.locale ?? "en-US",period};
+    return {s,db:ctx.database,periodScope:ctx.scope,info,locale:info.language ?? ctx.locale ?? "en-US",period};
   });
 }
 export type Session = Awaited<ReturnType<typeof session>> & {ref:string; internal:Record<string,unknown>};

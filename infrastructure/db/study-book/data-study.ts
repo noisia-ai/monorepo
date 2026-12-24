@@ -124,30 +124,53 @@ export async function answerCut(db: PoolClient,s: StudyScope,bind: (v: unknown)=
   return { joins,where,direction,brand,probability: withMotive ? "membership.probability" : "score.confidence" };
 }
 
-// The same authorized map and civil timezone back both the edition and fixed readers.
-async function mapPeriod(db:PoolClient,s:StudyScope,ctx:Context,map:string) {
-    const counts = (await db.query<{ok: boolean; first: string|null; last: string|null}>(`SELECT
-      bool_and(coalesce(r.metrics AND r.llm,false)) ok,
-      min((r.published_at AT TIME ZONE $3)::date)::text first,max((r.published_at AT TIME ZONE $3)::date)::text last
-      FROM signal_mass_labeling_items i LEFT JOIN signal_studio_roots r USING(workspace_id,root_id)
-      WHERE i.workspace_id=$1 AND i.map_id=$2`,[s.workspace,map,ctx.timezone])).rows[0];
-    if (!counts?.ok) deny();
-    const from=ctx.start ?? counts.first,to=ctx.end ?? counts.last;
-    if(!from || !to || from>to) unsupported("periodo");
-    return {period:{from,to},first:counts.first,last:counts.last};
+// Tool calls share the server-owned scope object, never a caller-supplied session ID.
+// The roots are rebuilt with signal_studio_maps. Its row version also changes on
+// rebuilds of the same map. Authorization and studioMap rights checks run on every call.
+type PeriodSession = { scope: object; database: Database };
+type Bounds = { first: string | null; last: string | null };
+const periods = new WeakMap<object, { database: Database; key: string; bounds: Promise<Bounds> }>();
+
+async function readBounds(db: PoolClient, s: StudyScope, ctx: Context, map: string): Promise<Bounds> {
+  const counts = (await db.query<{ok: boolean; first: string|null; last: string|null}>(`SELECT
+    bool_and(coalesce(r.metrics AND r.llm,false)) ok,
+    min((r.published_at AT TIME ZONE $3)::date)::text first,max((r.published_at AT TIME ZONE $3)::date)::text last
+    FROM signal_mass_labeling_items i LEFT JOIN signal_studio_roots r USING(workspace_id,root_id)
+    WHERE i.workspace_id=$1 AND i.map_id=$2`,[s.workspace,map,ctx.timezone])).rows[0];
+  if (!counts?.ok) deny();
+  return { first: counts.first, last: counts.last };
 }
 
-export async function studyPeriod(db:PoolClient,s:StudyScope,ctx:Context){
-  if(!s.study)deny();
-  if(ctx.start && ctx.end)return {from:ctx.start,to:ctx.end};
-  return (await mapPeriod(db,s,ctx,await requireMap(db,s,ctx))).period;
+async function mapPeriod(db: PoolClient, s: StudyScope, ctx: Context, session?: PeriodSession) {
+  const map = await requireMap(db, s, ctx);
+  const key = JSON.stringify([s.organization, s.brand, s.workspace, s.actor, s.study, map,
+    ctx.mapVersion, ctx.timezone, ctx.start, ctx.end]);
+  const hit = session && ctx.mapVersion ? periods.get(session.scope) : undefined;
+  const pending = hit && hit.database === session?.database && hit.key === key
+    ? hit.bounds : readBounds(db, s, ctx, map);
+  if (session && ctx.mapVersion && pending !== hit?.bounds) {
+    periods.set(session.scope, { database: session.database, key, bounds: pending });
+    // Share concurrent reads, but never retain a denied or failed scan.
+    void pending.catch(() => {
+      if (periods.get(session.scope)?.bounds === pending) periods.delete(session.scope);
+    });
+  }
+  const bounds = await pending;
+  const from = ctx.start ?? bounds.first, to = ctx.end ?? bounds.last;
+  if (!from || !to || from > to) unsupported("periodo");
+  return { map, period: { from, to }, ...bounds };
 }
 
-export async function readStudy(database: Database,s: StudyScope,monthly=false) {
+export async function studyPeriod(db: PoolClient, s: StudyScope, ctx: Context, session?: PeriodSession) {
+  if (!s.study) deny();
+  if (ctx.start && ctx.end) return { from: ctx.start, to: ctx.end };
+  return (await mapPeriod(db, s, ctx, session)).period;
+}
+
+export async function readStudy(database: Database, s: StudyScope, monthly=false, periodScope?: object) {
   return scoped(database,s,async (db,ctx)=>{
     if (!s.study) deny();
-    const map = await requireMap(db,s,ctx);
-    const {period,first,last}=await mapPeriod(db,s,ctx,map);
+    const {map,period,first,last}=await mapPeriod(db,s,ctx,periodScope && {scope:periodScope,database});
     const result = await db.query(`SELECT subject,output FROM signal_studies WHERE workspace_id=$1 AND id=$2 AND base_map_id=$3`,
       [s.workspace,s.study,map]);
     const output = projectStudyOutput(result.rows[0]?.output,result.rows[0]?.subject);
