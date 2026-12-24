@@ -85,6 +85,10 @@ export function gateNotes(findings: Finding[], slides: { id: string }[], locale:
 export function boundedNotes(notes: string[]) {
   return [...new Set(notes.map((s) => s.trim().slice(0, 200)).filter(Boolean))].slice(0, 50);
 }
+export function missingChapter(doc: Draft) {
+  return doc.plan.chapters.find(c => !doc.page.slides.some(slide=>slide.chapter===c.id));
+}
+
 export function currentPending(
   last: { name?: string; revision: number; pending?: string[] } | undefined,
   head: { revision: number; document?: unknown; pending?: string[] } | undefined,

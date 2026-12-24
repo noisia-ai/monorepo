@@ -30,6 +30,7 @@ const bundle = await build({
     const router={replace:href=>window.calls.push(href),push:href=>window.calls.push(href)};
     const open=async()=>{window.calls.push("open");throw Error("projection")};
     const act=async cmd=>{
+      if(window.stopped)return {kind:"agent",study:"synthetic",state:"failed",pending:[window.stopped]};
       if(window.composed)return {kind:"agent",study:"synthetic",expected:"stamp",state:"done",revision:1,page:syntheticResolvedPage};
       if(window.photos){
         if(cmd.op==="photo"){
@@ -92,6 +93,21 @@ for (const engine of [chromium, webkit]) {
     await page.goto("https://studio.example.test" + path + "#" + "x".repeat(43));
     await page.addScriptTag({ content: bundle.outputFiles[0].text });
     return page;
+  }
+  for (const width of [390, 1440]) {
+    test("B.6b incomplete studies stay with the team " + engine.name() + " " + width, async t => {
+      const page = await load(t, base, width);
+      await page.evaluate(() => {
+        window.stopped = "acceso_denegado";
+        window.show("client");
+      });
+      const notice = page.getByText(/Revisa los permisos y el mapa/);
+      assert.equal(await notice.count(), 0);
+      await page.evaluate(() => window.show("pause"));
+      await notice.waitFor({timeout:5000});
+      assert.equal(await page.getByRole("button",{name:/Publicar|Continuar|Reiniciar/}).count(),0);
+      assert.deepEqual(await page.evaluate(()=>window.calls),[]);
+    });
   }
   test("Publish is the primary action for a composed study " + engine.name(), async t => {
     const p = await load(t, base, 1440);

@@ -738,6 +738,71 @@ test("migrated study references and readers on a classified synthetic brand",{
     await assert.rejects(getRefs(pool,{...s,study:undefined},[entry.ref_id]));
     await assert.rejects(putRef(pool,s,{...entry,ref_id:"q_000000000002",snapshot:{body:"x".repeat(262144)}}));
     assert.equal(Number((await before()).refs),Number(baseline.refs)+1);
+    await t.test("sweep resumes a real chapter with the same five authorized data tools",async t=>{
+      const {ledger}=await import("./composition-units");
+      const {sweepStudyUnits}=await import(new URL("study-agent/recovery.ts",studio).href);
+      const {runTool}=await import(new URL("study-agent/compose.ts",studio).href);
+      for(const flag of ["NOISIA_AGENT_ENABLED","NOISIA_AGENT_STUDIES_ENABLED"]){
+        const prev=process.env[flag];
+        process.env[flag]="true";
+        t.after(()=>{if(prev===undefined)delete process.env[flag];else process.env[flag]=prev});
+      }
+      const study=await variant(output);
+      const book=ledger(pool,{...s,study});
+      const options={thread:digest(study),version:4,mode:"tools" as const,language:"es-MX" as const,
+        limits:{cap:20000,turn:10000},next:()=>({name:"capitulo-c2",eta:480,instruction:"synthetic"})};
+      const one=await book.claim({...options,request:"start"});
+      assert.ok(one);
+      const calls=[
+        ["estudio.motivos",{estudio}],["estudio.cruce",{estudio,dimensiones:["mes","motivo"],medida:"mentions"}],
+        ["menciones.buscar",{texto:"synthetic",orden:"fecha",limite:3}],["topicos.direccion",{}],["estudio.motivo_por_capa",{estudio}],
+      ] as const;
+      const request={...ctx,actor:{...actor,primaryRole:"noisia_admin"},scope:{...ctx.scope,studyId:study}};
+      const expected=await Promise.all(calls.map(([name,input])=>runTool(request,name,input,digest(name))));
+      await book.finish(one,"done",1000,undefined,["unidad_incompleta"]);
+      await client.query("UPDATE study_agent_units SET finished_at=now()-interval '3 minutes' WHERE key=$1",[one.key]);
+      const received:unknown[]=[];
+      try{
+        // A later classification write dirties the projection via the real trigger.
+        await client.query("UPDATE signal_mass_labeling_root_attributes SET country=country WHERE workspace_id=$1",[s.workspace]);
+        await assert.rejects(runTool(request,"estudio.motivos",{estudio},digest(study)),{code:"acceso_denegado"});
+        const {prepareRecoveryMap}=await import("./composition-map");
+        await assert.rejects(prepareRecoveryMap(pool,{...s,study,brand:randomUUID()}),/acceso_denegado/);
+        await assert.rejects(prepareRecoveryMap(pool,{...s,study,team:false}),/acceso_denegado/);
+        await sweepStudyUnits(pool,async (_db:Pool,resumed:typeof ctx,start:object)=>{
+          if(resumed.scope.studyId!==study)return;
+          const two=await book.claim({...options,request:"wake",...start});
+          if(two?.attempt!==2)return;
+          for(const [name,input] of calls){
+            const turn=digest([two.key,name]);
+            received.push(await runTool({...resumed,turn},name,input,"unit:"+turn).catch((e:Error & {code?:string})=>e.code));
+          }
+          await book.finish(two,"done",1000);
+        });
+        assert.deepEqual(received.map(r=>typeof r==="string"?r:"ok"),calls.map(()=>"ok"));
+        assert.deepEqual(received,expected);
+        const rows=await book.state();
+        assert.equal(rows.length,2);
+        // A late denial from the first lease cannot stop a newer attempt.
+        await book.denyRecovery(one);
+        assert.equal((await book.state()).at(-1)?.status,"done");
+        const two=rows.at(-1)!;
+        await client.query("UPDATE study_agent_units SET finished_at=now()-interval '3 minutes' WHERE key=$1",[two.key]);
+        let denials=0;
+        for(let n=0;n<2;n++)await sweepStudyUnits(pool,async (_db:Pool,resumed:typeof ctx)=>{
+          if(resumed.scope.studyId!==study)return;
+          denials++;
+          await runTool({...resumed,actor:{...resumed.actor,status:"suspended"}},"estudio.motivos",{estudio},digest(study));
+        });
+        const stopped=(await book.state()).at(-1)!;
+        assert.equal(denials,1);
+        assert.equal(stopped.status,"failed");
+        assert.ok(stopped.pending?.includes("acceso_denegado"));
+        assert.equal(stopped.actual,two.actual);
+        await assert.rejects(runTool({...request,actor:{...actor,status:"suspended"}},"estudio.motivos",
+          {estudio},digest(study)),/acceso_denegado/);
+      }finally{await refreshMap()}
+    });
     await t.test("ten equivalent Analyst questions leave one immutable brand reference",async()=>{
       const {analystMetric}=await import(new URL("agent-tools/insights/metric.ts",studio).href);
       const scope={...ctx.scope,studyId:undefined};

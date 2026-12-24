@@ -31,7 +31,7 @@ for(const reason of ["tool_limit","unidad_incompleta"]) test("A1 · "+reason+" r
     assert.ok(result.pending.includes(reason));
     rows.push({...u,actual:String(result.actual),status:"done",pending:result.pending});
     const next=units.planUnit(rows,draft,1,{...options,rules:[]});
-    assert.equal(next?.name,attempt<3?"historias":"listo");
+    assert.equal(next?.name,attempt<3?"historias":undefined);
     if(attempt<3)assert.ok(JSON.parse(next!.instruction).pendientes.includes(reason));
   }
 });
@@ -109,7 +109,7 @@ for (const name of ["plan","hallazgos","revision","historias","listo"]) test("V2
   for(let n=1;n<=3;n++){
     rows.push({...unit(name,n),status:"done",pending:["proveedor_no_disponible"]});
     const next=units.planUnit(rows,partial,1,{...options,rules:[]});
-    if(n<3 || name==="plan" || name==="hallazgos"){
+    if(n<3){
       assert.equal(next?.name,name);
       assert.ok(next?.rotate);
       assert.deepEqual(JSON.parse(next.instruction).pendientes,["proveedor_no_disponible"]);
@@ -120,7 +120,7 @@ test("V2 · no empty prerequisites even after repeated exhausted tool budgets",(
   for(const name of ["plan","hallazgos"]){
     const rows=previous(name);
     for(let n=1;n<=4;n++)rows.push({...unit(name,n),status:"done",pending:["unidad_incompleta","falta_"+name]});
-    assert.equal(units.nextStage(rows,name==="plan"?undefined:{...doc,findings:undefined})?.name,name);
+    assert.equal(units.nextStage(rows,name==="plan"?undefined:{...doc,findings:undefined}),undefined);
     assert.notEqual(units.nextStage(rows,doc)?.name,name);
   }
 });
@@ -179,4 +179,28 @@ test("tool failures never echo a client message into Studio logs",async t=>{
   t.mock.method(console,"error",(...args:unknown[])=>logs.push(args));
   toolFailure(Error("private customer body"));
   assert.doesNotMatch(JSON.stringify(logs),/private customer/);
+});
+
+test("B.6b · an exhausted chapter cannot advance into a later stage",()=>{
+  const name="capitulo-"+doc.plan.chapters[0]!.id;
+  const rows=previous(name);
+  const partial=fixture();
+  partial.page.slides=partial.page.slides.filter(s=>s.chapter!==name.slice(9));
+  for(let n=1;n<=3;n++){
+    rows.push({...unit(name,n),status:"done",pending:["unidad_incompleta"]});
+    assert.equal(units.nextStage(rows,partial)?.name,n===3?undefined:name);
+  }
+});
+
+test("B.6b · older sweeps cannot restart a missing chapter after skipping ahead",()=>{
+  const partial=fixture();
+  const name="capitulo-"+partial.plan.chapters[0]!.id;
+  partial.page.slides=partial.page.slides.filter(s=>s.chapter!==name.slice(9));
+  const rows=previous(name);
+  for(let n=1;n<=3;n++)rows.push({...unit(name,n),status:"done",pending:["unidad_incompleta"]});
+  rows.push({...unit("cierre"),status:"done"});
+  assert.equal(units.nextStage(rows,partial),undefined);
+  rows.push({...unit("listo"),status:"done"});
+  assert.deepEqual(units.studyProgress(rows,partial).filter(r=>r.status==="current"),
+    [{label:"chapter",number:1,status:"current"}]);
 });

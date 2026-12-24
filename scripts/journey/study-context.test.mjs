@@ -69,6 +69,7 @@ function connection(rows, head) {
           user_type: "noisia_internal",
           primary_role: "noisia_admin",
         });
+      if (sql.includes("FROM public.signal_studio_maps s")) return result({interests:[]});
       if (sql.includes("FROM study_agent_units WHERE study_id")) return result(...structuredClone(rows));
       if (sql.includes("SELECT id,revision,document")) return head ? result(head) : result();
       if (sql.includes("FROM study_agent_sessions")) return result();
@@ -109,7 +110,7 @@ function connection(rows, head) {
           sandbox_mode,
         });
       }
-      return result({ language: "es-MX", enabled: true });
+      return result({ language: "es-MX", enabled: true, map:"current" });
     },
   };
   return db;

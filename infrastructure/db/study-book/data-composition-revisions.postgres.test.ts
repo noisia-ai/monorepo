@@ -614,6 +614,41 @@ test(
         assert.equal((await chatChanges(pool, s, base)).moreChanges, false);
         await assert.rejects(async () => chatChanges(pool, { ...s, team: false }, base));
       });
+      const interrupted = async (study:string,age:number,reason:string,count=1)=>{
+        await client.query(`INSERT INTO signal_studies(id,workspace_id,base_map_id,configuration_id,lexicon_revision,
+          name,methodology,subject,cut,status,step,cap_micro_usd,output,completed_at)
+          SELECT $1,w,mp,cfg,1,'Synthetic recovery','{}','{}','{}','completed','published',1,'{}',now()
+          FROM cuts WHERE slot=1`,[study]);
+        const b=ledger(pool,{...s,study});
+        const options={...opts,thread:digest(study),next:()=>({name:"hallazgos",instruction:"synthetic",eta:1})};
+        let u=await b.claim(options);
+        for(let i=0;i<count;i++){
+          assert.ok(u);
+          await b.finish(u,"done",0,undefined,[reason]);
+          if(i+1<count)u=await b.claim({...options,request:"next",expected:u.key});
+        }
+        assert.ok(u);
+        await client.query("UPDATE study_agent_units SET finished_at=now()-make_interval(mins=>$2) WHERE key=$1",[u.key,age]);
+        return {b,u,options};
+      };
+      await regression("newest interruption first",async()=>{
+        const ids:string[]=Array.from({length:3},()=>randomUUID()).sort();
+        for(const [i,id] of ids.entries())await interrupted(id,6-i,"unidad_incompleta");
+        const found=(await interruptedStudies(pool)).map(r=>r.study).filter(id=>ids.includes(id));
+        assert.deepEqual(found,ids.reverse());
+        const cursor=(await interruptedStudies(pool)).find(r=>r.study===ids[0])!;
+        assert.deepEqual((await interruptedStudies(pool,cursor)).map(r=>r.study).filter(id=>ids.includes(id)),ids.slice(1));
+      });
+      for(const [reason,count] of [["unidad_incompleta",3],["acceso_denegado",1]] as const)
+        await regression("stop "+reason,async()=>{
+          const study=randomUUID(),{b,u,options}=await interrupted(study,4,reason,count);
+          const last=(await b.state()).at(-1)!;
+          assert.equal(last.status,"failed");
+          assert.ok(last.pending?.includes(reason));
+          assert.ok(!(await interruptedStudies(pool)).some(row=>row.study===study));
+          for(const request of ["wake","next"] as const)
+            assert.equal(await b.claim({...options,expected:u.key,request}),undefined);
+        });
       assert.deepEqual(failures, []);
     } finally {
       client.release();
