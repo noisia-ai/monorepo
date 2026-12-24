@@ -1,0 +1,28 @@
+name: Install Studio browsers
+description: Restore binaries for the installed Playwright release and provision Linux libraries
+runs:
+  using: composite
+  steps:
+    - id: playwright
+      shell: bash
+      run: |
+        version=$(node -p 'require("playwright/package.json").version')
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@v4
+      with:
+        path: ~/.cache/ms-playwright
+        key: studio-browsers-ubuntu-24.04-${{ runner.arch }}-pw-${{ steps.playwright.outputs.version }}-chromium-webkit
+    - name: Install browser libraries
+      shell: bash
+      run: |
+        # The hosted Azure mirror stalled before any browser download.
+        # Use the Ubuntu archive for this disposable runner, including the
+        # journey's office and video libraries. Keep APT signature checks.
+        if [[ -f /etc/apt/apt-mirrors.txt ]]; then
+          sudo sed -i 's|http[s]*://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' /etc/apt/apt-mirrors.txt
+        fi
+        pnpm exec playwright install-deps chromium webkit
+    - name: Ensure both browser revisions are installed
+      shell: bash
+      # Playwright checks its markers and fills a missing/partial cache.
+      run: pnpm exec playwright install chromium webkit

@@ -3,6 +3,7 @@ on:
   pull_request:
     branches: [develop, main]
     paths:
+      - ".github/actions/studio-browsers/**"
       - "apps/studio/**"
       - "apps/studio/src/lib/study-*/**"
       - "scripts/study-browser/**"
@@ -15,6 +16,7 @@ on:
       - ".github/workflows/studio-ui.yml"
       - "package.json"
       - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
 
 permissions:
   contents: read
@@ -24,7 +26,7 @@ concurrency:
 
 jobs:
   gallery:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
@@ -38,7 +40,7 @@ jobs:
           node-version: 20
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium webkit
+      - uses: ./.github/actions/studio-browsers
       # The frame budget is per animation frame. A simultaneous gallery
       # compile or another browser taking a screenshot can stall the CPU.
       - name: Measure story frames without competing browser suites

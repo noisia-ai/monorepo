@@ -12,7 +12,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Keep this job id: the Studio build runs the compiled router tests here.
   verify:
+    name: build-and-check
     timeout-minutes: 25
     runs-on: ubuntu-latest
     steps:
@@ -53,6 +55,7 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      - run: node --test scripts/ci/*.test.mjs
       - run: pnpm dev:corpus:check
       - run: node --test --import tsx scripts/eval/*.test.mjs scripts/eval/*.test.ts
       - run: pnpm exec tsc --project scripts/eval/tsconfig.json
@@ -60,7 +63,6 @@ jobs:
       - run: pnpm exec tsc --project scripts/providers/tsconfig.json
       - run: pnpm typecheck
       - run: pnpm lint
-      - run: pnpm test
       - name: Studio production build
         # Build-time placeholders exercise route collection without any live
         # service credential or database connection. Runtime secrets stay in Railway.
@@ -90,3 +92,35 @@ jobs:
           docker tag "$image" pgvector/pgvector:pg16
           pnpm data-os:local-smoke
           pnpm data-os:validate-local-smoke
+
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Release rehearsal checks both origin/develop and the PR commit.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+
+  gate:
+    name: verify
+    needs: [verify, tests]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require build, checks and every unit suite
+        env:
+          BUILD: ${{ needs.verify.result }}
+          TESTS: ${{ needs.tests.result }}
+        run: test "$BUILD" = success && test "$TESTS" = success
