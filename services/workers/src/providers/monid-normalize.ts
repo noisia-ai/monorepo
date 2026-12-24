@@ -1,3 +1,4 @@
+import { monidCountry, monidLanguage } from "@noisia/db/monid-labels";
 import type { ConnectorMention } from "@noisia/db";
 
 export type RecordData = Record<string, unknown>;
@@ -62,7 +63,7 @@ function absolute(value: string | undefined, anchor: number) {
   return Number.isFinite(time) ? new Date(time).toISOString() : undefined;
 }
 
-export type Parent = { id: string; url?: string; activity: number };
+export type Parent = { id: string; url?: string; activity: number; country?: string };
 export function normalizeMonid(
   raw: RecordData,
   platform: string,
@@ -130,6 +131,7 @@ export function normalizeMonid(
   if (!url && platform === "youtube") url = "https://www.youtube.com/watch?v=" + encodeURIComponent(id);
   if (!url && platform === "tiktok" && name)
     url = "https://www.tiktok.com/@" + encodeURIComponent(name) + "/video/" + encodeURIComponent(id);
+  const text = field(row, "text", "desc", "caption", "body", "full_text", "content", "description", "summary", "title") ?? "";
   return {
     id,
     platform,
@@ -139,12 +141,9 @@ export function normalizeMonid(
     thread: parent?.id ?? id,
     url: url && /^https?:\/\//i.test(url) ? url : undefined,
     title: field(row, "title"),
-    text:
-      field(row, "text", "desc", "caption", "body", "full_text", "content", "description", "summary", "title") ?? "",
-    language: field(row, "language", "lang", "captionLanguage", "text_language", "comment_language"),
-    country:
-      field(row, "region", "country", "authorRegion", "author_region", "user_region", "userRegion") ??
-      field(author, "region", "country"),
+    text,
+    language: monidLanguage(row, text),
+    country: monidCountry(row),
     likes: metric(
       stats,
       "like_count",

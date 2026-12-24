@@ -1,5 +1,6 @@
 import {sourceActor,sourceBudgetAllows,replacedSourceApproval,sentSourcePageBefore} from "./source-authority";
 import {catalog,type Network,latest,summarize,type SourceStep,type Plan as SourcePlan} from "./source-discovery";
+import {samplingLanguage} from "./source-market";
 import {briefCollection} from "./brief-collection";
 import { ingestionErrorCode, refreshIngestion } from "./continuous-ingestion";
 import {businessFeature} from "./noisia-features";
@@ -18,6 +19,7 @@ type Authority={
   fingerprint:string; enterprise:boolean; start:Date; end:Date; previous:Date|null; interrupted:Date|null; history:Date|null; revision:number;
   rights:string; expiry:Date; tariff:number; price:string; tranche:string; cycle:Date; reset:Date;
   request_limit:string; delivery_limit:string; byte_limit:string; window_limit:number; parallelism:number;
+  markets:unknown;
   definition:string; zone:string; cadence:string; auto_actor:string|null; auto_until:Date|null;daily_grant:string|null;brief:string|null;
 };
 type DailyPlan={revision:string;version:number;terms:string[];backup:boolean;language:string};
@@ -139,6 +141,10 @@ async function authority(db:PoolClient,s:Scope,query:string,mode:Mode,write:bool
       least(c.expires_at,b.effective_to,t.retain_until,t.effective_to,l.effective_to,g.effective_to) expiry,
       a.tariff_revision tariff,a.page_micro_usd price,a.tranche_micro_usd tranche,
       a.cycle_start cycle,a.cycle_end reset,a.request_limit,a.delivery_limit,a.byte_limit,a.window_limit,a.parallelism,
+      (SELECT rev.answers->'markets' FROM brand_engagement_brief_revisions rev
+        JOIN brand_engagements e ON e.id=rev.engagement_id AND e.brand_id=w.brand_id
+        WHERE rev.id=coalesce(c.source_revision_id,q.origin_reference_id)
+          AND e.status='approved' AND e.approved_revision=rev.revision AND a.provider='monid') markets,
       q.definition_hash definition,q.timezone zone,q.cadence,coalesce(grant_row.actor_id,c.auto_actor) auto_actor,coalesce(c.daily_until,c.auto_until) auto_until,c.daily_grant,coalesce(c.source_revision_id,q.origin_reference_id) brief
     `+targets(superseded)+`
     JOIN signal_connector_connections c ON c.workspace_id=w.id AND c.organization_id=w.organization_id
@@ -572,6 +578,7 @@ export async function scheduleConnectors(pool:Pick<Pool,"connect"|"query">) {
 }
 function inputOf(a:Authority,r:Run):ConnectorInput {
   const step=r.source_step;
+  const language=a.provider==="monid" ? samplingLanguage(a.markets,step?.language??r.daily_plan?.language??"") : "";
   const project=step?.network??a.project;
   // The immutable brief revision is already sealed on source and daily runs.
   // Resolve it here so previously queued probes keep their original seal.
@@ -580,6 +587,7 @@ function inputOf(a:Authority,r:Run):ConnectorInput {
     ? {...(project==="maps"?{location}:{}),...(step.comments?{comments:step.comments}:{})}
     : project==="maps" && location ? {...a.filters,location} : a.filters;
   return {windowAnchor:r.quoted_at.toISOString(),provider:a.provider,format:a.format,syntax:a.syntax,query:step?.term??r.daily_plan?.terms[r.daily_term]??a.query,project,filters,backup:step?.backup??r.daily_plan?.backup,cacheable:!!step,
+    ...(/^[a-z]{2}$/.test(language)?{language}:{}),
     fingerprint:a.fingerprint,enterprise:a.enterprise,axis:a.provider!=="monid" && a.enterprise && r.mode==="incremental"?"collectedAt":"publishedAt",
     cursor:r.cursor_private,from:r.from_at.toISOString(),until:r.until_at.toISOString(),publishedFrom:r.daily_grant?r.from_at.toISOString():a.start.toISOString(),
     publishedUntil:r.daily_grant?r.until_at.toISOString():new Date(Math.min(+r.until_at,+a.end)).toISOString()};
@@ -773,7 +781,7 @@ export async function settleConnector(pool:Pick<Pool,"connect"|"query">,held:Res
       // Keep paid rows even on a cycle. Never issue another POST for a previous cursor.
       next=null;
     }
-    const body=connectorPart(page.rows,r.page===0?r.business_key:null,a.provider,r.source_step?.language??r.daily_plan?.language);
+    const body=connectorPart(page.rows,r.page===0?r.business_key:null,a.provider,held.input.language);
     const digest=createHash("sha256").update(body).digest("hex");
     await db.query(`INSERT INTO signal_connector_pages(workspace_id,run_id,page,attempt_id,cursor_hash,digest,body,expires_at,row_count)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,[scope.workspace,r.id,r.page,token,cursorHash(r.cursor_private),digest,body,a.expiry,page.rows.length]);

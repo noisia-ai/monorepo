@@ -15,6 +15,7 @@ export const options = z
 
 type Context = {
   q: string;
+  language?: string;
   start: string;
   end: string;
   last: string;
@@ -74,13 +75,14 @@ export const recipes: Record<string, { posts: Recipe; comments?: Recipe; reviews
   },
   x: {
     posts: recipe(
-      route(3960, "everyinfra", "/twitter/search", "page_token", ({ q, start, end }) => ({
-        keyword: q + " since:" + start + " until:" + end,
+      route(3960, "everyinfra", "/twitter/search", "page_token", ({ q, start, end, language }) => ({
+        keyword: q + (language ? " lang:" + language : "") + " since:" + start + " until:" + end,
         sort: "latest",
         limit: 100,
       })),
-      route(76000, "apify", "/apidojo/tweet-scraper", "single", ({ q, start, end }) => ({
+      route(76000, "apify", "/apidojo/tweet-scraper", "single", ({ q, start, end, language }) => ({
         searchTerms: [q],
+        ...(language && { tweetLanguage: language }),
         sort: "Latest",
         start,
         end,
@@ -119,8 +121,12 @@ export const recipes: Record<string, { posts: Recipe; comments?: Recipe; reviews
   },
   news: {
     posts: recipe(
-      route(800, "everyinfra", "/google_news/search", "single", (c) => ({ keyword: news(c), limit: 20 })),
-      route(200, "litescrape", "/google/news", "single", (c) => ({ q: news(c), limit: 100 }), "queryParams"),
+      route(800, "everyinfra", "/google_news/search", "single", (c) => ({
+        keyword: news(c), limit: 20, ...(c.language && { language: c.language }),
+      })),
+      route(200, "litescrape", "/google/news", "single", (c) => ({
+        q: news(c), limit: 100, ...(c.language && { hl: c.language }),
+      }), "queryParams"),
       7,
     ),
   },
@@ -165,6 +171,7 @@ export function prepareRequest(i: ConnectorInput) {
   const age = (Date.parse(i.windowAnchor!) - Date.parse(i.from)) / day;
   const args = target.build({
     q: i.query.trim(),
+    language: i.language,
     start: isoDay(state.start),
     end: isoDay(end),
     last: isoDay(end - 1),

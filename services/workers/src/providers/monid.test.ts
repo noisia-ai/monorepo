@@ -641,3 +641,115 @@ test("a late vocabulary trial cannot undo a human restoration or consume another
   assert.deepEqual(latest(c).terms,["Nube"]);
   assert.ok(!nextSteps(plan,[{id:"late",status:"failed",reason:"transport",step:trial}]).some(s=>s.term==="Alba"));
 });
+
+test("market language follows primary and backup searches without narrowing country", async () => {
+  const { prepareRequest } = await import("./monid-recipes");
+  const market = { ...input, language: "es" };
+  const body = (project: string, backup = false) => {
+    const params = prepareRequest({ ...market, project, backup }).body.input;
+    return (params.body ?? params.queryParams)!;
+  };
+  assert.equal(body("x").keyword, "synthetic lang:es since:2026-12-01 until:2026-12-02");
+  assert.equal(body("x", true).tweetLanguage, "es");
+  assert.equal(body("news").language, "es");
+  assert.equal(body("news", true).hl, "es");
+  for (const network of ["x", "news", "tiktok", "instagram", "facebook", "youtube", "maps"]) {
+    for (const backup of [false, true]) {
+      if (backup && ["facebook", "youtube", "maps"].includes(network)) continue;
+      assert.doesNotMatch(JSON.stringify(body(network, backup)), /country|region|"gl"|place_country/iu);
+    }
+  }
+  const { adapter } = mock();
+  assert.notEqual(adapter.requestKey!(market), adapter.requestKey!({ ...market, language: "fr" }));
+  assert.equal(adapter.supports({ ...market, language: "es place_country:MX" }), false);
+});
+
+test("Monid labels use provider language, text and geographic evidence only", async () => {
+  const { normalizeMonid } = await import("./monid-normalize");
+  const text = "La comida estuvo deliciosa y el servicio fue excelente";
+  for (const [platform, fields, language, country] of [
+    ["x", { lang: "en-US", user: { legacy: { location: "Madrid, España" } } }, "en", "ES"],
+    ["x", { place: { country_code: "ar" }, author: { location: "México" } }, "es", "AR"],
+    ["x", { author: { location: "somewhere on earth" }, lang: "und" }, "es", undefined],
+    ["facebook", { page: { location: { country: "United States" } } }, "es", "US"],
+    ["news", { publisher: { countryCode: "mx" }, language: "Spanish" }, "es", "MX"],
+    ["news", { source: { country: "Portugal" }, text: "This is a great restaurant with excellent food" }, "en", "PT"],
+    ["instagram", { location: { address: { country: "México" } } }, "es", "MX"],
+    ["youtube", { channel: { country: "Japan" }, defaultAudioLanguage: "ja" }, "ja", "JP"],
+    ["tiktok", { author_region: "BR", comment_language: "pt-BR" }, "pt", "BR"],
+    ["maps", { text: "👍", region: "unknown", country: "ZZ" }, undefined, undefined],
+    ["x", { place: { full_name: "Lima, Perú" } }, "es", "PE"],
+    ["x", { author: { location: { location: "Paris, France" } } }, "es", "FR"],
+    ["facebook", { page_country_code: "CO" }, "es", "CO"],
+    ["news", { "source country": "Chile" }, "es", "CL"],
+    ["x", { lang: "zh-Hant", author: { location: "Portland, OR" } }, "zh", undefined],
+  ] satisfies [string, Record<string, unknown>, string | undefined, string | undefined][]) {
+    const row = normalizeMonid({ id: "fixture", date, text, ...fields }, platform, Date.parse(until))!;
+    assert.deepEqual([row.language, row.country], [language, country], platform);
+  }
+});
+
+test("Maps keeps place country through replay, independently of the search location", async () => {
+  const m = mock(
+    done({ places: [{ place_id: "p", country_code: "ES" }, { place_id: "q" }] }),
+    done({ reviews: [{ review_id: "a", date, text: "La comida estuvo deliciosa y el servicio fue excelente" }] }),
+    done({ reviews: [{ review_id: "b", date, text: "La comida estuvo deliciosa y el servicio fue excelente" }] }),
+  );
+  const opts = { ...input, project: "maps", cacheable: true, filters: { location: "México" } };
+  const { pages, rows } = await m.run(opts);
+  assert.deepEqual(rows.map(r => [r.language, r.country]), [["es", "ES"], ["es", undefined]]);
+  const replay = await m.adapter.fetch({ ...opts, replay: pages[0]!.archive });
+  assert.equal(replay.cursor, pages[0]!.cursor);
+  const old = await m.adapter.fetch({ ...input, replay: { rows: [{ ...rows[0]!, language: undefined }] } });
+  assert.equal(old.rows[0]?.language, "es");
+});
+
+test("synthetic market mix: 4098 worldwide rows, actual query and returned labels by network", async () => {
+  const { samplingLanguage } = await import("@noisia/db/source-market");
+  const language = samplingLanguage("México", "en-US");
+  const counts = { es: 590, en: 1650, ja: 302, zh: 185, pt: 117, id: 78, fr: 77, de: 365 };
+  const languages = Object.entries(counts).flatMap(([lang, n]) => Array<string>(n).fill(lang));
+  const networks = { x: 3364, facebook: 388, news: 190, instagram: 141, youtube: 15 };
+  assert.equal(languages.length, networks.x);
+  assert.equal(Object.values(networks).reduce((sum, n) => sum + n, 0), 4098);
+  const measured: Record<string, number[]> = {};
+  for (const [project, total] of Object.entries(networks)) {
+    const fixture = Array.from({ length: total }, (_, i) => {
+      const country = i === 0 ? undefined : ["MX", "AR", "US", "ES"][i % 4];
+      return {
+        id: String(i), date, lang: project === "x" ? languages[i] : undefined,
+        text: project === "facebook" && i === 1 ? "This is a great restaurant with excellent food"
+          : "La comida estuvo deliciosa y el servicio fue excelente",
+        ...({
+          x: { author: { location: country } }, facebook: { page: { country } },
+          news: { source: { country } }, instagram: { location: { country_code: country } },
+          youtube: { channel: { country } },
+        }[project]),
+      };
+    });
+    const requests: Record<string, string>[] = [];
+    const adapter = monidConnector(key, {
+      sleep: async () => {},
+      send: async ({ init }) => {
+        const args = JSON.parse(String(init.body)).input.body;
+        requests.push(args);
+        // Only the simulated search service filters. A reply in another language must survive ingestion.
+        const filter = /\blang:([a-z]{2})\b/u.exec(args.keyword ?? "")?.[1];
+        const results = filter ? fixture.filter(row => row.lang === filter) : fixture;
+        return Response.json({ status: "COMPLETED", output: { results }, cost: { value: 0 } });
+      },
+    });
+    const { rows } = await adapter.fetch({ ...input, project, language });
+    measured[project] = [rows.length, rows.filter(r => r.language === "es").length,
+      rows.filter(r => r.language).length, rows.filter(r => r.country).length];
+    assert.equal(requests.length, 1);
+    assert.doesNotMatch(JSON.stringify(requests), /country|region|"gl"/u);
+    if (project === "x") assert.match(requests[0]!.keyword!, / lang:es /u);
+    if (project === "news") assert.equal(requests[0]!.language, "es");
+    assert.deepEqual(new Set(rows.map(r => r.country)), new Set(["MX", "AR", "US", "ES", undefined]));
+  }
+  assert.deepEqual(measured, {
+    x: [590, 590, 590, 589], facebook: [388, 387, 388, 387], news: [190, 190, 190, 189],
+    instagram: [141, 141, 141, 140], youtube: [15, 15, 15, 14],
+  });
+});
