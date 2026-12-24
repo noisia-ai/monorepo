@@ -246,7 +246,7 @@ test("network labels use the edition language without changing selectors",()=>{
   }
 });
 
-test("a monthly comparison ends with the last observed current count, not a previous-only zero",()=>{
+test("a monthly comparison excludes rows aligned beyond the collection window",()=>{
   const refs=structuredClone(syntheticRefs),months=refs.q_000000000003;
   months.columns.push({name:"anterior",type:"integer",role:"measure",format:"entero",unit:"mentions"});
   for(const r of months.rows)r.anterior=0;
@@ -256,4 +256,22 @@ test("a monthly comparison ends with the last observed current count, not a prev
   assert.equal(line.table.rows.length,3);
   assert.deepEqual(line.table.rows[0]!.mentions,{value:350,text:"350"});
   assert.equal(line.table.rows[0]!.anterior,null);
+});
+
+for (const empty of [false,true]) test(empty ? "an empty collection keeps every calendar month" :
+  "an observed zero at the end of collection is not an extra comparison month",()=>{
+  const refs=structuredClone(syntheticRefs),months=refs.q_000000000003;
+  months.columns.push({name:"anterior",type:"integer",role:"measure",format:"entero",unit:"mentions"});
+  for (const row of months.rows) {
+    row.anterior=23;
+    if (empty) row.mentions=0;
+  }
+  months.rows[2]!.mentions=0;
+  months.rows.push({mes:{k:"2026-04",l:"abril"},mentions:0,anterior:89});
+  months.total_rows++;
+  const line=resolve(refs,{...syntheticDocument,stories:undefined}).page.slides[5]!.blocks[0]!.chart!;
+  assert.equal(line.table.rows.length,3);
+  assert.deepEqual(line.table.rows[2]!.mentions,{value:0,text:"0"});
+  assert.deepEqual(line.table.rows[2]!.anterior,{value:23,text:"23"});
+  assert.equal(months.rows.length,4);
 });
