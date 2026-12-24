@@ -14,6 +14,7 @@ export type ConnectorInput = {
   checkpoint?:(cursor:ConnectorRecovery)=>Promise<void>;
   provider: string; format: string; syntax: string; query: string; project: string;
   filters: Record<string,unknown>; enterprise: boolean; fingerprint: string;
+  language?: string;
   windowAnchor?: string;
   from: string; until: string; publishedFrom: string; publishedUntil: string;
   axis: "publishedAt" | "collectedAt"; cursor: string | null;
@@ -25,7 +26,7 @@ export type ConnectorMention = {
   sentiment?:string; likes?:number; comments?:number; thread?:string;
 };
 // The part needed to apply another local date window. Never retain the raw provider response.
-export type ConnectorArchive = {rows:ConnectorMention[];places?:string[];next?:string|number};
+export type ConnectorArchive = {rows:ConnectorMention[];places?:string[];placeCountries?:[string,string][];next?:string|number};
 export type ConnectorPage = { archive?:ConnectorArchive; rows:ConnectorMention[]; delivered:number; bytes:number; cursor:string|null;
   microUsd?:string; retryAfterSeconds?:number; outcome?:'server'|'rate'; skipped?:number };
 export type ConnectorAdapter = {

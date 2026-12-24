@@ -1,3 +1,4 @@
+import { monidCountry, monidLanguage } from "@noisia/db/monid-labels";
 import { createHash } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ConnectorAdapter, ConnectorInput, ConnectorPage } from "@noisia/db";
@@ -101,14 +102,18 @@ function advance(i: ConnectorInput, p: Prepared, output: unknown) {
   };
   const rows: ConnectorPage["rows"] = [];
   if (i.project === "maps" && state.phase === "posts") {
+    const countries = new Map(i.replay?.placeCountries);
     const places = new Set<string>(i.replay?.places);
     for (const item of items) {
       const id = field(item, "place_id", "placeId", "id");
-      if (id) places.add(id);
-      else skipped++;
+      if (!id) { skipped++; continue; }
+      places.add(id);
+      const country = monidCountry(item);
+      if (country) countries.set(id, country);
     }
     if (archive) archive.places = [...places];
-    const parents = Array.from(places, (id) => ({ id, activity: 0 }));
+    if (archive && countries.size) archive.placeCountries = [...countries];
+    const parents = Array.from(places, (id) => ({ id, activity: 0, country: countries.get(id) }));
     return finish(parents.length ? JSON.stringify({ ...initial(state.start), phase: "reviews", parents }) : null);
   }
   const parent = state.phase === "comments" ? state.parents[0] : undefined;
@@ -142,7 +147,11 @@ function advance(i: ConnectorInput, p: Prepared, output: unknown) {
     seen.add(row.id);
     newIds++;
     if (time < from || time >= until) continue;
-    rows.push(row);
+    const labels = i.replay
+      ? { language: monidLanguage(row, row.text), country: monidCountry(row) }
+      : row;
+    const country = labels.country ?? (state.phase === "reviews" ? state.parents[0]?.country : undefined);
+    rows.push({ ...row, language: labels.language, country });
     if (parent && ++state.taken >= filters.comments!.perPost) break;
     if (state.phase === "posts" && filters.comments && (row.url || i.project === "youtube")) {
       if (state.parents.some((p) => p.id === row.id)) continue;
@@ -205,6 +214,7 @@ export function monidConnector(key: string, io: Transport = network) {
       i.axis === "publishedAt" &&
       Object.hasOwn(recipes, i.project) &&
       parsed.success &&
+      (i.language === undefined || /^[a-z]{2}$/u.test(i.language)) &&
       (!i.backup || !!recipes[i.project]?.posts.backup) &&
       (!parsed.data.comments || !!recipes[i.project]?.comments) &&
       (i.project === "maps" ? !!parsed.data.location : !parsed.data.location) &&

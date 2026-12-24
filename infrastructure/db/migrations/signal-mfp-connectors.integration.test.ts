@@ -644,6 +644,7 @@ test(scenario+": "+cases[scenario],{
                   const hold=await reserveConnector(pool,job,new Map([[adapter.format,adapter]]));
                   assert.ok(hold);
                   assert.equal(hold.input.query,term);
+                  assert.equal(hold.input.language,"es");
                   sent.push(hold.input.query);
                   await settleConnector(pool,hold,{page:await adapter.fetch(hold.input)});
                 }
@@ -852,7 +853,7 @@ test(scenario+": "+cases[scenario],{
                 words.map((text,i)=>({id:term+i,text,language:"en",region:"PE",createdAt:when,
                   url:"https://example.test/"+term+(term==="Nube"?Math.min(i,1):i)}))}}),sleep:async()=>{}});
               const held=await reserveConnector(pool,jobs[0]!,new Map([[adapter.format,adapter]]));
-              assert.ok(held);assert.equal(held.input.query,term);assert.deepEqual(held.input.filters,{});
+              assert.ok(held);assert.equal(held.input.language,"es");assert.equal(held.input.query,term);assert.deepEqual(held.input.filters,{});
               const {deleteSettledOutputs}=await import("../../../services/workers/src/providers/monid-storage");
               const deleted:string[]=[];
               const sweep=()=>deleteSettledOutputs(pool,{
@@ -969,6 +970,7 @@ test(scenario+": "+cases[scenario],{
               const connector=index<2?local:archive;
               const history=await reserveConnector(pool,jobs[0]!,new Map([[connector.format,connector]]));
               assert.ok(history);
+              assert.equal(history.input.language,"es");
               periods.push([history.input.from,history.input.query]);
               assert.equal(history.price,index<2?"0":"7200");
               await settleConnector(pool,history,{page:await connector.fetch(history.input)});
@@ -1112,7 +1114,7 @@ test(scenario+": "+cases[scenario],{
           const replies=[
             Response.json({cost:{value:0}},{status:503}),
             Response.json({runId:"synthetic-posts",cost:{value:0.00038},output:{data:[{id:"v",create_time:Math.floor(quotedAt/1000)-3600,
-              text:"Synthetic connector import with sufficient text",url:"https://example.test/v",author:"Ada",comment_count:5}]}}),
+              text:"Synthetic connector import with sufficient text",author_location:"Madrid, España",url:"https://example.test/v",author:"Ada",comment_count:5}]}}),
             Response.json({runId:"synthetic-comments",cost:{value:"0.000012"},output:{data:{comments:[{commentId:"c",text:"ok",
               createdAt:quotedAt-1800000,region:"PE",like_count:3}]}}})
           ];
@@ -1159,7 +1161,7 @@ test(scenario+": "+cases[scenario],{
             [batch,job,imported.fileHash,stats.record_count,stats.included_count,stats.excluded_count,stats.duplicate_count,inspection.sizeBytes]);
           await dueConnectors(pool);
           assert.equal((await status()).status,"accepted");
-          const obs=await client.query(`SELECT thread_role,provider_thread_key_hash,likes_count,country_code,author_ref_hash
+          const obs=await client.query(`SELECT thread_role,provider_thread_key_hash,likes_count,country_code,language_code,author_ref_hash
             FROM signal_provider_mention_observations WHERE import_batch_id=$1 AND provider_key='monid'
               AND provider_schema_version='monid-v1' ORDER BY thread_role`,[batch]);
           assert.deepEqual(obs.rows.map(r=>r.thread_role),["reply","root"]);
@@ -1167,6 +1169,27 @@ test(scenario+": "+cases[scenario],{
           assert.equal(obs.rows[0].provider_thread_key_hash,obs.rows[1].provider_thread_key_hash);
           assert.equal(Number(obs.rows[0].likes_count),3);
           assert.equal(obs.rows[0].country_code,"PE");
+          assert.deepEqual([obs.rows[1].language_code,obs.rows[1].country_code],["en","ES"]);
+          const saved=await client.query("SELECT language,country FROM mentions WHERE workspace_id=$1 AND source_file_id=$2 AND country='ES'",[workspace,batch]);
+          assert.deepEqual(saved.rows,[{language:"en",country:"ES"}]);
+
+          // Historical import: missing labels, some retained evidence, and no usable location on the reply.
+          await client.query(`UPDATE mentions SET
+              raw_metadata=jsonb_set(raw_metadata,'{row}',CASE WHEN country='ES'
+                THEN '{"author":{"location":"Madrid, España"},"brief language":"es"}' ELSE '{"brief language":"es"}' END::jsonb),
+              language=CASE WHEN country='PE' THEN 'pt' END,country=NULL
+            WHERE workspace_id=$1 AND source_file_id=$2`,[workspace,batch]);
+          const {backfillMonidLabels}=await import("../monid-backfill");
+          const preview=await backfillMonidLabels(client,workspace);
+          assert.equal(preview.changed,1);
+          assert.equal(preview.written,0);
+          assert.equal(preview.missingCountry,1);
+          assert.equal((await backfillMonidLabels(client,randomUUID(),true)).scanned,0);
+          assert.equal((await backfillMonidLabels(client,workspace,true)).written,1);
+          assert.equal((await backfillMonidLabels(client,workspace,true)).written,0);
+          const filled=await client.query(`SELECT language,country,quality_flags->>'language_mismatch' mismatch
+            FROM mentions WHERE workspace_id=$1 AND source_file_id=$2 ORDER BY language`,[workspace,batch]);
+          assert.deepEqual(filled.rows,[{language:"en",country:"ES",mismatch:"true"},{language:"pt",country:null,mismatch:null}]);
           return;
         }
         const adapter:ConnectorAdapter={provider:"sentione",format:"sentione-listen-v2",adapter:"listen-search-v2",syntax:"lql-v2",
