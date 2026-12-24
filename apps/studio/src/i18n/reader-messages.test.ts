@@ -20,6 +20,7 @@ for(const locale of ["en-US","es-MX"])test("shared catalog excludes team copy in
   for (const key of ["allTopics", "fewer", "unspecified"]) assert.ok(body.Listening.metrics[key], key);
   for (const key of ["index","list","report","founders"]) assert.ok(body.StudyPage[key], "StudyPage."+key);
   assert.equal(body.StudyPage.tokens,undefined);
+  assert.equal(body.SignalV2.mentions.native.withheld,undefined);
   assert.ok(body.SignalV2.dataScope.coverage && body.Listening.map.title && body.Listening.metrics.title);
   assert.ok(body.Briefs.fields.cost_of_error.label);
   assert.equal(body.Listening.run,undefined);

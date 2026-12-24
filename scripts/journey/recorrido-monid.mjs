@@ -266,8 +266,8 @@ export async function daily(db, scope, key, team, admin, base, run, log) {
   log("8 ingesta diaria, 56 menciones");
 }
 
-// Monid permits aggregates only. Use a separate manual source for the
-// chapter quotes and verify both sets of rights at the reader boundary.
+// Both sources permit evidence. Only the manual fixture supplies a verified
+// country for the chapter's Mexico-specific quotes.
 export async function evidence(db, team, scope, base, run, log) {
   const { page, visit, button, press } = team;
   const path = base + "/sources/imports";

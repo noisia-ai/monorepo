@@ -112,12 +112,15 @@ const lateMarkers = {
   "0396": ["connector_recovery", 5],
   "0403": ["source_settlement", 2],
   "0405": ["private_daily_pause", 2],
+  "0409": ["monid_rights", 1],
 };
 
 export function checkLateMarkers(marker, through, checkout) {
   for (const [version, [key, count]] of Object.entries(lateMarkers)) {
     // Default privileges may already prohibit execution before the REVOKE.
     if (version === "0405" && through < version) continue;
+    // A fresh database has no legacy Monid policies, even before the migration.
+    if (version === "0409" && through < version) continue;
     // During integration 0404 can be present before the reserved 0403.
     // A missing file requires absence of both source-settlement markers.
     const present = version !== "0403" || !checkout || checkout.includes("0403_source_settlement.sql");
@@ -138,6 +141,11 @@ export async function verifyMigrationCut(client, through) {
   const {
     rows: [marker],
   } = await client.query(`SELECT
+    (NOT EXISTS (SELECT FROM public.signal_licensing_policies l
+      WHERE l.status='active' AND l.policy_key='monid-license' AND l.policy_version=1
+        AND (SELECT count(*) FROM public.signal_licensing_policy_usages u
+          WHERE u.workspace_id=l.workspace_id AND u.licensing_policy_id=l.id AND u.decision='allowed'
+            AND u.usage_purpose IN ('client-mention-list','client-text-or-excerpt','internal-qa'))<3))::int AS monid_rights,
     (SELECT count(*)::int FROM pg_catalog.pg_constraint
       WHERE conrelid='public.signal_workspace_interpretation_insufficiency_decisions'::regclass
         AND conname='workspace_insufficiency_decision_reason'

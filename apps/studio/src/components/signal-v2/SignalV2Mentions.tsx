@@ -618,7 +618,7 @@ export function SignalV2Mentions({
       filters={phone ? <UiChipRow>{filterBar}{counts}</UiChipRow> : filterBar}
     >
       {!phone && counts}
-          {native.withheld_evidence_count ? (
+          {teamView && native.withheld_evidence_count ? (
             <UiNotice>{t("mentions.native.withheld", { count: native.withheld_evidence_count })}</UiNotice>
           ) : null}
           {native.integrity_withheld_count ? (

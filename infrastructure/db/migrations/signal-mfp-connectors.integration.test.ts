@@ -11,10 +11,11 @@ import {createSignalSentioneCsvIngester} from "../sentione-csv-ingest";
 import type { ConnectorAdapter } from "../signal-connector-contract";
 const sha=(value:string)=>"sha256:"+createHash("sha256").update(value).digest("hex");
 
-for(const scenario of ["inFlight","disabledQueue","noContext","badTerm","badTag","overlap","partialManual","legacyInvalid","invalidManual","retiredSlot","dailyHuman","human","draft","newerDraft","oldDraft","brandDraft","recovery","noAccount","manyAccounts","missingProfile","missingSnapshot","newPlan","sentione","monid","client","multiple","cadence","over","review","supersede","unverified","clientWait","running","rejected","oversized"] as const) {
+for(const scenario of ["legacyLicense","inFlight","disabledQueue","noContext","badTerm","badTag","overlap","partialManual","legacyInvalid","invalidManual","retiredSlot","dailyHuman","human","draft","newerDraft","oldDraft","brandDraft","recovery","noAccount","manyAccounts","missingProfile","missingSnapshot","newPlan","sentione","monid","client","multiple","cadence","over","review","supersede","unverified","clientWait","running","rejected","oversized"] as const) {
 const human=scenario==="retiredSlot" || scenario==="dailyHuman" || scenario==="human" || scenario==="newerDraft" || scenario==="oldDraft" || scenario==="brandDraft" || scenario==="draft" || scenario==="recovery";
 const provider=human || scenario==="sentione"?"sentione":"monid";
 const cases={
+  legacyLicense:"upgrade an immutable Monid license and reconnect historical imports",
   disabledQueue:"skip nine disabled brands before limiting recovery",
   noContext:"rotate an approval even if recovery returns false",
   badTerm:"refuse a control character before approving a chat brief",
@@ -102,11 +103,11 @@ test(scenario+": "+cases[scenario],{
         await client.query(`INSERT INTO signal_licensing_policies(id,organization_id,workspace_id,policy_key,
           policy_version,status,approval_evidence_hash,definition_hash,created_by_user_id,
           approved_by_user_id,approved_at,creation_idempotency_key)
-          VALUES($1,$2,$3,'h1-license',1,'draft',$4,$5,$6,NULL,NULL,$5)`,
-          [license, organization, workspace, sha("license approval"), sha("license"), actor]);
+          VALUES($1,$2,$3,$7,1,'draft',$4,$5,$6,NULL,NULL,$5)`,
+          [license, organization, workspace, sha("license approval"), sha("license"), actor,scenario==="legacyLicense"?"monid-license":"h1-license"]);
         await client.query(`INSERT INTO signal_licensing_policy_usages(workspace_id,licensing_policy_id,usage_purpose,decision)
-          VALUES($1,$2,'client-derived-metrics','allowed'),($1,$2,'client-mention-list','allowed'),
-          ($1,$2,'client-text-or-excerpt','allowed'),($1,$2,'llm-processing','allowed')`, [workspace, license]);
+          VALUES($1,$2,'client-derived-metrics','allowed'),($1,$2,'client-mention-list',$3),
+          ($1,$2,'client-text-or-excerpt',$3),($1,$2,'llm-processing','allowed')`, [workspace, license,scenario==="legacyLicense"?"prohibited":"allowed"]);
         await client.query(`UPDATE signal_licensing_policies SET
           definition_hash=signal_licensing_policy_definition_hash(id) WHERE id=$1`, [license]);
         await client.query(`UPDATE signal_licensing_policies SET status='active',
@@ -178,6 +179,38 @@ test(scenario+": "+cases[scenario],{
           WHERE workspace_id=$1 AND data_source_id=$5`,[workspace,organization,brand,account,source,query,scenario==="partialManual"?"x":monid?"tiktok":"123"]);
         if(monid) await client.query(`UPDATE signal_connector_connections SET filters='{"comments":{"topPosts":1,"perPost":1}}' WHERE query_id=$1`,[query]);
         await client.query("COMMIT");
+        const checkLicense=async(version: number)=>{
+          const result=await client.query(`SELECT l.policy_version,l.definition_hash=signal_licensing_policy_definition_hash(l.id) valid,
+            array_agg(u.usage_purpose ORDER BY u.usage_purpose) FILTER(WHERE u.decision='allowed') allowed
+            FROM signal_licensing_policies l JOIN signal_licensing_policy_usages u
+              ON u.workspace_id=l.workspace_id AND u.licensing_policy_id=l.id
+            WHERE l.workspace_id=$1 AND l.policy_key='monid-license' AND l.status='active' GROUP BY l.id`,[workspace]);
+          assert.deepEqual(result.rows,[{policy_version:version,valid:true,allowed:[
+            "client-derived-metrics","client-mention-list","client-text-or-excerpt","internal-qa","llm-processing"]}]);
+        };
+        if(scenario==="legacyLicense"){
+          const {readFile}=await import("node:fs/promises");
+          const sql=await readFile(new URL("./0409_monid_mention_rights.sql",import.meta.url),"utf8");
+          await client.query("DELETE FROM signal_studio_pending WHERE workspace_id=$1",[workspace]);
+          await client.query(sql);
+          const pending=await client.query("SELECT 1 FROM signal_studio_pending WHERE workspace_id=$1",[workspace]);
+          assert.ok(pending.rowCount,"refresh existing mentions on the next Studio projection");
+          await client.query(sql);
+          await checkLicense(2);
+          const rows=await client.query(`SELECT b.binding_version,b.quality_policy_id,b.retention_policy_id,
+            b.definition_hash=c.rights_hash valid,c.active,c.coverage_verified FROM signal_connector_connections c
+            JOIN signal_provenance_policy_bindings b ON b.id=c.binding_id AND b.workspace_id=c.workspace_id
+              AND b.data_source_id=c.data_source_id AND b.status='active'
+            JOIN signal_licensing_policies l ON l.id=b.licensing_policy_id AND l.status='active'
+            WHERE c.workspace_id=$1 AND c.query_id=$2`,[workspace,query]);
+          assert.deepEqual(rows.rows,[{binding_version:2,quality_policy_id:quality,retention_policy_id:retention,
+            valid:true,active:true,coverage_verified:true}]);
+          const old=await client.query(`SELECT l.status,u.decision,b.status binding FROM signal_licensing_policies l
+            JOIN signal_licensing_policy_usages u ON u.licensing_policy_id=l.id AND u.usage_purpose='client-text-or-excerpt'
+            JOIN signal_provenance_policy_bindings b ON b.licensing_policy_id=l.id WHERE l.id=$1`,[license]);
+          assert.deepEqual(old.rows,[{status:"retired",decision:"prohibited",binding:"retired"}]);
+          return;
+        }
         const scope={workspace,actor};
         if(scenario==="overlap" || scenario==="partialManual" || human || fresh || scenario==="over" || scenario==="review" || scenario==="supersede" || scenario==="monid" || scenario==="client" || scenario==="unverified" || scenario==="clientWait"){
           await client.query("BEGIN");
@@ -284,6 +317,7 @@ test(scenario+": "+cases[scenario],{
               await client.query("UPDATE signal_connector_connections SET daily_until=now()+interval '2 days' WHERE query_id=$1",[query]);
             }
             assert.equal((await approveBrandEngagementBriefV1(approval)).newlyApproved,true);
+            if(scenario==="multiple")await checkLicense(1);
             assert.equal((await approveBrandEngagementBriefV1(approval)).newlyApproved,false);
             if(scenario==="overlap"){
               const {rows}=await client.query(`SELECT q.origin_reference_id origin,c.active FROM signal_acquisition_query_versions q
