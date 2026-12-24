@@ -12,11 +12,12 @@ import {createSignalSentioneCsvIngester} from "../sentione-csv-ingest";
 import type { ConnectorAdapter } from "../signal-connector-contract";
 const sha=(value:string)=>"sha256:"+createHash("sha256").update(value).digest("hex");
 
-for(const scenario of ["legacyLicense","inFlight","disabledQueue","noContext","badTerm","badTag","overlap","partialManual","legacyInvalid","invalidManual","retiredSlot","dailyHuman","human","draft","newerDraft","oldDraft","brandDraft","recovery","noAccount","manyAccounts","missingProfile","missingSnapshot","newPlan","sentione","monid","client","multiple","cadence","over","review","supersede","unverified","clientWait","running","rejected","oversized"] as const) {
+for(const scenario of ["legacyLicense","maps","inFlight","disabledQueue","noContext","badTerm","badTag","overlap","partialManual","legacyInvalid","invalidManual","retiredSlot","dailyHuman","human","draft","newerDraft","oldDraft","brandDraft","recovery","noAccount","manyAccounts","missingProfile","missingSnapshot","newPlan","sentione","monid","client","multiple","cadence","over","review","supersede","unverified","clientWait","running","rejected","oversized"] as const) {
 const human=scenario==="retiredSlot" || scenario==="dailyHuman" || scenario==="human" || scenario==="newerDraft" || scenario==="oldDraft" || scenario==="brandDraft" || scenario==="draft" || scenario==="recovery";
 const provider=human || scenario==="sentione"?"sentione":"monid";
 const cases={
   legacyLicense:"upgrade an immutable Monid license and reconnect historical imports",
+  maps:"a saved English Maps probe reaches place discovery with the approved market",
   disabledQueue:"skip nine disabled brands before limiting recovery",
   noContext:"rotate an approval even if recovery returns false",
   badTerm:"refuse a control character before approving a chat brief",
@@ -75,7 +76,7 @@ test(scenario+": "+cases[scenario],{
         const fixture=await seed(client);
         const {workspace,organization,actor,brand}=fixture;
         const revision=randomUUID(),source=randomUUID(),quality=randomUUID(),retention=randomUUID(),license=randomUUID();
-        const fresh=["inFlight","disabledQueue","noContext","badTerm","badTag"].includes(scenario) || scenario==="invalidManual" || scenario==="legacyInvalid" || scenario==="newPlan" || scenario==="noAccount" || scenario==="manyAccounts" || scenario==="missingProfile" || scenario==="missingSnapshot" || scenario==="multiple" || scenario==="cadence";
+        const fresh=["maps","inFlight","disabledQueue","noContext","badTerm","badTag"].includes(scenario) || scenario==="invalidManual" || scenario==="legacyInvalid" || scenario==="newPlan" || scenario==="noAccount" || scenario==="manyAccounts" || scenario==="missingProfile" || scenario==="missingSnapshot" || scenario==="multiple" || scenario==="cadence";
         if(scenario==="multiple")await client.query("UPDATE brands SET industry='Retail',industry_sub='Grocery' WHERE id=$1",[brand]);
         if(!fresh){
         await client.query(`INSERT INTO data_sources(id,workspace_id,organization_id,brand_id,source_type,provider,
@@ -251,10 +252,10 @@ test(scenario+": "+cases[scenario],{
               VALUES($1,$2,'brand_study','Synthetic engagement',$3)`,[engagement,brand,owner]);
             await client.query(`INSERT INTO brand_engagement_brief_revisions(id,engagement_id,revision,template_key,template_version,
               answers,content_digest,provenance,created_by_user_id) VALUES($1,$2,1,'synthetic',1,$3,$4,'human',$5)`,
-              [revision,engagement,scenario==="badTag"?{keywords:"!!!"}:scenario==="badTerm"?{keywords:"one\u0001two",networks:["x"]}:
+              [revision,engagement,scenario==="maps"?{networks:["google_maps"],markets:"México",keywords:"NUB, NUB México",history_months:["m1"]}:scenario==="badTag"?{keywords:"!!!"}:scenario==="badTerm"?{keywords:"one\u0001two",networks:["x"]}:
                 {networks:scenario==="partialManual"?["x","tiktok"]:scenario==="legacyInvalid" || scenario==="invalidManual"?[]:scenario==="multiple"?["tiktok","x","instagram","facebook"]:["tiktok"],keywords:"Nube",history_months:["m3"]},sha("Nube"),owner]);
             await client.query(`INSERT INTO brand_onboarding_conversations(id,opened_by_user_id,brand_id,engagement_id,locale,linked_at)
-              VALUES($1,$2,$3,$4,'es-MX',now())`,[conversation,owner,brand,engagement]);
+              VALUES($1,$2,$3,$4,$5,now())`,[conversation,owner,brand,engagement,scenario==='maps'?'en-US':'es-MX']);
             await client.query("INSERT INTO onboarding_agent_sessions(conversation_id) VALUES($1)",[conversation]);
             if(scenario==="clientWait")await client.query("UPDATE signal_connector_accounts SET active=false WHERE id=$1",[account]);
             if(scenario==="noAccount")await client.query("UPDATE signal_connector_accounts SET active=false WHERE id=$1",[account]);
@@ -351,6 +352,56 @@ test(scenario+": "+cases[scenario],{
               assert.deepEqual(rows,[{network:"tiktok",prior:null,active:true},{network:"x",prior:query,active:true}]);
               return;
             }
+            if(scenario==="maps"){
+              const original=(await client.query("SELECT source_step,query_id,actor_id FROM signal_connector_runs WHERE workspace_id=$1",[workspace])).rows[0];
+              assert.equal(original.source_step.language,"es");
+              const step={...original.source_step,language:"en",from:new Date(Date.parse(original.source_step.from)+1).toISOString()};
+              const {network,probe,term,language}=step;
+              assert.deepEqual({network,probe,term,language},{network:"maps",probe:"initial",term:"NUB",language:"en"});
+              const requests:Record<string,unknown>[]=[];
+              const adapter=monidConnector(account,{send:async({init})=>{
+                requests.push(JSON.parse(String(init.body)).input.body);
+                return Response.json({runId:"synthetic",cost:{value:"0.0002"},output:{places:[{place_id:"synthetic"}]}});
+              },sleep:async()=>{}});
+              // Simulate a legacy term rejected before a provider attempt.
+              await client.query("BEGIN");
+              try {
+                await client.query(`UPDATE signal_source_plans SET state=jsonb_set(state,'{language}','"en"') WHERE revision_id=$1`,[revision]);
+                const fail=new Map([[adapter.format,{...adapter,supports:()=>false}]]);
+                const tick=async()=>{
+                  await client.query("UPDATE signal_source_plans SET next_check=now() WHERE revision_id=$1",[revision]);
+                  await advanceSourcePlans(pool);
+                };
+                await reserveConnector(pool,(await dueConnectors(pool))[0]!,fail);
+                assert.equal((await sourcePanel(pool,workspace,actor))?.view.mapsScope,true);
+                await tick();
+                const retry=(await client.query("SELECT id,source_step FROM signal_connector_runs WHERE workspace_id=$1 AND status='queued'",[workspace])).rows;
+                assert.deepEqual(retry.map(r=>[r.source_step.term,r.source_step.retry,r.source_step.language]),[["NUB",1,"es"]]);
+                await tick();
+                assert.equal((await client.query("SELECT 1 FROM signal_connector_runs WHERE workspace_id=$1 AND status='queued'",[workspace])).rowCount,1);
+              } finally { await client.query("ROLLBACK"); }
+              // A previously sealed English probe remains valid after the language fix.
+              await client.query("UPDATE signal_connector_runs SET status='failed',reason='scope' WHERE workspace_id=$1",[workspace]);
+              const {queueSourceStep}=await import("../signal-connectors");
+              const previous=await queueSourceStep(client,{workspace,actor:original.actor_id},revision,original.query_id,step);
+              assert.ok(previous);
+              const decisions:boolean[]=[];
+              const check={...adapter,supports:(input:Parameters<typeof adapter.supports>[0])=>{
+                decisions.push(adapter.supports(input));
+                assert.ok(adapter.supports({...input,filters:{location:"México"}}));
+                return decisions.at(-1)!;
+              }};
+              const held=await reserveConnector(pool,(await dueConnectors(pool)).find(job=>job.id===previous)!,new Map([[adapter.format,check]]));
+              const result=(await client.query(`SELECT status,reason,(SELECT count(*)::int FROM signal_connector_attempts WHERE run_id=r.id) attempts
+                FROM signal_connector_runs r WHERE workspace_id=$1 AND r.id=$2`,[workspace,previous])).rows[0];
+              assert.deepEqual(decisions,[true],JSON.stringify(result));
+              assert.ok(held);
+              assert.equal(result.attempts,1);
+              const places=await adapter.fetch(held.input);
+              assert.ok(places.cursor);
+              assert.deepEqual(requests,[{query:"NUB",location:"México",limit:20}]);
+              return;
+            }
             if(scenario==="inFlight"){
               let when=0;
               const adapter=monidConnector(account,{send:async()=>Response.json({runId:"synthetic",cost:{value:"0.00038"},
@@ -425,6 +476,9 @@ test(scenario+": "+cases[scenario],{
               await advanceSourcePlans(pool);
               await advanceSourcePlans(pool);
               assert.deepEqual((await pending()).rows,before.rows);
+              const panel=(await sourcePanel(pool,workspace,actor))!.view;
+              assert.equal(panel.issue,null);
+              assert.equal(panel.draftPreserved,true);
               // Even if the current plan is retired in the same transaction,
               // a stale browser must not publish over a newer version.
               await client.query("BEGIN");
@@ -456,7 +510,7 @@ test(scenario+": "+cases[scenario],{
               return;
             }
             if(scenario==="noAccount" || scenario==="manyAccounts" || scenario==="missingProfile" || scenario==="missingSnapshot" || scenario==="draft"){
-              assert.equal((await sourcePanel(pool,workspace,actor))?.view.issue,scenario);
+              assert.equal((await sourcePanel(pool,workspace,actor))?.view.issue,scenario==="draft"?"draftBlocked":scenario);
               assert.equal((await client.query("SELECT FROM signal_source_plans WHERE workspace_id=$1",[workspace])).rowCount,0);
               if(scenario!=="draft")return;
               assert.deepEqual((await client.query("SELECT id,status FROM signal_acquisition_plans WHERE workspace_id=$1",[workspace])).rows,[{id:plan,status:"draft"}]);
@@ -927,6 +981,7 @@ test(scenario+": "+cases[scenario],{
             // TikTok sends the same relative-window body for both months.
             // Re-filter from stored normalized rows even after losing the worker.
             await client.query("BEGIN");
+              await client.query("UPDATE signal_connector_runs SET status='failed',reason='scope' WHERE workspace_id=$1",[workspace]);
             const {queueSourceStep}=await import("../signal-connectors");
             const older=(await sourcePanel(pool,workspace,actor))!.view.windows[1]!;
             const replayId=await queueSourceStep(client,{workspace,actor:service},revision,query,{...older,network:"tiktok",term:"Nube",

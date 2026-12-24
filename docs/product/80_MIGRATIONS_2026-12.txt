@@ -369,3 +369,4 @@
 0407_analyst_boards.sql
 0408_acquisition_draft_discard.sql
 0409_monid_mention_rights.sql
+0410_acquisition_discard_privileges.sql

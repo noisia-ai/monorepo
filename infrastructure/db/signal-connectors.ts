@@ -14,7 +14,7 @@ type Mode="incremental"|"backfill";
 type Authority={
   lineage:string[];superseded?:boolean;brand:string;bound:boolean;source_revision_id:string|null;
   organization:string; workspace:string; connection:string; account:string; query_id:string; plan:string; slot:string;
-  provider:string; format:string; syntax:string; query:string; project:string; filters:Record<string,unknown>;
+  provider:string; format:string; syntax:string; query:string; project:string; market:string|null; filters:Record<string,unknown>;
   fingerprint:string; enterprise:boolean; start:Date; end:Date; previous:Date|null; interrupted:Date|null; history:Date|null; revision:number;
   rights:string; expiry:Date; tariff:number; price:string; tranche:string; cycle:Date; reset:Date;
   request_limit:string; delivery_limit:string; byte_limit:string; window_limit:number; parallelism:number;
@@ -114,6 +114,15 @@ async function authority(db:PoolClient,s:Scope,query:string,mode:Mode,write:bool
         AND NOT EXISTS (SELECT 1 FROM brand_engagement_brief_revisions later WHERE later.engagement_id=e.id AND later.revision>rev.revision)
       ) source_revision_id,c.source_revision_id IS NOT NULL AS bound,w.brand_id brand,w.organization_id organization,w.id workspace,c.id connection,a.id account,q.id query_id,p.id plan,s.id slot,
       a.provider,q.provider_schema_version format,q.provider_syntax_version syntax,q.query_text_private query,
+      CASE WHEN c.project_ref='maps' AND a.provider='monid' THEN (
+        SELECT btrim(rev.answers->>'markets')
+        FROM brand_engagement_brief_revisions rev JOIN brand_engagements e ON e.id=rev.engagement_id
+        WHERE rev.id=c.source_revision_id AND e.brand_id=w.brand_id
+          AND e.status='approved' AND e.approved_revision=rev.revision
+          AND jsonb_typeof(rev.answers->'markets')='string'
+          AND length(btrim(rev.answers->>'markets')) BETWEEN 1 AND 200
+          AND rev.answers->>'markets' !~ '[[:cntrl:]]'
+      ) END market,
       c.project_ref project,c.filters,a.credential_fingerprint fingerprint,a.enterprise,
       (q.default_period_start::timestamp AT TIME ZONE q.timezone) AS start,
       ((q.default_period_end+1)::timestamp AT TIME ZONE q.timezone) AS end,
@@ -564,7 +573,12 @@ export async function scheduleConnectors(pool:Pick<Pool,"connect"|"query">) {
 function inputOf(a:Authority,r:Run):ConnectorInput {
   const step=r.source_step;
   const project=step?.network??a.project;
-  const filters=step?{...(project==="maps"?{location:a.filters.location}:{}),...(step.comments?{comments:step.comments}:{})}:a.filters;
+  // The immutable brief revision is already sealed on source and daily runs.
+  // Resolve it here so previously queued probes keep their original seal.
+  const location=a.filters.location ?? ((step || r.daily_plan) ? a.market : undefined);
+  const filters=step
+    ? {...(project==="maps"?{location}:{}),...(step.comments?{comments:step.comments}:{})}
+    : project==="maps" && location ? {...a.filters,location} : a.filters;
   return {windowAnchor:r.quoted_at.toISOString(),provider:a.provider,format:a.format,syntax:a.syntax,query:step?.term??r.daily_plan?.terms[r.daily_term]??a.query,project,filters,backup:step?.backup??r.daily_plan?.backup,cacheable:!!step,
     fingerprint:a.fingerprint,enterprise:a.enterprise,axis:a.provider!=="monid" && a.enterprise && r.mode==="incremental"?"collectedAt":"publishedAt",
     cursor:r.cursor_private,from:r.from_at.toISOString(),until:r.until_at.toISOString(),publishedFrom:r.daily_grant?r.from_at.toISOString():a.start.toISOString(),

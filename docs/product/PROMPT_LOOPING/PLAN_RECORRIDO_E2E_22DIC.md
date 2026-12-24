@@ -47,7 +47,7 @@ La primera ejecución de CI del nuevo trabajo tardó 4 min 29 s en Chromium y 6 
 - [x] Comprobar el programador, la reserva, la entrega por BullMQ y la reanudación por el equipo desde Fuentes.
 - [x] Comprobar cada clasificación en la cola de extensión y las asignaciones de los tópicos tras descubrir el nuevo.
 - [x] Publicar con las cifras de los lectores, una revisión bloqueante y comprobaciones de acceso en dos anchos.
-- [ ] Rebasar sólo el recorrido cuando #864 esté integrado, ejecutar ambos navegadores y comprobar los controles del PR.
+- [x] Rebasar sólo el recorrido cuando #864 esté integrado, ejecutar ambos navegadores y comprobar los controles del PR.
 - [x] Entregar el respaldo de navegación de #867 en el PR #894.
 
 ### Sorpresas y descubrimientos

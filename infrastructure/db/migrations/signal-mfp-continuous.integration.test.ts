@@ -86,6 +86,15 @@ test("daily connector grants", { skip: process.env.NOISIA_MFP_PG_CI !== "true" }
             assert.deepEqual(rows.rows,[{anon:false,authenticated:false,public_access:false}]);
           }
         });
+        await check("discard guard pins the schema and removes public and explicit grants",async()=>{
+          await db.query("GRANT EXECUTE ON FUNCTION public.guard_signal_acquisition_discard_v1() TO PUBLIC,anon,authenticated");
+          await db.query(readFileSync(new URL("./0410_acquisition_discard_privileges.sql",import.meta.url),"utf8"));
+          const guard=await db.query(`SELECT proconfig,has_function_privilege('anon',oid,'EXECUTE') anon,
+            has_function_privilege('authenticated',oid,'EXECUTE') authenticated,
+            EXISTS(SELECT FROM aclexplode(coalesce(proacl,acldefault('f',proowner))) WHERE grantee=0 AND privilege_type='EXECUTE') public_access
+            FROM pg_proc WHERE oid='public.guard_signal_acquisition_discard_v1()'::regprocedure`);
+          assert.deepEqual(guard.rows,[{proconfig:["search_path=public, pg_temp"],anon:false,authenticated:false,public_access:false}]);
+        });
         await check("hardening removes explicit grants even when earlier defaults were permissive",async()=>{
           await db.query(`GRANT EXECUTE ON FUNCTION public.signal_close_daily_pause(),
             public.signal_close_superseded_daily_pause() TO PUBLIC,anon,authenticated`);

@@ -100,6 +100,7 @@ export function SourceDiscovery({ workspace, timezone }: { workspace: string; ti
           until: date.format(new Date(view.windows[0]!.until)),
         })}
       >
+        {view.draftPreserved ? <UiMessage>{t("draftPreserved")}</UiMessage> : null}
         {view.slotNotice ? <UiMessage>{t("slotNotice")}</UiMessage> : null}
         {view.replaced ? <UiMessage>{t("replaced")}</UiMessage> : null}
         {view.review.map(({ id, network, retryable }) => (
@@ -138,6 +139,7 @@ export function SourceDiscovery({ workspace, timezone }: { workspace: string; ti
             description={c.connected ? t("total", { n: counts.reduce((a, b) => a + b.count, 0) }) : t("unavailable")}
           >
             <UiStack>
+              {c.network === "maps" && view.mapsScope ? <UiMessage>{t("mapsScope")}</UiMessage> : null}
               <UiProperties>
                 <UiProperty label={t("recipe")}>{c.recipe}</UiProperty>
                 <UiProperty label={t("query")}>{current.terms.join(" · ")}</UiProperty>

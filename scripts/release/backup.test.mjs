@@ -226,6 +226,13 @@ if (process.env.NOISIA_MFP_PG_CI === "true")
     }
   });
 
+test("0410 checks the discard guard privileges and search path", () => {
+  const before = {...lateAt("0403"), private_daily_pause:2, monid_rights:1};
+  checkLateMarkers(before, "0408");
+  assert.throws(()=>checkLateMarkers({...before,private_discard:0},"0410"),/0410/);
+  checkLateMarkers({...before,private_discard:1},"0410");
+});
+
 test("0405 requires both daily pause functions to be private, even after later cuts", () => {
   const before = lateAt("0402");
   const checkout = ["0402_source_service.sql", "0405_daily_pause_privileges.sql"];

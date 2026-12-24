@@ -110,6 +110,7 @@ const lateMarkers = {
   "0394": ["recovery_columns", 9],
   "0395": ["review_basis", 2],
   "0396": ["connector_recovery", 5],
+  "0410": ["private_discard", 1],
   "0403": ["source_settlement", 2],
   "0405": ["private_daily_pause", 2],
   "0409": ["monid_rights", 1],
@@ -117,6 +118,7 @@ const lateMarkers = {
 
 export function checkLateMarkers(marker, through, checkout) {
   for (const [version, [key, count]] of Object.entries(lateMarkers)) {
+    if (version === "0410" && through < version) continue;
     // Default privileges may already prohibit execution before the REVOKE.
     if (version === "0405" && through < version) continue;
     // A fresh database has no legacy Monid policies, even before the migration.
@@ -184,6 +186,15 @@ export async function verifyMigrationCut(client, through) {
        AND attname='failures' AND atttypid='integer'::regtype AND attnotnull) AS settlement_columns,
     pg_catalog.pg_get_functiondef(
        'public.enforce_signal_acquisition_import_seal_v1()'::regprocedure) AS import_seal,
+    (SELECT count(*)::int FROM pg_catalog.pg_proc p
+       WHERE p.oid=pg_catalog.to_regprocedure('public.guard_signal_acquisition_discard_v1()')
+         AND 'search_path=public, pg_temp'=ANY(p.proconfig)
+         AND NOT EXISTS (SELECT FROM pg_catalog.aclexplode(
+           coalesce(p.proacl,pg_catalog.acldefault('f',p.proowner))) a
+           WHERE a.grantee=0 AND a.privilege_type='EXECUTE')
+         AND NOT EXISTS (SELECT FROM pg_catalog.pg_roles r
+           WHERE r.rolname IN ('anon','authenticated')
+             AND pg_catalog.has_function_privilege(r.oid,p.oid,'EXECUTE'))) AS private_discard,
     (SELECT count(*)::int FROM pg_catalog.pg_proc p
        WHERE p.oid IN (pg_catalog.to_regprocedure('public.signal_close_daily_pause()'),
                        pg_catalog.to_regprocedure('public.signal_close_superseded_daily_pause()'))

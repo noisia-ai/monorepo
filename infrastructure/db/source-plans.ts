@@ -1,3 +1,4 @@
+import { samplingLanguage } from "./source-market";
 import { sourceActor, bindSources } from "./source-authority";
 import type { Pool, PoolClient } from "pg";
 import { approvedSourceContext, recordSourcePreparation } from "./agent-sources";
@@ -157,7 +158,29 @@ async function history(db: PoolClient, row: Context) {
 }
 async function dispatch(db: PoolClient, row: Context, actor: string, state: State, runs: Capture[]) {
   const connected = state.channels.filter((c) => state.targets[c.network]?.verified);
-  for (const step of nextSteps({ ...state, channels: connected }, runs)) {
+  const steps = nextSteps({ ...state, channels: connected }, runs);
+  const maps = connected.find(c => c.network === "maps");
+  const past = runs.filter(r => r.step.network === "maps");
+  // A scope rejection normally stays closed. Repair only missing-location
+  // probes with no purchase, still in the current query, once per term/window.
+  if (maps && past.every(r => r.reason !== "closed" && ["accepted","empty","partial","failed"].includes(r.status))) {
+    const retry = past.find(({ step, status, reason }) =>
+      status === "failed" && reason === "scope" && !step.retry && !step.dailyGrant && step.probe !== "candidate" &&
+      step.version === maps.versions.length && latest(maps).terms.includes(step.term) &&
+      !past.some(r => r.step.retry && r.step.term === step.term && r.step.from === step.from));
+    if (retry && (await db.query(`SELECT 1 FROM signal_connector_runs r
+      JOIN signal_connector_connections c ON c.id=r.connection_id AND c.workspace_id=r.workspace_id
+      JOIN brand_engagement_brief_revisions v ON v.id=c.source_revision_id
+      WHERE r.id=$1 AND r.workspace_id=$2 AND c.source_revision_id=$3 AND c.query_id=$4
+        AND r.page=0 AND NOT (c.filters?'location') AND jsonb_typeof(v.answers->'markets')='string'
+        AND length(btrim(v.answers->>'markets')) BETWEEN 1 AND 200 AND v.answers->>'markets' !~ '[[:cntrl:]]'
+        AND NOT EXISTS (SELECT FROM signal_connector_attempts a WHERE a.run_id=r.id)`,
+      [retry.id,row.workspace,row.revision_id,state.targets.maps!.query])).rowCount) {
+      const index = steps.findIndex(s => s.network === "maps");
+      steps.splice(index < 0 ? steps.length : index, index < 0 ? 0 : 1, {...retry.step, language:state.language, retry:1});
+    }
+  }
+  for (const step of steps) {
     const target = state.targets[step.network];
     if (!target) continue;
     try {
@@ -267,13 +290,15 @@ export async function prepareMonidSources(db: PoolClient, row: Context, scope: A
 }
 
 async function load(db: PoolClient, row: Context, readOnly = false) {
-  return (
-    await db.query<{ state: State; actor_id: string; resume_version: number }>(
-      `SELECT state,actor_id,resume_version FROM signal_source_plans
- WHERE workspace_id=$1 AND revision_id=$2 AND NOT state?'cancelled' ${readOnly ? "" : "FOR NO KEY UPDATE"}`,
-      [row.workspace, row.revision_id],
-    )
-  ).rows[0];
+  const saved = (await db.query<{ state: State; actor_id: string; resume_version: number; markets: unknown }>(
+    `SELECT p.state,p.actor_id,p.resume_version,v.answers->'markets' markets FROM signal_source_plans p
+     JOIN brand_engagement_brief_revisions v ON v.id=p.revision_id
+     WHERE p.workspace_id=$1 AND p.revision_id=$2 AND NOT p.state?'cancelled' ${readOnly ? "" : "FOR NO KEY UPDATE OF p"}`,
+    [row.workspace, row.revision_id],
+  )).rows[0];
+  // Update future steps on old plans without rewriting sealed runs.
+  if (saved) saved.state.language = samplingLanguage(saved.markets, saved.state.language);
+  return saved;
 }
 
 // Chat and the automatic review call the same tool handlers. Review uses
@@ -594,6 +619,12 @@ export async function sourcePanel(pool: Database, workspace: string, actor: stri
     const saved = await load(db, row, true);
     const state = saved?.state ?? (await propose(db, row, false));
     const resume_version = saved?.resume_version ?? 0;
+    // Re-read the draft, since publishing or discarding it does not update the
+    // preparation journal. A newer service plan may already be running.
+    const draft = (await db.query<{plan_version:number}>(
+      "SELECT plan_version FROM signal_acquisition_plans WHERE workspace_id=$1 AND status='draft'",
+      [workspace],
+    )).rows[0];
     if (!saved) {
       const wait = await db.query(
         `SELECT journal#>>'{sourceWait,reason}' reason,
@@ -603,7 +634,10 @@ export async function sourcePanel(pool: Database, workspace: string, actor: stri
         [row.conversation, row.revision_id, workspace],
       );
       state.replaced = !!wait.rows[0]?.replaced;
-      state.issue ??= wait.rows[0]?.reason ?? "pending";
+      const reason = wait.rows[0]?.reason;
+      state.issue ??= reason === "draft" || reason === "draftBlocked"
+        ? (draft ? "draftBlocked" : "pending")
+        : reason ?? "pending";
     }
     const daily = (
       await db.query<{ network: Network; day: string; count: number }>(
@@ -639,6 +673,8 @@ export async function sourcePanel(pool: Database, workspace: string, actor: stri
       scope: s,
       view: {
         issue: state.issue ?? null,
+        mapsScope: [...latestRuns.values()].some(r=>r.step.network==="maps" && r.status==="failed" && r.reason==="scope"),
+        draftPreserved: !!draft && !!saved && draft.plan_version < (state.planVersion ?? 0),
         slotNotice: !!state.slotNotice,
         replaced: !!state.replaced,
         review: all
