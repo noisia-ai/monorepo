@@ -31,7 +31,7 @@ test("the attributes of a map are kept by reading them as the reader would, all 
   const done = await refreshSignalMentionAttributesV1({ database: db.database, workspace_id: workspace, map_id: map, parts: { sources: async () => sources } });
   assert.deepEqual(done, { map_id: map, mentions: 100, written: 12, sources_digest: signalMentionAttributeSourcesDigestV1(sources), refreshed_at: "2026-12-11 05:00:00+00", changed: true });
   const steps = ["BEGIN", "SET LOCAL search_path=", "SET LOCAL statement_timeout='5min'", "SELECT pg_advisory_xact_lock(hashtextextended('mfp-mention-attributes:'||$1,0))",
-    "SELECT 1 FROM signal_mass_labeling_maps WHERE workspace_id=$1 AND id=$2", "WITH fresh AS MATERIALIZED (", "SELECT country,country_source,category_focus,count(*)::int mentions FROM signal_mass_labeling_root_attributes",
+    "SELECT 1 FROM signal_mass_labeling_maps WHERE workspace_id=$1 AND id=$2", "SELECT pg_current_snapshot()", "WITH fresh AS MATERIALIZED (", "SELECT country,country_source,category_focus,count(*)::int mentions FROM signal_mass_labeling_root_attributes",
     "SELECT sources_digest,refreshed_at::text refreshed_at FROM signal_mass_labeling_attribute_states WHERE map_id=$1",
     "INSERT INTO signal_mass_labeling_attribute_states", "SELECT EXISTS(SELECT 1 FROM information_schema.columns", "UPDATE signal_mass_labeling_attribute_states", "COMMIT"];
   assert.equal(db.calls.length, steps.length);

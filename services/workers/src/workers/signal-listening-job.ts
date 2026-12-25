@@ -199,7 +199,7 @@ export async function processSignalListeningRunV1(args: {
   const status = receipt.stop_reason === "fatal" ? "failed" : receipt.stop_reason === "exhausted" ? "completed"
     : leaseLost ? "running" : capped ? "cap_reached" : "running";
   const stored = { stream: summary,
-    ...(stage === listening?.focus && receipt.stop_reason === "exhausted" ? { category_focus: "all_roots_v1" } : {}),
+    ...(stage === listening?.focus && receipt.stop_reason === "exhausted" ? { category_focus: "all_roots_v1", question_set: listening.questionSet } : {}),
     raw_upload_ms: Math.round(rawMs), database_write_ms: Math.round(dbMs), raw_pages_failed: rawFailures,
     tokens_per_root: summary.roots_done ? Math.round(summary.input_tokens / summary.roots_done) : null,
     settings: { max_in_flight: args.max_in_flight, page_size: args.page_size } };

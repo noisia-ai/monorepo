@@ -1,3 +1,4 @@
+import { publishedMap, topicDelta } from "./signal-topic-delta";
 import { createHash } from "node:crypto";
 import type { PoolClient } from "pg";
 import { signalListeningEditsInternalsV1 as edits } from "./signal-listening-edits";
@@ -10,7 +11,7 @@ import {
 
 type Client = Pick<PoolClient, "query">;
 type MapCut = NonNullable<Awaited<ReturnType<typeof edits.finalMap>>>;
-type Stamp = { source: string; edits: string; current: boolean; touch: boolean };
+type Stamp = { shape: string; source: string; edits: string; current: boolean; touch: boolean };
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
 // Imported totals may be a JSON number, a decimal string, or a counter object.
@@ -49,7 +50,7 @@ export async function topicFactStamp(client: Client, workspace: string, map: Map
       FROM signal_mass_labeling_attribute_states WHERE workspace_id=$1 AND map_id=$2) attributes,
     (SELECT jsonb_object_agg(topic_key,question_id::text) FROM signal_listening_round_topics WHERE round_id=$3) questions,
     s.source_digest,s.edits_digest,s.served_at < now()-interval '1 hour' AS touch
-    FROM (SELECT 1) seed LEFT JOIN signal_topic_fact_states s ON s.workspace_id=$1 AND s.map_id=$2`,
+    FROM (SELECT 1) seed LEFT JOIN signal_topic_fact_states s ON s.workspace_id=$1 AND ${publishedMap("s")}=$2`,
     [workspace, map.base_map_id, map.round_id],
   );
   const { source_digest, edits_digest, touch, revisions, ...sources } = rows[0];
@@ -69,6 +70,8 @@ export async function topicFactStamp(client: Client, workspace: string, map: Map
   ]);
   const decisions = await editDigest(client, workspace);
   return {
+    shape: hash([map.cycle_id,map.round_id,map.policy,map.catalog.map(t=>t.topic_key),[...map.merged],
+      sources.lexicon,sources.questions,sources.attributes?.[0]]),
     source,
     edits: decisions,
     current: !revisions && source === source_digest && decisions === edits_digest,
@@ -87,29 +90,50 @@ export async function rebuildTopicFacts(client: Client, workspace: string) {
   const stamp = await topicFactStamp(client, workspace, map);
   if (!stamp) throw new Error("topic_facts_schema_missing");
   if (stamp.current) return "current";
-  // PG17 cold, 102k roots: 16.6s vs 352.7s and 37.5M temp blocks
-  // with the planner's nested loop. Restricted to this build transaction.
-  await client.query(SIGNAL_LISTENING_VALID_JOIN_SETTING_V1);
+  const anyMatch = (await client.query(`SELECT EXISTS(SELECT FROM signal_mass_labeling_category_matches
+    WHERE workspace_id=$1 AND matched AND policy_revision=(SELECT max(revision) FROM signal_mass_labeling_study_policies
+    WHERE workspace_id=$1)) present`, [workspace])).rows[0].present;
+  const delta = await topicDelta(client,workspace,map.base_map_id,hash([stamp.shape,anyMatch]),stamp.edits,SIGNAL_LISTENING_RIGHTS_SQL_V1);
+  const roots=delta?.roots;
   await client.query("SET LOCAL jit=off");
-  const old = await client.query(
-    "DELETE FROM signal_topic_fact_states WHERE workspace_id=$1 RETURNING map_id,CASE WHEN source_digest<>'evicted' THEN served_at END served_at",
-    [workspace],
-  );
-  const served = old.rows[0]?.map_id === map.base_map_id ? old.rows[0].served_at : null;
-  await client.query(
-    `INSERT INTO signal_topic_fact_states(workspace_id,map_id,source_digest,edits_digest,served_at)
-    VALUES($1,$2,$3,$4,coalesce($5::timestamptz,clock_timestamp()))`,
-    [workspace, map.base_map_id, stamp.source, stamp.edits, served],
-  );
+  if (roots) {
+    await client.query("SET LOCAL enable_nestloop=on");
+    await client.query("DELETE FROM signal_topic_facts WHERE workspace_id=$1 AND map_id=$2 AND root_id=ANY($3::uuid[])",
+      [workspace,delta.slot,roots]);
+    await client.query(`UPDATE signal_topic_fact_states SET source_digest=$3,edits_digest=$4,changed_at=clock_timestamp(),
+        served_at=CASE WHEN ${publishedMap("signal_topic_fact_states")}=$2 THEN served_at ELSE clock_timestamp() END
+      WHERE workspace_id=$1`,[workspace,map.base_map_id,stamp.source,stamp.edits]);
+  } else {
+    // PG17 cold, 102k roots: 16.6s vs 352.7s with nested loops.
+    await client.query(SIGNAL_LISTENING_VALID_JOIN_SETTING_V1);
+    const old = await client.query(
+      "DELETE FROM signal_topic_fact_states WHERE workspace_id=$1 RETURNING map_id,CASE WHEN source_digest<>'evicted' THEN served_at END served_at",
+      [workspace],
+    );
+    const served = old.rows[0]?.map_id === map.base_map_id ? old.rows[0].served_at : null;
+    await client.query(
+      `INSERT INTO signal_topic_fact_states(workspace_id,map_id,source_digest,edits_digest,served_at)
+      VALUES($1,$2,$3,$4,coalesce($5::timestamptz,clock_timestamp()))`,
+      [workspace, map.base_map_id, stamp.source, stamp.edits, served],
+    );
+  }
+  if(delta) await client.query(`UPDATE signal_topic_fact_states SET dependencies=$2::jsonb,fact_snapshot=pg_current_snapshot()
+    WHERE workspace_id=$1`,[workspace,JSON.stringify(delta.dependencies)]);
+  // Filter the inputs before the materialized CTEs. The attribution, policy
+  // and human corrections are the same statements as for a complete build.
+  const effective = roots ? edits.EFFECTIVE.replace("WHERE topic.round_id=$3",
+    "WHERE topic.round_id=$3 AND answer.root_id=ANY($8::uuid[])") : edits.EFFECTIVE;
+  const rights = roots ? SIGNAL_LISTENING_RIGHTS_SQL_V1.replace("GROUP BY origin.canonical_mention_id",
+    "WHERE origin.canonical_mention_id=ANY($8::uuid[]) GROUP BY origin.canonical_mention_id") : SIGNAL_LISTENING_RIGHTS_SQL_V1;
   const named = signalMentionNamesCategoryJoinSqlV1({ workspace: "$1", root: "m.id" });
   // Keep empty memberships too. Moving the last label on a root is still a one-row change.
   await client.query(
-    `WITH ${edits.EFFECTIVE}, ${SIGNAL_LISTENING_RIGHTS_SQL_V1},
+    `WITH ${effective}, ${rights},
     member AS (SELECT root_id,array_agg(DISTINCT topic_key ORDER BY topic_key) keys
       FROM effective WHERE topic_key=ANY($7::text[]) GROUP BY root_id)
     INSERT INTO signal_topic_facts(workspace_id,map_id,root_id,topic_keys,metrics,evidence,published_at,
       platform,country,lang,author,amount,category_focus,names_category)
-    SELECT $1,$2,m.id,coalesce(member.keys,'{}'::text[]),coalesce(rights.metrics,false),
+    SELECT $1,${roots ? "$9" : "$2"},m.id,coalesce(member.keys,'{}'::text[]),coalesce(rights.metrics,false),
       coalesce(rights.evidence,false),m.published_at,
       COALESCE(NULLIF(btrim(m.resolved_platform),''),NULLIF(btrim(m.platform),''),'Web'),
       kept.country,trim(m.language::text),CASE WHEN rights.evidence THEN m.source_author_label END,
@@ -120,7 +144,7 @@ export async function rebuildTopicFacts(client: Client, workspace: string) {
     LEFT JOIN root_rights rights ON rights.root_id=m.id
     LEFT JOIN signal_mass_labeling_root_attributes kept ON kept.map_id=$2 AND kept.root_id=m.id
     ${named.join}
-    WHERE item.workspace_id=$1 AND item.map_id=$2`,
+    WHERE item.workspace_id=$1 AND item.map_id=$2 ${roots?"AND item.root_id=ANY($8::uuid[])":""}`,
     [
       workspace,
       map.base_map_id,
@@ -128,6 +152,7 @@ export async function rebuildTopicFacts(client: Client, workspace: string) {
       map.policy.approval,
       ...edits.pairs(map.merged),
       map.catalog.filter((t) => !map.merged.has(t.topic_key)).map((t) => t.topic_key),
+      ...(roots ? [roots,delta.slot] : []),
     ],
   );
   return "built";
@@ -155,7 +180,7 @@ export async function correctTopicFact(
   if (!prior.current) return requestTopicFacts(client, workspace);
   const updated = await client.query(
     `UPDATE signal_topic_fact_states SET edits_digest=$5,changed_at=clock_timestamp()
-    WHERE workspace_id=$1 AND map_id=$2 AND source_digest=$3 AND edits_digest=$4 RETURNING 1`,
+    WHERE workspace_id=$1 AND ${publishedMap("signal_topic_fact_states")}=$2 AND source_digest=$3 AND edits_digest=$4 RETURNING map_id`,
     [workspace, map.base_map_id, prior.source, prior.edits, await editDigest(client, workspace)],
   );
   if (!updated.rows.length) return requestTopicFacts(client, workspace);
@@ -165,6 +190,6 @@ export async function correctTopicFact(
       SELECT DISTINCT key FROM unnest(array_append(f.topic_keys,$5::text)) key
         WHERE key IS NOT NULL AND key<>$4 ORDER BY key)
     WHERE workspace_id=$1 AND map_id=$2 AND root_id=$3`,
-      [workspace, map.base_map_id, change.root, change.remove, change.add ?? null],
+      [workspace, updated.rows[0].map_id, change.root, change.remove, change.add ?? null],
     );
 }

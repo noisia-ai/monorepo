@@ -110,10 +110,18 @@ export async function assertMassLabelingMapExtensionV1(fixture: Fixture) {
     await assertSignalAutomaticProcessingV1({ database, query, workspace_id, actor_user_id, map_id: first,
       load: (text, embed) => load(fixture, text, embed), embed: run_id => embedSyntheticRunV1({ database, query: query as never }, run_id) });
     // A carried result that is not the one its call stored is refused, and the whole extension with it.
+    let injected = false;
     const tampered = Object.assign(Object.create(database), { connect: async () => Object.assign(Object.create(scoped), { release() {},
-      query: (sql: string, values?: unknown[]) => query(sql.startsWith("INSERT INTO signal_mass_labeling_results")
-        ? sql.replace("result.status,result.probabilities", "result.status,'{}'::jsonb") : sql, values) }) }) as Pool;
+      query: (sql: string, values?: unknown[]) => {
+        // Both the direct INSERT and the keyset writer inside a CTE must
+        // actually attempt the bad write against the database guard.
+        const attempt = sql.includes("INSERT INTO signal_mass_labeling_results")
+          ? sql.replace("result.status,result.probabilities", "result.status,'{}'::jsonb") : sql;
+        injected ||= attempt !== sql;
+        return query(attempt, values);
+      } }) }) as Pool;
     await assert.rejects(extendMassLabelingMapV1({ ...access, database: tampered }), /mass_labeling_result_lineage_invalid/);
+    assert.equal(injected,true,"the fixture altered the carried probabilities");
     assert.equal((await query("SELECT count(*)::int n FROM signal_mass_labeling_maps WHERE workspace_id=$1 AND extends_map_id IS NOT NULL", [workspace_id])).rows[0]!.n, 0);
 
     // Before anybody asks: what the load would add to the map, and what would be left to classify.
@@ -130,10 +138,21 @@ export async function assertMassLabelingMapExtensionV1(fixture: Fixture) {
     assert.equal((await loadMassLabelingLoadRequestV2(scoped, { workspace_id }))?.status, "queued", "and the screen reads that it waits");
     // The worker's turn. It extends with the product's own step; the request of the pass that follows is left out here,
     // because this fixture has no policy to ask for a pass on another map (see the pending checks below).
+    // Exercise the real 0286 transition trigger. Rewriting the same match
+    // would tell the next all-roots pass that the whole map changed.
+    const inheritedMatches = async () => (await query(`SELECT m.root_id,m.policy_revision,m.ctid::text version,
+      change.ctid::text input_version FROM signal_mass_labeling_category_matches m
+      LEFT JOIN signal_root_changes change ON change.workspace_id=m.workspace_id AND change.root_id=m.root_id AND change.kind='input'
+      WHERE m.workspace_id=$1 AND m.root_id=ANY($2::uuid[]) ORDER BY m.root_id,m.policy_revision`, [workspace_id, kept])).rows;
+    const beforeMatches = await inheritedMatches();
+    assert.ok(beforeMatches.length >= original.length);
     const turn = await runMassLabelingExtensionRequestV2({ database, provider_available: true, parts: { request: step => requestMassLabelingExtensionV2({ ...step,
       parts: { extend: part => extendMassLabelingMapV1({ ...part, copy_page: 2 }), status: (async () => ({ map: null, run: null, estimated_micro_usd: null })) as never,
         enable: (async () => undefined) as never, request: (async () => undefined) as never } }) } });
     assert.deepEqual([turn.status, "error_code" in turn ? turn.error_code : "idle"], ["completed", null]);
+    assert.deepEqual(await inheritedMatches(), beforeMatches, "A15 | do not reopen inherited lexical matches");
+    assert.ok((await query("SELECT 1 FROM signal_mass_labeling_category_matches WHERE workspace_id=$1 AND root_id=$2",
+      [workspace_id, newcomer])).rows.length, "the new root still receives a match");
     const stored = (await query("SELECT status,error_code,map_id::text,classification,attempts,lease_token,completed_at IS NOT NULL ended FROM signal_mass_labeling_extension_requests WHERE id=$1",
       [asked.request_id])).rows[0]!;
     assert.deepEqual([stored.status, stored.error_code, stored.classification, stored.attempts, stored.lease_token, stored.ended], ["completed", null, "requested", 1, null, true]);
