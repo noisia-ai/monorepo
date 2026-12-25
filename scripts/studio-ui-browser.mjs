@@ -33,7 +33,8 @@ const bundle = await build({
         builder.onLoad({ filter: /.*/, namespace: "fixture" }, ({ path }) => ({
           contents: path.endsWith("business-features") ? 'export async function featureEnabled(){throw Error("Gallery queried a feature")}': path.endsWith("app-brand")
             ? 'export function clientBrandLinks(){throw Error("Unexpected lookup")}; export function loadAppBrandForUser() { throw Error("Gallery queried a brand"); }'
-            : `export async function requirePortalUser(route) {
+            : `export async function hasAppSession(){return true}
+            export async function requirePortalUser(route) {
                 if (route !== "/ui") throw Error("Unexpected page");
                 const client = location.search === "?client";
                 return { appUser: client
