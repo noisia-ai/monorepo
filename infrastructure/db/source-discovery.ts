@@ -263,7 +263,23 @@ export function vocabulary(batch: Evidence[], background: Evidence[], terms: str
 
 export type Capture = { id: string; status: string; reason: string | null; step: SourceStep; summary?: Probe | null };
 const finished = (r: Capture) => ["accepted", "empty", "partial", "failed"].includes(r.status);
-export function nextSteps(plan: Plan, runs: Capture[]) {
+export function prioritizeTikTok(terms:string[], rows:{term:string;received:number;matches:number}[]) {
+  const totals=new Map<string,{received:number;matches:number}>();
+  for (const row of rows) {
+    const key=fold(row.term);
+    const total=totals.get(key) ?? {received:0,matches:0};
+    total.received+=row.received;
+    total.matches+=row.matches;
+    totals.set(key,total);
+  }
+  function share(term:string) {
+    const total=totals.get(fold(term));
+    return total?.received ? total.matches/total.received : 0;
+  }
+  return [...terms].sort((a,b)=>share(b)-share(a));
+}
+
+export function nextSteps(plan: Plan, runs: Capture[], tikTokOrder?:string[]) {
   const closed = new Set(runs.filter((r) => r.reason === "closed").map((r) => r.step.network));
   if (closed.size) plan = { ...plan, channels: plan.channels.filter((c) => !closed.has(c.network)) };
   const retries = plan.channels.flatMap((c) => {
@@ -301,7 +317,8 @@ export function nextSteps(plan: Plan, runs: Capture[]) {
   for (const period of plan.windows) {
     const steps: SourceStep[] = [];
     for (const c of free) {
-      const term = latest(c).terms.find(
+      const terms = c.network==="tiktok" && tikTokOrder ? tikTokOrder : latest(c).terms;
+      const term = terms.find(
         (t) =>
           !runs.some(
             (r) => r.step.network === c.network && r.step.from === period.from && fold(r.step.term) === fold(t),

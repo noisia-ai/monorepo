@@ -41,6 +41,8 @@
     "testing": "Testing",
     "comments": "Comments",
     "limit": "Up to {perPost} per post on the {topPosts} most active posts",
+    "captures": "Capture summary",
+    "captureCounts": "{requested, plural, one {# request} other {# requests}} · {received} received · {fresh} new · {duplicates} duplicates · {matches} in {language}",
     "daily": "New mentions by publication day",
     "changes": "Search history · {n}",
     "version": "Version {n}",

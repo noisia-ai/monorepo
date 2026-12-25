@@ -41,6 +41,8 @@
     "testing": "En prueba",
     "comments": "Comentarios",
     "limit": "Hasta {perPost} por publicación en las {topPosts} con más actividad",
+    "captures": "Resumen por captura",
+    "captureCounts": "{requested, plural, one {# solicitud} other {# solicitudes}} · {received} recibidos · {fresh} nuevos · {duplicates} duplicados · {matches} en {language}",
     "daily": "Menciones nuevas por día de publicación",
     "changes": "Historial de búsquedas · {n}",
     "version": "Versión {n}",

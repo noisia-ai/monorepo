@@ -62,6 +62,7 @@ export function SourceDiscovery({ workspace, timezone }: { workspace: string; ti
         </UiSection>
       </UiSheet>
     );
+  const languages = new Intl.DisplayNames([locale], { type: "language" });
   const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: timezone });
   const timestamp = new Intl.DateTimeFormat(locale, {dateStyle:"medium",timeStyle:"short",timeZone:timezone});
   const reason = (value: string) => {
@@ -134,6 +135,7 @@ export function SourceDiscovery({ workspace, timezone }: { workspace: string; ti
       </UiSection>
       {view.channels.map((c) => {
         const current = c.versions.at(-1)!;
+        const captures = view.captures?.filter((d) => d.network === c.network) ?? [];
         const counts = view.daily.filter((d) => d.network === c.network);
         const runs = view.runs.filter((r) => r.network === c.network);
         const active = runs.filter((r) => !["accepted", "empty"].includes(r.status));
@@ -165,6 +167,22 @@ export function SourceDiscovery({ workspace, timezone }: { workspace: string; ti
               {view.gaps?.filter(g=>g.network===c.network).map((g,i)=>(
                 <UiMessage key={i}>{t("incomplete")+" · "+g.term+" · "+date.format(new Date(g.from))+" – "+date.format(new Date(g.until))}</UiMessage>
               ))}
+              {captures.length ? (
+                <UiDisclosure title={t("captures")}>
+                  <UiProperties>
+                    {captures.map((capture, i) => (
+                      <UiProperty key={i} label={capture.term+" · "+date.format(new Date(capture.from))+" – "+date.format(new Date(capture.until))}>
+                        {t("captureCounts", {
+                          requested: capture.requested, received: capture.received,
+                          fresh: capture.fresh ?? "—", duplicates: capture.duplicates ?? "—",
+                          language: capture.language ? languages.of(capture.language) ?? capture.language : "—",
+                          matches: capture.language ? capture.matches ?? "—" : "—",
+                        })}
+                      </UiProperty>
+                    ))}
+                  </UiProperties>
+                </UiDisclosure>
+              ) : null}
               {counts.length ? (
                 <UiDisclosure title={t("daily")}>
                   <UiProperties>

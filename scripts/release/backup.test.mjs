@@ -41,6 +41,7 @@ test("a 0402 database already has both triggers replaced by family pages in 0404
 });
 
 const late = {
+  "0414": ["connector_renewal", 4],
   "0413": ["connector_gaps", 5],
   "0366": ["envelope_reason", 1], "0368": ["registry_columns", 4], "0370": ["results_by_key", 1],
   "0380": ["first_build_policy", 1], "0393": ["subject_roster", 1], "0394": ["recovery_columns", 9],

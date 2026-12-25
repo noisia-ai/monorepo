@@ -115,6 +115,7 @@ const lateMarkers = {
   "0405": ["private_daily_pause", 2],
   "0409": ["monid_rights", 1],
   "0413": ["connector_gaps", 5],
+  "0414": ["connector_renewal", 4],
 };
 
 export function checkLateMarkers(marker, through, checkout) {
@@ -196,6 +197,11 @@ export async function verifyMigrationCut(client, through) {
          AND NOT EXISTS (SELECT FROM pg_catalog.pg_roles r
            WHERE r.rolname IN ('anon','authenticated')
              AND pg_catalog.has_function_privilege(r.oid,p.oid,'EXECUTE'))) AS private_discard,
+    ((SELECT count(*)::int FROM pg_catalog.pg_attribute WHERE attrelid='public.signal_connector_runs'::regclass
+      AND NOT attisdropped AND ((attname='renewed_authority_hash' AND atttypid='text'::regtype)
+        OR (attname='term_counts' AND atttypid='jsonb'::regtype AND attnotnull)))
+      + (SELECT count(*)::int FROM pg_catalog.pg_index WHERE indrelid='public.signal_connector_runs'::regclass AND indisvalid
+        AND indexrelid IN (to_regclass('public.signal_connector_lost_receipts'),to_regclass('public.signal_connector_scope_recovery')))) AS connector_renewal,
     ((SELECT count(*)::int FROM pg_catalog.pg_attribute WHERE attrelid='public.signal_connector_runs'::regclass
       AND NOT attisdropped AND attname='repair_of' AND atttypid='uuid'::regtype)
       + (SELECT count(*)::int FROM pg_catalog.pg_index WHERE indrelid='public.signal_connector_runs'::regclass AND indisvalid

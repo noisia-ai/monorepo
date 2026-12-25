@@ -89,17 +89,17 @@ export function monidRecordId(row:ConnectorMention) {
   return "monid-"+connectorDigest([row.platform,type,row.id]);
 }
 
-export function connectorPart(rows:ConnectorMention[], scopeHash:string|null, provider:string, language?:string) {
+export function connectorPart(rows:ConnectorMention[], scopeHash:string|null, provider:string, language?:string, termIndex?:number) {
   const encode=(cells:(string|number|undefined)[])=>cells.map(value=>'"'+String(value??"").replace(/"/g,'""')+'"').join(",")+"\n";
   const monid=provider==="monid";
   const header=["id","Specific type","Title","Content of posts","Created","Added to system","Link to the source",
     "Language","Country","Sentiment","likes","comments","Thread ID","Platform","Record alias"];
   if(monid) header.push("Author","shares","views","followers","Rating","Provider ID","Brief language");
-  return Buffer.from((scopeHash?encode([...header,"scope_"+scopeHash,...(monid?["Context"]:[])]):"")+rows.map(row=>encode([
+  return Buffer.from((scopeHash?encode([...header,"scope_"+scopeHash,...(monid?["Context",...(termIndex===undefined?[]:["Capture term"])]:[])]):"")+rows.map(row=>encode([
     provider==="sentione" ? row.alias??row.id : monid?monidRecordId(row):provider+"-"+connectorDigest(row.id), row.type,row.title,row.text,
     row.published,row.collected,row.url,row.language,row.country,row.sentiment,row.likes,row.comments,row.thread,
     row.platform,row.alias?connectorDigest(row.id):undefined,
-    ...(monid?[row.author,row.shares,row.views,row.followers,row.rating,row.id,language]:[]),"",...(monid?[row.context]:[])
+    ...(monid?[row.author,row.shares,row.views,row.followers,row.rating,row.id,language]:[]),"",...(monid?[row.context,...(termIndex===undefined?[]:[termIndex])]:[])
   ])).join(""),"utf8");
 }
 

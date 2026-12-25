@@ -5,7 +5,7 @@ import type { Pool, PoolClient } from "pg";
 import { approvedSourceContext, recordSourcePreparation } from "./agent-sources";
 import { businessFeature } from "./noisia-features";
 import { defaultEnabled } from "./feature-keys";
-import { ConnectorUnavailable, openConnectorGaps, queueSourceStep, releaseSourceProbe } from "./signal-connectors";
+import { ConnectorUnavailable, tikTokTerms, openConnectorGaps, queueSourceStep, releaseSourceProbe } from "./signal-connectors";
 import {
   catalog,
   collection,
@@ -159,7 +159,13 @@ async function history(db: PoolClient, row: Context) {
 }
 async function dispatch(db: PoolClient, row: Context, actor: string, state: State, runs: Capture[]) {
   const connected = state.channels.filter((c) => state.targets[c.network]?.verified);
-  const steps = nextSteps({ ...state, channels: connected }, runs);
+  const plan = { ...state, channels: connected };
+  let steps = nextSteps(plan, runs);
+  const tikTok = connected.find(c=>c.network==="tiktok");
+  if(tikTok && steps.some(s=>s.network==="tiktok" && !s.probe && !s.retry)){
+    const order=await tikTokTerms(db,row.workspace,row.revision_id,state.language,latest(tikTok).terms);
+    steps=nextSteps(plan,runs,order);
+  }
   const maps = connected.find(c => c.network === "maps");
   const past = runs.filter(r => r.step.network === "maps");
   // A scope rejection normally stays closed. Repair only missing-location
@@ -710,6 +716,29 @@ export async function sourcePanel(pool: Database, workspace: string, actor: stri
         AND r.reason IS DISTINCT FROM 'sample_rejected'
       ORDER BY c.project_ref,(r.status NOT IN ('accepted','empty','partial','failed')) DESC,
         r.created_at DESC,coalesce((r.source_step->>'retry')::int,0) DESC,r.id DESC`,[workspace,row.revision_id])).rows;
+    // Project only team-facing counts. A pending import has no final split yet.
+    const captures=(await db.query<{
+      network:string;term:string;from:Date;until:Date;language:string|null;requested:number;received:number;
+      matches:number|null;fresh:number|null;duplicates:number|null;
+    }>(`SELECT c.project_ref network,coalesce(r.source_step->>'term',r.daily_plan->'terms'->>(e.key::int)) term,
+      r.from_at "from",r.until_at until,coalesce(e.value->>'language',r.source_step->>'language') language,
+      CASE WHEN r.source_step IS NOT NULL THEN
+        (SELECT coalesce(sum(a.requests),0)::int FROM signal_connector_attempts a WHERE a.run_id=r.id AND a.workspace_id=r.workspace_id)
+        ELSE (e.value->>'requested')::int END requested,
+      CASE WHEN r.source_step IS NOT NULL AND b.id IS NOT NULL THEN b.record_count ELSE (e.value->>'received')::int END received,
+      CASE WHEN r.daily_plan IS NOT NULL OR b.id IS NULL OR b.record_count=(e.value->>'received')::int
+        THEN (e.value->>'matches')::int END matches,
+      CASE WHEN r.status='empty' THEN 0 WHEN r.daily_plan IS NULL THEN b.included_count ELSE (e.value->>'fresh')::int END fresh,
+      CASE WHEN r.status='empty' THEN 0 WHEN r.daily_plan IS NULL THEN b.duplicate_count ELSE (e.value->>'duplicates')::int END duplicates
+      FROM signal_connector_runs r JOIN signal_connector_connections c ON c.workspace_id=r.workspace_id AND c.id=r.connection_id
+      LEFT JOIN import_batches b ON b.workspace_id=r.workspace_id AND b.connector_run_id=r.id AND b.status='completed'
+      -- Before term counters, a historical batch still identifies its one term.
+      -- Do not infer a split for a multi-term daily import.
+      CROSS JOIN LATERAL jsonb_each(CASE WHEN r.source_step IS NOT NULL AND b.id IS NOT NULL AND r.term_counts='{}'
+        THEN '{"0":{}}'::jsonb ELSE r.term_counts END) e
+      WHERE r.workspace_id=$1 AND (r.source_revision_id=$2 OR r.daily_plan->>'revision'=$2::uuid::text)
+        AND (r.source_expiry IS NULL OR r.source_expiry>now())
+      ORDER BY r.created_at DESC,r.id,e.key::int`,[workspace,row.revision_id])).rows;
     const all = await history(db, row);
     const paused = all.some(
       (r) =>
@@ -719,6 +748,8 @@ export async function sourcePanel(pool: Database, workspace: string, actor: stri
     const latestRuns = new Map<string, Capture>();
     for (const r of all) {
       if (r.reason === "sample_rejected") continue;
+      const activity=current.find(item=>item.network===r.step.network);
+      if(r.status==="failed" && r.reason==="scope" && activity && activity.status!=="failed") continue;
       const { network, term, from, backup } = r.step;
       latestRuns.set(JSON.stringify([network, term, from, backup]), r);
     }
@@ -732,6 +763,7 @@ export async function sourcePanel(pool: Database, workspace: string, actor: stri
     return {
       scope: s,
       view: {
+        captures,
         issue: state.issue ?? null,
         mapsScope: current.some(r=>r.network==="maps" && r.status==="failed" && r.reason==="scope"),
         draftPreserved: !!draft && !!saved && draft.plan_version < (state.planVersion ?? 0),

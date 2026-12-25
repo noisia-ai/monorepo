@@ -128,3 +128,15 @@ test("automatic candidates need focus, brief language and a category or approved
   const {include}=vocabulary(batch,[],["Nube"],{language:"es",lexicon:["panadería","cosas"]});
   assert.deepEqual(include.map(x=>x.term).sort(),["#nubehorno","panadería"]);
 });
+
+test("TikTok prioritizes the observed share in the brief language without removing terms", async () => {
+  const { prioritizeTikTok }=await import("../source-discovery");
+  const terms=["Mixed","Unseen","Local","Other"];
+  const rows=[
+    {term:"Mixed",received:10,matches:2},{term:"Local",received:7,matches:6},
+    {term:"Mixed",received:2,matches:2},{term:"Other",received:5,matches:0},
+  ];
+  assert.deepEqual(prioritizeTikTok(terms,rows),["Local","Mixed","Unseen","Other"]);
+  assert.deepEqual(prioritizeTikTok(terms,[]),terms);
+  assert.deepEqual(terms,["Mixed","Unseen","Local","Other"]);
+});

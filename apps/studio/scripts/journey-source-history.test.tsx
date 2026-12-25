@@ -26,6 +26,8 @@ for (const locale of ["en-US", "es-MX"])
       windows: [{ from: "2026-11-10", until: "2026-12-10" }],
       review: [],
       daily: [],
+      captures: [{network:"tiktok",term:"Alba",from:"2026-11-10",until:"2026-12-10",
+        requested:11,received:103,fresh:82,duplicates:21,language:"es",matches:73}],
       runs: [],
       continueGrant: null,
       channels: [
@@ -59,6 +61,10 @@ for (const locale of ["en-US", "es-MX"])
       const text = host.textContent ?? "";
       assert.ok(text.includes("Nube · #alba"));
       assert.ok(text.includes("8/1"));
+      assert.ok(text.includes(locale==="es-MX"
+        ? "11 solicitudes · 103 recibidos · 82 nuevos · 21 duplicados · 73 en español"
+        : "11 requests · 103 received · 82 new · 21 duplicates · 73 in Spanish"));
+      assert.doesNotMatch(text,/USD|\$/);
       assert.ok(text.includes(locale === "es-MX" ? "Se agregó #alba" : "Added #alba"));
       assert.ok(
         text.includes(
