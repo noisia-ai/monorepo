@@ -110,10 +110,18 @@ export async function assertMassLabelingMapExtensionV1(fixture: Fixture) {
     await assertSignalAutomaticProcessingV1({ database, query, workspace_id, actor_user_id, map_id: first,
       load: (text, embed) => load(fixture, text, embed), embed: run_id => embedSyntheticRunV1({ database, query: query as never }, run_id) });
     // A carried result that is not the one its call stored is refused, and the whole extension with it.
+    let injected = false;
     const tampered = Object.assign(Object.create(database), { connect: async () => Object.assign(Object.create(scoped), { release() {},
-      query: (sql: string, values?: unknown[]) => query(sql.startsWith("INSERT INTO signal_mass_labeling_results")
-        ? sql.replace("result.status,result.probabilities", "result.status,'{}'::jsonb") : sql, values) }) }) as Pool;
+      query: (sql: string, values?: unknown[]) => {
+        // Both the direct INSERT and the keyset writer inside a CTE must
+        // actually attempt the bad write against the database guard.
+        const attempt = sql.includes("INSERT INTO signal_mass_labeling_results")
+          ? sql.replace("result.status,result.probabilities", "result.status,'{}'::jsonb") : sql;
+        injected ||= attempt !== sql;
+        return query(attempt, values);
+      } }) }) as Pool;
     await assert.rejects(extendMassLabelingMapV1({ ...access, database: tampered }), /mass_labeling_result_lineage_invalid/);
+    assert.equal(injected,true,"the fixture altered the carried probabilities");
     assert.equal((await query("SELECT count(*)::int n FROM signal_mass_labeling_maps WHERE workspace_id=$1 AND extends_map_id IS NOT NULL", [workspace_id])).rows[0]!.n, 0);
 
     // Before anybody asks: what the load would add to the map, and what would be left to classify.

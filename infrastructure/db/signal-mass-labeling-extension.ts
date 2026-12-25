@@ -341,8 +341,8 @@ export async function extendMassLabelingMapV1(args: { target_revision?:string; d
       while(carried<carry.results) {
         const moved:{n:number;last:string|null}=(await client.query(`WITH inherited_rows AS (
           INSERT INTO signal_mass_labeling_results(workspace_id,map_id,root_id,run_id,call_id,status,probabilities,error_code,created_at,inherited)
-          SELECT workspace_id,$3,root_id,run_id,call_id,status,probabilities,error_code,created_at,true
-          FROM signal_mass_labeling_results WHERE workspace_id=$1 AND map_id=$2 AND status<>'error'
+          SELECT workspace_id,$3,root_id,run_id,call_id,result.status,result.probabilities,error_code,created_at,true
+          FROM signal_mass_labeling_results result WHERE workspace_id=$1 AND map_id=$2 AND status<>'error'
             AND ($4::uuid IS NULL OR root_id>$4::uuid)
           ORDER BY root_id LIMIT $5 RETURNING root_id
         ) SELECT count(*)::int n,max(root_id::text COLLATE "C") last FROM inherited_rows`,
