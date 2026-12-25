@@ -1,7 +1,8 @@
+import { listeningIncrement, listeningPageRange, type ListeningIncrement } from "./signal-listening-increment";
 import { estimateFocus, focusQuestions, listeningFocusSource } from "./signal-listening-focus";
 import {recordListeningReceipt,type ListeningReceipt} from "./listening-receipt";
 import type { SignalMentionKeptFiltersV1 } from "./signal-mention-attributes-store";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import {
   compileSignalListeningConfigurationV1, signalListeningConfigurationDigestV1,
@@ -205,7 +206,7 @@ async function estimateWithClient(client: Queryable, workspace_id: string, map_i
   const requests = Math.max(discovered.roots, ...questions.filter(question => question.label !== "topics").map(question => question.pending));
   const textTokens = sizes.roots ? Number(sizes.text_chars) / sizes.roots / 3.2 : 0;
   const inputTokens = requests * (textTokens + 30) + questions.reduce((sum, question) => sum + question.pending * question.question_tokens, 0);
-  const focus = await estimateFocus(client, { workspace: workspace_id, map: map_id, revision: lexicon_revision, configuration }, ids, sizes.roots);
+  const focus = await estimateFocus(client, { incremental:true, workspace: workspace_id, map: map_id, revision: lexicon_revision, configuration }, ids, sizes.roots);
   questions.push(focus.question);
   return { roots: sizes.roots, questions, requests: requests + focus.question.pending,
     estimated_micro_usd: Math.ceil((inputTokens + focus.tokens) * SIGNAL_LISTENING_DEFAULT_PRICE_V1),
@@ -303,11 +304,10 @@ type ItemRow = { ordinal: number; root_id: string; input_digest: string; text: s
 // Bound the ordinal range before joining the segment, lexicon and answer cache.
 // The lateral aggregate visits only this root, including on a sparse retry.
 export async function readListeningPageV1(database: Pick<Database, "query">, workspace: string, map: string,
-  cursor: number, limit: number, revision: number, ids: number[]) {
+  cursor: number, limit: number, revision: number, ids: number[], cut?: ListeningIncrement) {
   type Answer = { question_id: string; probability: number; choice: string | null };
   return (await database.query<ItemRow & { answers: Answer[] }>(`WITH page AS MATERIALIZED (
-      SELECT ordinal, root_id, input_digest, text, candidates, map_id, workspace_id
-      FROM signal_mass_labeling_items WHERE workspace_id=$1 AND map_id=$2 AND ordinal>$3 ORDER BY ordinal LIMIT $4
+      ${listeningPageRange("ordinal,root_id,input_digest,text,candidates,map_id,workspace_id",cut,7)}
     )
     SELECT item.ordinal,item.root_id,item.input_digest,item.text,item.candidates,segment.hashtag_only,
       COALESCE(lexical.matched,false) category_match, COALESCE(cache.answers,'[]'::json) answers
@@ -319,7 +319,7 @@ export async function readListeningPageV1(database: Pick<Database, "query">, wor
       SELECT json_agg(json_build_object('question_id',question_id::text,'probability',probability,'choice',choice)) answers
       FROM signal_listening_answers WHERE workspace_id=$1 AND root_id=item.root_id
         AND question_id=ANY($6::bigint[]) AND input_sha=CASE WHEN item.input_digest ~ '^sha256:[0-9a-f]{64}$' THEN decode(substr(item.input_digest,8),'hex') END
-    ) cache ORDER BY item.ordinal`, [workspace,map,cursor,limit,revision,ids])).rows;
+    ) cache ORDER BY item.ordinal`, [workspace,map,cursor,limit,revision,ids,...(cut?[cut.prefix,cut.changed]:[])])).rows;
 }
 
 /** Source of a `listening_v1` run: pages of roots with only their pending questions. */
@@ -340,11 +340,19 @@ export async function createSignalListeningSourceV1(database: Database, run: Pic
     const byId = new Map([...ids].map(([digest, id]) => [id, digest]));
     const voiceId = ids.get(compiled.base.voice.question_digest)!, promotionId = ids.get(compiled.base.promotion.question_digest)!;
     const scoped = compiled.choices.some(question => question.scope === "consumer_category");
+    // The wording may have changed even when the configuration has not.
+    const questionSet = createHash("sha256").update(JSON.stringify([
+      fixed.map(q=>q.question_digest), [...topics].map(([key,q])=>[key,q.question_digest]),
+    ])).digest("hex");
+    const cut = plan.category_focus ? await listeningIncrement(client, {
+      workspace:run.workspace_id, map:plan.map_id, revision:plan.lexicon_revision, configuration, questionSet,
+    }) : undefined;
     let cursor = 0, askedBase = false;
     const baseDigests = new Set([compiled.base.voice.question_digest, compiled.base.promotion.question_digest]);
     return {
       model: compiled.model, input_usd_per_mtok: plan.input_usd_per_mtok,
-      focus: plan.category_focus ? listeningFocusSource(database, {
+      questionSet,
+      focus: plan.category_focus ? listeningFocusSource(database, { incremental:true,
         workspace: run.workspace_id, map: plan.map_id, revision: plan.lexicon_revision, configuration,
       }, ids) : null,
       /** A question that waits for the base answers needs a second look at every root, but
@@ -353,7 +361,7 @@ export async function createSignalListeningSourceV1(database: Database, run: Pic
       rewind() { cursor = 0; askedBase = false; },
       async next(limit: number): Promise<SignalListeningItemV1[]> {
         for (;;) {
-          const rows = await readListeningPageV1(database, run.workspace_id, plan.map_id, cursor, limit, plan.lexicon_revision, [...ids.values()]);
+          const rows = await readListeningPageV1(database, run.workspace_id, plan.map_id, cursor, limit, plan.lexicon_revision, [...ids.values()], cut);
           if (!rows.length) return [];
           cursor = rows.at(-1)!.ordinal;
           const items: SignalListeningItemV1[] = [];
