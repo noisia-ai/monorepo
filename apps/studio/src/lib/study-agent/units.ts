@@ -564,7 +564,7 @@ export async function runStage(u: Unit, rules: Rule[], io: StageIO) {
     const validate = async (doc:StudyDocument, changed?:string[], measured?: Measured) => {
       try { return await io.validate(doc,u.name==="listo",changed,measured); }
       catch (error) {
-        if (error instanceof Error && ["acceso_denegado","revision_cambio","lease_changed"].includes(error.message)) throw error;
+        if (error instanceof Error && (accessFailure(error) || ["revision_cambio","lease_changed"].includes(error.message))) throw error;
         return ["visual"];
       }
     };
@@ -588,7 +588,7 @@ export async function runStage(u: Unit, rules: Rule[], io: StageIO) {
         try {
           await io.repairOpening(d, current.revision);
         } catch (error) {
-          if (unitFailure(error) === "wait" || (error instanceof Error && error.message === "acceso_denegado")) throw error;
+          if (unitFailure(error) === "wait" || accessFailure(error)) throw error;
           pending.push("infraestructura");
         }
         current = await io.read();
@@ -635,9 +635,10 @@ export async function runStage(u: Unit, rules: Rule[], io: StageIO) {
     const kind = unitFailure(error);
     if (kind === "wait") return;
     const tranche = Number(process.env.NOISIA_STUDY_REVIEWER_CAP_MICRO_USD);
-    if (error instanceof Error && (error.message === "acceso_denegado" || ("code" in error && error.code === "acceso_denegado"))) {
+    const blocked = accessFailure(error);
+    if (blocked) {
       status = "failed";
-      pending.unshift("acceso_denegado");
+      pending.unshift(blocked);
     } else if (error instanceof Error && error.message === "review_cap" && Number.isSafeInteger(tranche) && tranche > 0) {
       status = "paused";
       pause = "review:" + tranche;
@@ -692,7 +693,7 @@ export async function drive(
               },{...ctx,turn:digest([key,motivo])});
               return result.items;
             } catch(error) {
-              if((error as {code?:string})?.code==="acceso_denegado")throw error;
+              if(accessFailure(error))throw error;
               console.warn("study_voice_unavailable");
               return [];
             }
@@ -774,7 +775,7 @@ export async function shouldCompose(legacy: () => Promise<boolean>) {
 const recoveryCodes = new Set([
   "57014", "23505", "23514", "40001", "40P01", "55P03", "57P01", "53300", "08006",
   "ECONNRESET", "ECONNREFUSED", "ETIMEDOUT", "agent_disconnected", "agent_unavailable",
-  "turn_in_progress", "lease_changed", "study_session_changed", "acceso_denegado",
+  "turn_in_progress", "lease_changed", "study_session_changed", "acceso_denegado", "mapa_reemplazado",
   "unidad_incompleta", "revision_incompleta", "estudio_incompleto", "proveedor_no_disponible",
   "study_changed", "study_unavailable", "budget_invalid", "revision_cambio", "profile_changed",
 ]);
@@ -803,4 +804,11 @@ export function studyProgress(rows: Pick<Unit, "status"|"name">[], draft?:Draft)
     const status=name===current?"current":completed.has(name)?"done":"pending";
     return {...item,status};
   });
+}
+
+export function accessFailure(error:unknown) {
+  if (!(error instanceof Error)) return;
+  for (const code of [error.message,"code" in error && error.code]) {
+    if (code==="acceso_denegado" || code==="mapa_reemplazado") return code;
+  }
 }

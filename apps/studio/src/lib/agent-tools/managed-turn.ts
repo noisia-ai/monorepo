@@ -70,7 +70,7 @@ type Turn = {
   rejections?: number;
   storyRejections?: number;
   failures?: number;
-  stopped?: "infraestructura" | "tool_limit" | "acceso_denegado";
+  stopped?: "infraestructura" | "tool_limit" | "acceso_denegado" | "mapa_reemplazado";
   failure?: string;
   refused?: number;
   blocked?: number;
@@ -750,8 +750,8 @@ export async function managedTurn(args: Args): Promise<Finish> {
         if (output?.estado === "rechazada") current.rejections = (current.rejections ?? 0) + 1;
         else if (/__(guardar|lista|proponer)$/.test(event.name)) current.rejections = 0;
         current.failures = output?.codigo === "infraestructura" ? (current.failures ?? 0) + 1 : 0;
-        if (output?.codigo === "acceso_denegado") current.stopped = "acceso_denegado";
-        else if (current.failures >= 2 && current.stopped !== "acceso_denegado") current.stopped = "infraestructura";
+        if (output?.codigo === "acceso_denegado" || output?.codigo === "mapa_reemplazado") current.stopped = output.codigo;
+        else if (current.failures >= 2 && current.stopped !== "acceso_denegado" && current.stopped !== "mapa_reemplazado") current.stopped = "infraestructura";
       }
       if (!entry.result.error && entry.result.clue) current.clue = true;
       if (
@@ -982,7 +982,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
           }
           await settle();
           if (lost) break;
-          if (current.stopped === "acceso_denegado") throw Error(current.stopped);
+          if (current.stopped === "acceso_denegado" || current.stopped === "mapa_reemplazado") throw Error(current.stopped);
           if (event.reason === "budget_reached" || turn.reviewPaused) {
             journal.paused = true;
             journal.pausedAt = key;
@@ -1001,7 +1001,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
     }
     // Retain the cursor for an exact replay but free the session for a new
     // message. Debit information can still be reconciled from the remote log.
-    if (current.stopped === "acceso_denegado") throw Error(current.stopped);
+    if (current.stopped === "acceso_denegado" || current.stopped === "mapa_reemplazado") throw Error(current.stopped);
     journal.recoverable = key;
     delete journal.active;
     delete journal.activeSince;

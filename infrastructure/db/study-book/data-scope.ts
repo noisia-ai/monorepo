@@ -4,13 +4,13 @@ import { createHash } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import type { PublicationScope } from "../study-publication";
 import { authorized } from "../study-revisions";
-import { studioMap } from "../signal-workspace-topics-serving";
+import { studyMapReady } from "./study-map";
 
 export type Database = Pick<Pool,"connect">;
 export type StudyScope = PublicationScope & { study?: string; token?: string };
 export type Context = {
   language?:StudyLanguage; market?:string[]; name: string; countries: string[]; timezone: string; today: string;
-  mapVersion?: string | null; map: string | null; start: string | null; end: string | null;
+  currentMap: string | null; mapVersion?: string | null; map: string | null; start: string | null; end: string | null;
 };
 export function deny(): never { throw Error("acceso_denegado"); }
 type Filter = "periodo"|"pais"|"foco"|"red"|"voz"|"idioma"|"marca"|"agrupar_por"|"motivo"|"topico"|
@@ -38,7 +38,7 @@ export async function authorizeStudyScope(db: PoolClient, s: StudyScope, lock = 
   const row = (await db.query<Context>(`SELECT coalesce(nullif(b.display_name,''),b.name) name,
     coalesce(b.countries,'{}') countries,w.timezone,(now() AT TIME ZONE w.timezone)::date::text today,
     (sm.xmin::text || ':' || sm.ctid::text) AS "mapVersion",
-    coalesce(st.base_map_id,sm.map_id) map,st.cut#>'{market,countries}' market,
+    sm.map_id "currentMap",coalesce(st.base_map_id,sm.map_id) map,st.cut#>'{market,countries}' market,
     coalesce(st.cut->>'language',
       (SELECT u.language FROM study_agent_units u WHERE u.workspace_id=w.id AND u.study_id=st.id ORDER BY u.started_at,u.key LIMIT 1),
       (SELECT rev.document#>>'{edition,language}' FROM study_spec_revisions rev
@@ -57,7 +57,7 @@ export async function authorizeStudyScope(db: PoolClient, s: StudyScope, lock = 
 }
 
 export async function requireMap(db: PoolClient,s: StudyScope,ctx: Context) {
-  if (!ctx.map || !await studioMap(db,s.workspace,ctx.map)) deny();
+  if (!ctx.map || !await studyMapReady(db,s.workspace,ctx.map,ctx.currentMap)) deny();
   return ctx.map;
 }
 

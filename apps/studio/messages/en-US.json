@@ -560,6 +560,7 @@
     "pausa": "Studio will automatically resume from the last saved step. You can leave this page.",
     "pending": "Review these points before publishing.",
     "revision_incompleta": "Review the incomplete edition in the conversation.",
+    "mapa_reemplazado": "The brand map was replaced. Create a study with the new map to read the data.",
     "acceso_denegado": "The study could not read its data. Check access and the source map before resuming.",
     "estudio_incompleto": "The study is incomplete after three attempts. Review the missing content with the team.",
     "unidad_incompleta": "One step ended without all the expected content.",

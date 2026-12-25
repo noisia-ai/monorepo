@@ -5,7 +5,7 @@ import { revisionStore } from "@noisia/db/study-book/composition-revisions";
 import { canRestartStage } from "@noisia/db/study-book/turn-recovery";
 import { composerEnabled } from "./catalog";
 import { scope } from "./compose";
-import { afterUnit, context, drive, previewRecovery, type Start } from "./units";
+import { accessFailure, afterUnit, context, drive, previewRecovery, type Start } from "./units";
 
 export function recoveryStart(last: Unit, expectedHead?: string): Start | undefined {
   if (terminalUnit(last) || last.instruction === "review-publication" || spendingPause(last) ||
@@ -44,8 +44,8 @@ export async function sweepStudyUnits(db: Pool, run = drive, cursor?: RecoveryCu
         slots--;
         await run(db, ctx, action);
       } catch (error) {
-        if (error instanceof Error && (error.message === "acceso_denegado" ||
-            ("code" in error && error.code === "acceso_denegado"))) await book.denyRecovery(last);
+        const code=accessFailure(error);
+        if (code) await book.denyRecovery(last,code);
         throw error;
       }
     });

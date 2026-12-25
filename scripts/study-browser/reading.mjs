@@ -95,13 +95,14 @@ for (const engine of [chromium, webkit]) {
     return page;
   }
   for (const width of [390, 1440]) {
-    test("B.6b incomplete studies stay with the team " + engine.name() + " " + width, async t => {
+    for(const [code,message] of [["acceso_denegado",/Revisa los permisos y el mapa/],["mapa_reemplazado",/Se reemplazó el mapa/]])
+    test(code+" stays with the team " + engine.name() + " " + width, async t => {
       const page = await load(t, base, width);
-      await page.evaluate(() => {
-        window.stopped = "acceso_denegado";
+      await page.evaluate(value => {
+        window.stopped = value;
         window.show("client");
-      });
-      const notice = page.getByText(/Revisa los permisos y el mapa/);
+      },code);
+      const notice = page.getByText(message);
       assert.equal(await notice.count(), 0);
       await page.evaluate(() => window.show("pause"));
       await notice.waitFor({timeout:5000});

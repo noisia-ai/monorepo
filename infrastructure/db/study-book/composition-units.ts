@@ -36,7 +36,7 @@ export type Unit = Partial<NoEffect> & {
 };
 type Progress = Pick<Unit,"name"|"status"|"pending">;
 export function terminalUnit(u: Progress) {
-  return u.pending?.includes("acceso_denegado") || u.pending?.includes("estudio_incompleto") ||
+  return u.pending?.includes("mapa_reemplazado") || u.pending?.includes("acceso_denegado") || u.pending?.includes("estudio_incompleto") ||
     (u.name === "listo" && (u.pending?.includes("revision_incompleta") || u.pending?.includes("unidad_incompleta")));
 }
 
@@ -88,7 +88,7 @@ export async function interruptedStudies(db: Pick<Pool, "query">, cursor?: Recov
       AND s.step='published' AND s.output IS NOT NULL AND NOT s.receipt ? 'discarded'
     WHERE NOT u.publication
       AND ($1::timestamptz IS NULL OR (interrupted.at_time,u.study_id)<($1::timestamptz,$2::uuid))
-      AND NOT u.pending && ARRAY['acceso_denegado','estudio_incompleto']
+      AND NOT u.pending && ARRAY['acceso_denegado','mapa_reemplazado','estudio_incompleto']
       AND NOT (u.name='listo' AND u.pending && ARRAY['revision_incompleta','unidad_incompleta'])
       AND NOT (u.status='done' AND u.pending && ARRAY['unidad_incompleta','proveedor_no_disponible']
         AND 3 <= (SELECT count(*) FROM study_agent_units prev WHERE prev.study_id=u.study_id
@@ -176,15 +176,15 @@ export function ledger(database: Database, s: Scope) {
   }
   return {
     state: () => scoped((db) => history(db, s)),
-    denyRecovery: (unit: Unit) => scoped(async db => {
+    denyRecovery: (unit: Unit, code: "acceso_denegado"|"mapa_reemplazado"="acceso_denegado") => scoped(async db => {
       const last = (await history(db,s)).at(-1);
       if (!last || last.key !== unit.key || last.lease !== unit.lease || last.actor_id !== s.actor ||
           terminalUnit(last) || (last.status === "done" && last.name === "listo") ||
           (last.status === "running" && !last.stale) ||
           spendingPause(last) || last.status === "approval" || last.instruction === "review-publication") return;
       await db.query(`UPDATE study_agent_units SET status='failed',degraded=true,
-        pending=array_prepend('acceso_denegado',pending),finished_at=clock_timestamp()
-        WHERE study_id=$1 AND key=$2 AND lease=$3 AND actor_id=$4`,[s.study,last.key,last.lease,s.actor]);
+        pending=array_prepend($5::text,pending),finished_at=clock_timestamp()
+        WHERE study_id=$1 AND key=$2 AND lease=$3 AND actor_id=$4`,[s.study,last.key,last.lease,s.actor,code]);
     }),
     expiredJournal: (key: string) => scoped(async (db) => {
       const last = (await history(db, s)).at(-1);

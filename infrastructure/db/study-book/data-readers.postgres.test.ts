@@ -156,12 +156,12 @@ test("migrated study references and readers on a classified synthetic brand",{
       (SELECT count(*) FROM signal_studies) studies,(SELECT count(*) FROM signal_listening_answers) answers,
       (SELECT count(*) FROM signal_listening_questions) questions,(SELECT count(*) FROM signal_listening_runs) runs,
       (SELECT count(*) FROM study_refs) refs,(SELECT count(*) FROM mentions) mentions`)).rows[0];
-    async function variant(saved:typeof output) {
+    async function variant(saved:typeof output,map?:string) {
       const id=randomUUID();
       await client.query(`INSERT INTO signal_studies(id,workspace_id,base_map_id,configuration_id,lexicon_revision,
         name,methodology,subject,cut,status,step,cap_micro_usd,output,completed_at)
-        SELECT $2,workspace_id,base_map_id,configuration_id,lexicon_revision,name,methodology,subject,cut,status,step,
-          cap_micro_usd,$3,completed_at FROM signal_studies WHERE id=$1`,[s.study,id,saved]);
+        SELECT $2,workspace_id,coalesce($4::uuid,base_map_id),configuration_id,lexicon_revision,name,methodology,subject,cut,status,step,
+          cap_micro_usd,$3,completed_at FROM signal_studies WHERE id=$1`,[s.study,id,saved,map]);
       await client.query(`INSERT INTO signal_study_motives(study_id,motive_key,wording,layer,permission,question_id)
         SELECT $2,motive_key,wording,layer,permission,question_id FROM signal_study_motives WHERE study_id=$1`,[s.study,id]);
       return id;
@@ -845,6 +845,127 @@ test("migrated study references and readers on a classified synthetic brand",{
         await assert.rejects(runTool({...request,actor:{...actor,status:"suspended"}},"estudio.motivos",
           {estudio},digest(study)),/acceso_denegado/);
       }finally{await refreshMap()}
+    });
+    await t.test("a new load between chapters preserves the study cut",async t=>{
+      const {mapExtension}=await import("./map-extension.fixture");
+      const {ledger}=await import("./composition-units");
+      const {sweepStudyUnits}=await import(new URL("study-agent/recovery.ts",studio).href);
+      const {runTool}=await import(new URL("study-agent/compose.ts",studio).href);
+      for(const flag of ["NOISIA_AGENT_ENABLED","NOISIA_AGENT_STUDIES_ENABLED"]){
+        const prev=process.env[flag];
+        process.env[flag]="true";
+        t.after(()=>{if(prev===undefined)delete process.env[flag];else process.env[flag]=prev});
+      }
+      const maps=await mapExtension(client,s.workspace,refreshMap);
+      t.after(async()=>{
+        await client.query(`UPDATE signal_mass_labeling_root_attributes SET category_focus='about' WHERE map_id=$1
+          AND root_id=(SELECT root FROM labeled WHERE w=$2 AND n=1)`,[maps.b,s.workspace]);
+        await maps.extend();
+      });
+      const study=await variant(output,maps.a);
+      const {publishFixture}=await import("./publication.fixture");
+      const {studyPublication}=await import("../study-publication");
+      const {readStudyDraft}=await import("../study-revisions");
+      const reader={...s,team:false,actor:randomUUID()};
+      const email=reader.actor+"@example.invalid";
+      await client.query(`INSERT INTO users(id,email,user_type,primary_role,organization_id,status)
+        VALUES($1,$2,'client','client_viewer',$3,'active')`,[reader.actor,email,s.organization]);
+      await client.query(`INSERT INTO user_brand_access(user_id,brand_id,access_level,granted_by_user_id)
+        VALUES($1,$2,'read',$3)`,[reader.actor,s.brand,s.actor]);
+      const published=await variant(quoted,maps.a);
+      const {token}=await publishFixture(pool,s,email,published,0);
+      const open=()=>studyPublication(pool,reader,{op:"read",token,includeStories:true});
+      const saved=await open();
+      assert.ok(saved?.kind==="reader");
+      const engagement=randomUUID(),legacy=randomUUID();
+      await client.query(`INSERT INTO brand_engagements(id,brand_id,kind,title,created_by_user_id)
+        VALUES($1,$2,'brand_study','Synthetic engagement',$3)`,[engagement,s.brand,s.actor]);
+      await client.query(`INSERT INTO brand_engagement_brief_revisions(engagement_id,revision,template_key,template_version,
+        answers,content_digest,provenance,created_by_user_id) VALUES($1,1,'synthetic',1,'{}','sha256:'||repeat('1',64),'human',$2)`,[engagement,s.actor]);
+      await client.query(`UPDATE brand_engagements SET status='approved',approved_revision=1,approved_by_user_id=$2,approved_at=now()
+        WHERE id=$1`,[engagement,s.actor]);
+      await client.query(`INSERT INTO signal_studies(id,workspace_id,base_map_id,configuration_id,lexicon_revision,
+        name,methodology,subject,cut,status,step,cap_micro_usd,output,completed_at)
+        SELECT $2,workspace_id,base_map_id,configuration_id,lexicon_revision,name,
+          '{"author":{"brief":{"questions":["Synthetic?"]}}}',subject,cut,status,step,cap_micro_usd,output,completed_at
+        FROM signal_studies WHERE id=$1`,[published,legacy]);
+      await client.query("INSERT INTO brand_engagement_studies(study_id,engagement_id,brief_revision) VALUES($1,$2,1)",[legacy,engagement]);
+      const draft=await readStudyDraft(pool,s,legacy);
+      assert.equal(draft?.source.collected,160);
+      const scope={...s,study}, book=ledger(pool,scope);
+      const options={thread:digest(study),version:4,mode:"tools" as const,language:"es-MX" as const,
+        limits:{cap:20000,turn:10000},next:()=>({name:"capitulo-c1",eta:480,instruction:"synthetic"})};
+      const one=await book.claim({...options,request:"start"});
+      assert.ok(one);
+      const request={...ctx,actor:{...actor,primaryRole:"noisia_admin"},scope:{...ctx.scope,studyId:study}};
+      const tool=(context:typeof ctx)=>runTool(context,"estudio.motivos",{estudio},digest(study));
+      const expected=await tool(request);
+      const count=await readCorpus(pool,scope,filters,"nada");
+      const signals=await readSignals(pool,scope,filters,"red","sentiment");
+      const topics=await readTopics(pool,scope,filters);
+      const search={...filters,orden:"fecha" as const,limite:3};
+      const first=await readMentions(pool,scope,search);
+      assert.ok(first.cursor);
+      const topic=topics.find(t=>t.current.mentions>0)!.topic.handle;
+      const byTopic=await readMentions(pool,scope,{...search,topic});
+      assert.ok(byTopic.items.length);
+      await book.finish(one,"done",1000);
+      await client.query("UPDATE study_agent_units SET finished_at=now()-interval '3 minutes' WHERE key=$1",[one.key]);
+      await maps.extend();
+      assert.ok((await readCorpus(pool,s,filters,"nada"))[0]!.mentions>count[0]!.mentions);
+      await t.test("published link and publication material retain the same edition",async()=>{
+        assert.deepEqual(await open(),saved);
+        assert.deepEqual(await readStudyDraft(pool,s,legacy),draft);
+      });
+      await t.test("recovery completes chapter two on the same figures",async()=>{
+        let received:unknown;
+        await sweepStudyUnits(pool,async (_db:Pool,resumed:typeof ctx,start:object)=>{
+          if(resumed.scope.studyId!==study)return;
+          const two=await book.claim({...options,request:"wake",...start,
+            next:()=>({...options.next(),name:"capitulo-c2"})});
+          assert.ok(two);
+          received=await tool(resumed);
+          await book.finish(two,"done",1000);
+        });
+        assert.deepEqual((await book.state()).map(r=>[r.name,r.status]),[["capitulo-c1","done"],["capitulo-c2","done"]]);
+        assert.deepEqual(received,expected);
+      });
+      await t.test("base counts and assignments survive two extensions",async()=>{
+        assert.deepEqual(await readCorpus(pool,scope,filters,"nada"),count);
+        assert.deepEqual(await readSignals(pool,scope,filters,"red","sentiment"),signals);
+        assert.deepEqual(await readTopics(pool,scope,filters),topics);
+        assert.deepEqual(await readMentions(pool,scope,search),first);
+        assert.deepEqual(await readMentions(pool,scope,{...search,topic}),byTopic);
+      });
+      await t.test("a stale rights hash on the extension denies even a warm study session",async()=>{
+        await tool(request);
+        const {rights_hash}= (await client.query("SELECT rights_hash FROM signal_studio_maps WHERE workspace_id=$1",[s.workspace])).rows[0];
+        const setHash=(hash:string)=>client.query("UPDATE signal_studio_maps SET rights_hash=$2 WHERE workspace_id=$1",[s.workspace,hash]);
+        await setHash("sha256:"+"0".repeat(64));
+        try{await assert.rejects(tool(request),{code:"acceso_denegado"})}
+        finally{await setHash(rights_hash)}
+      });
+      await t.test("current rights remain mandatory",async()=>{
+        const rights=await client.query(`UPDATE signal_studio_roots SET llm=false WHERE workspace_id=$1
+          AND root_id=(SELECT root FROM labeled WHERE w=$1 AND n=1) RETURNING root_id`,[s.workspace]);
+        assert.equal(rights.rowCount,1);
+        try{
+          await assert.rejects(readStudy(pool,scope),/acceso_denegado/);
+          assert.equal(await readStudyDraft(pool,s,legacy),null);
+        }
+        finally{await client.query("UPDATE signal_studio_roots SET llm=true WHERE root_id=$1",[rights.rows[0].root_id])}
+      });
+      await t.test("a replacement has its own team diagnosis",async()=>{
+        await maps.project(maps.c);
+        try{
+          await assert.rejects(tool(request),{code:"mapa_reemplazado"});
+          assert.deepEqual(await open(),saved);
+          await maps.project(maps.sibling);
+          const other=await variant(output,maps.middle);
+          await assert.rejects(readStudy(pool,{...s,study:other}),/mapa_reemplazado/);
+        }
+        finally{await maps.project(maps.b)}
+      });
     });
     await t.test("ten equivalent Analyst questions leave one immutable brand reference",async()=>{
       const {analystMetric}=await import(new URL("agent-tools/insights/metric.ts",studio).href);

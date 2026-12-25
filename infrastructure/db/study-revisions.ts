@@ -5,7 +5,7 @@ import {surveyComparison} from "./agent-survey-batches";
 import {createHash} from "node:crypto";
 import type {Pool,PoolClient} from "pg";
 import {loadSignalWorkspaceCapabilitiesStoreV1} from "./signal-workspace-capabilities";
-import {studioMap} from "./signal-workspace-topics-serving";
+import {studyMapReady} from "./study-book/study-map";
 import {businessFeature} from "./noisia-features";
 import {signalContinuedCeilingMicroUsdV1} from "./signal-spend-ceiling";
 import type {PublicationScope} from "./study-publication";
@@ -43,8 +43,9 @@ async function material(db:PoolClient,s:PublicationScope,study:string){
   const row=(await db.query<{output:unknown;base_map_id:string;questions:string[];content_digest:string}>(`SELECT
     s.output,s.base_map_id,s.methodology#>'{author,brief,questions}' questions,b.content_digest
     ${candidates} AND s.id=$3 FOR SHARE OF s,b,e,link`,[s.workspace,s.brand,study])).rows[0];
-  if(!row || !Array.isArray(row.questions) || !row.questions.length || !await studioMap(db,s.workspace,row.base_map_id))
-    return null;
+  if(!row || !Array.isArray(row.questions) || !row.questions.length)return null;
+  const current=(await db.query("SELECT map_id FROM signal_studio_maps WHERE workspace_id=$1",[s.workspace])).rows[0];
+  if(!await studyMapReady(db,s.workspace,row.base_map_id,current?.map_id))return null;
   // The measure is usable only while every root on this map can contribute
   // to client metrics. Check evidence, processing and source text separately.
   const collected=(await db.query<{total:number;allowed:number}>(`SELECT count(*)::int total,

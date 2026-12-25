@@ -1,4 +1,4 @@
-import { loadSignalWorkspaceMentionsV1, readMentionCut, type SignalWorkspaceMentionsArgsV1 } from "../signal-workspace-topics-serving";
+import { readMentionCut } from "../signal-workspace-topics-serving";
 import { lexicalSql,queryMode } from "../mention-search";
 import { focusLabels, voiceCut, type Filters } from "./data-corpus";
 import { authorizeStudyScope, requireMap, scoped, unsupported, deny, type StudyScope, type Database } from "./data-scope";
@@ -52,24 +52,30 @@ export function readMentions(database:Database,s:StudyScope,f:Search) {
 }
 
 async function queryMentions(database:Database,s:StudyScope,f:Search,stratum?:Stratum) {
-  const timezone = await scoped(database,s,async (_,ctx)=>ctx.timezone);
-  const args:SignalWorkspaceMentionsArgsV1 = {
+  const {timezone,map:base} = await scoped(database,s,async (_,ctx)=>ctx);
+  const args:Parameters<typeof readMentionCut>[0] = {
+    studyMap:s.study ? async(db,current)=>{
+      const ctx=await authorizeStudyScope(db,s);
+      if(current!==ctx.currentMap) deny();
+      const pinned=await requireMap(db,s,ctx);
+      if(base!==pinned) deny();
+      return pinned;
+    } : undefined,
     database,studyLimits:true,workspace_id:s.workspace,actor_user_id:s.actor,timezone,imported_fallback:true,with_attributes:true,
     date_from:f.periodo.from,date_to:f.periodo.to,platforms:f.red ? [f.red] : [],language:f.idioma,
     countries:f.pais ? [f.pais] : undefined,category_focus:focusLabels(f.foco),topic:f.topic,limit:1,
   };
   // Both passes verify the same native population and evidence rights.
   // mentionPage also binds the cursor to the text and study-only filters.
-  const page = await loadSignalWorkspaceMentionsV1(args);
+  const page = await readMentionCut(args);
   if (!page || page.workspace_id!==s.workspace || !page.is_current) deny();
   if (!page.mention_attributes?.current || !page.filters.category_focus) unsupported(f.pais ? "pais" : "foco");
   const studyFilter = !!(stratum==="direccion" || f.motive || f.direccion || f.marca || f.orden==="probabilidad");
   if (studyFilter && !s.study || f.marca && f.marca!=="cliente") unsupported(f.marca ? "marca" : f.motive ? "motivo" : f.direccion ? "direccion" : "orden");
-  const {offset,next}=stratum ? {offset:0,next:undefined} : mentionPage(s,f,page.scope_digest);
+  const {offset,next}=stratum ? {offset:0,next:undefined} : mentionPage(s,f,s.study && base ? base : page.scope_digest);
   let hits:Hit[]|undefined;
   await readMentionCut({...args,rootKeysOnly:true,expected_scope_digest:page.scope_digest,known_collected:page.collected_version},async (db,map,sql,params)=>{
-    const ctx = await authorizeStudyScope(db,s);
-    if (!map || await requireMap(db,s,ctx)!==map) deny();
+    if (!map || (s.study ? base : await requireMap(db,s,await authorizeStudyScope(db,s)))!==map) deny();
     const bind = (v:unknown)=>"$"+params.push(v);
     const voice = await voiceCut(db,s,map,f.voz,bind);
     const study = studyFilter ? await answerCut(db,s,bind,!!f.motive) : null;

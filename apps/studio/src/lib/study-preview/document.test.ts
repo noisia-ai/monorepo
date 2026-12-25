@@ -181,11 +181,11 @@ test("conversion, Chromium and database failures have actionable, redacted team-
     console.error=(...args)=>{logs.push(args);};
     const unavailable=await printStudy({} as never,{launch:async()=>{throw Error("private secret");}}).catch(e=>e);
     for(const [error,reason] of [[unavailable,"chromium"],[Error("invalid_presentation"),"presentationError"],[{code:"23505",detail:"private"},"conflict"],
-      [{code:"42P01",message:"private"},"database"],[Error("private"),"service"]] as const){
+      [{code:"42P01",message:"private"},"database"],[Error("private"),"service"],[Error("mapa_reemplazado"),"mapa_reemplazado"]] as const){
       assert.deepEqual(reportStudyFailure(error,"publish",true),{kind:"failure",reason});
       assert.equal(reportStudyFailure(error,"read",false),null);
     }
-    assert.equal(logs.length,10);
+    assert.equal(logs.length,12);
     assert.doesNotMatch(JSON.stringify(logs),/private|secret|42P01/u);
   }finally{console.error=log;}
 });
