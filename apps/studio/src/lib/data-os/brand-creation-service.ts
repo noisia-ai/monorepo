@@ -1,3 +1,4 @@
+import { clientFields, teamReader } from "@/lib/data-os/client-reader";
 import { and, eq, sql } from "drizzle-orm";
 import {
   brandKnowledgeSources,
@@ -387,7 +388,7 @@ export async function createBrandForActorV1(request: Request, actor: BrandCreati
 
     if(created.brand.status==="active")await import("../agent-tools/brand-memory")
       .then(({reconcileBrand})=>reconcileBrand(created.brand.id)).catch(()=>console.warn("brand_memory_pending"));
-    return Response.json({
+    return Response.json(clientFields("POST brands", {
       data: created.brand,
       signal_workspace: {
         id: created.signalWorkspace.id,
@@ -397,7 +398,7 @@ export async function createBrandForActorV1(request: Request, actor: BrandCreati
       brand_context_policy: processingPolicy,
       ...(createdIntake ? { intake: createdIntake } : {}),
       replayed: created.replayed
-    }, { status: 201 });
+    }, teamReader(request, actor)), { status: 201 });
   } catch (err) {
     if (err instanceof ClientBrandCreationAuthorityChanged) return clientBrandScopeForbidden();
     const intakeRefusal = brandCreationIntakeErrorResponse(err);

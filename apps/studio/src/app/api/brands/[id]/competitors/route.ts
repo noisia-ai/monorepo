@@ -1,3 +1,4 @@
+import { clientFields, teamReader } from "@/lib/data-os/client-reader";
 import { forbidden, unauthorized, validationError } from "@/lib/api/responses";
 import { canCreateBrandOrTheme } from "@/lib/auth/roles";
 import { clientBrandCreationDecisionV1 } from "@/lib/auth/client-brand-self-service";
@@ -53,7 +54,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   const preparation = await prepareAfterCompetitorMutation({ brandId: brand.id,
     actor: session.appUser, preparation: client.allowed ? { idempotency_key: idempotencyKey } : parsedPreparation.data, idempotencyKey });
 
-  return Response.json({ data: result, brand_context_preparation: preparation }, { status: 201 });
+  return Response.json(clientFields("POST brands/[id]/competitors", { data: result, brand_context_preparation: preparation }, teamReader(request, session.appUser)), { status: 201 });
 }
 
 export async function DELETE(request: Request, context: { params: Promise<{ id: string }> }) {
@@ -90,7 +91,7 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
   const preparation = await prepareAfterCompetitorMutation({ brandId: brand.id,
     actor: session.appUser, preparation: client.allowed ? { idempotency_key: idempotencyKey } : parsedPreparation.data, idempotencyKey });
 
-  return Response.json({ data: retired, brand_context_preparation: preparation });
+  return Response.json(clientFields("DELETE brands/[id]/competitors", { data: retired, brand_context_preparation: preparation }, teamReader(request, session.appUser)), { headers: { "Cache-Control": "private, no-store" } });
 }
 
 async function prepareAfterCompetitorMutation(args: {

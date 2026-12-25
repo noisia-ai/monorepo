@@ -1,6 +1,8 @@
 // This is a publication contract. New properties in a reader never extend it.
 // fields declares scalar leaves only. Objects and arrays need their own shape.
-import { fields, leaf, list } from "./reader-shape";
+import { BRIEF_TEMPLATES } from "../engagements/brief-templates";
+import { chatTemplate, publicBrief } from "../engagements/collection";
+import { fields, leaf, list, type ReaderShape } from "./reader-shape";
 
 const publicCurrentPlan = fields("version status draft_revision draft_digest effective_from brand_os_revision acquisition_brief_status", {
   blockers: list(leaf)
@@ -272,6 +274,7 @@ const publicEntities = fields("type name relation confidence");
 const publicFeatures = fields("key value value_type confidence");
 
 const publicRecord = fields("author subject_id occurred_at text_snippet title url platform language country content_type conversation_role sentiment sentiment_score interaction_count thread_key", {
+  tb_classification: fields("", { codings: list(fields("polarity layer ambiguous", { emergent_tags: list(leaf) })) }),
   engagement: publicEngagement,
   tags: list(publicTags),
   entities: list(publicEntities),
@@ -494,7 +497,55 @@ const publicEditableTopic = fields("created_at updated_at definition scope label
 
 const publicEmbeddingPreflight = fields("missing_inputs requires_paid_call");
 
+const publicPreparation = fields("error_code", {
+  preparation: fields("state replayed"),
+  advancement: list(fields("state"))
+});
+const brand = fields("id slug name displayName industry industrySub description status createdAt updatedAt", {
+  countries: list(leaf), brandSeedHandles: list(leaf)
+});
+const knowledge = fields("id brandId title sourceKind rawText status createdAt updatedAt");
+const mutation = (data: ReaderShape) => fields("replayed", { data, brand_context_preparation: publicPreparation });
+const retired = mutation(fields("retired_count"));
+const brief = fields("approved_at approved_revision brand_id created_at id kind organization_id revision status title updated_at newlyApproved");
+const messages = fields("", { data: fields("", { messages: list(fields("key text author paused")) }) });
+// clientDocument first limits answers to the public sections of the specific template.
+const answerFields = Object.fromEntries(BRIEF_TEMPLATES.flatMap(template =>
+  publicBrief(chatTemplate(template)).sections.flatMap(section =>
+    section.fields.map(field => [field.key, field.kind === "multi" ? list(leaf) : leaf] as const))));
+const sources = Object.fromEntries(Object.keys(answerFields).map(key => [key, fields("by verified")]));
+
 export const clientContracts = {
+  "POST brands": fields("replayed", {
+    data: brand, signal_workspace: fields("id slug"), intake: fields("engagement_id"),
+    brand_context_preparation: publicPreparation
+  }),
+  "PATCH brands/[id]": mutation(brand),
+  "POST brands/[id]/competitors": mutation(fields("created_count reactivated_count")),
+  "DELETE brands/[id]/competitors": retired,
+  "DELETE brands/[id]/competitors/[competitorId]": retired,
+  "GET brands/[id]/knowledge": fields("", { data: list(knowledge) }),
+  "POST brands/[id]/knowledge": mutation(knowledge),
+  "PATCH brands/[id]/knowledge/[sourceId]": mutation(knowledge),
+  "DELETE brands/[id]/knowledge/[sourceId]": mutation(knowledge),
+  "POST brands/intake-suggestions": fields("status", {
+    estimate: fields("allowed reference"), receipt: fields("replayed"),
+    suggestions: fields("strategic_description knowledge_base_notes", {
+      aliases: list(leaf), competitors: list(leaf), research_assumptions: list(leaf)
+    })
+  }),
+  "GET brands/[id]/engagements": fields("", { data: list(brief) }),
+  "POST brands/[id]/engagements": fields("", { data: brief }),
+  "PUT brands/[id]/engagements/[engagementId]": fields("", { data: brief }),
+  "POST brands/[id]/engagements/[engagementId]/approve": fields("", { data: brief }),
+  "GET brands/[id]/engagements/[engagementId]": fields("", { data: fields("", {
+    engagement: brief, studies: list(fields("")),
+    revisions: list(fields("created_at provenance revision template_key template_version", {
+      answers: fields("", answerFields), field_sources: fields("", sources)
+    }))
+  }) }),
+  "GET brands/[id]/engagements/[engagementId]/chat": messages,
+  "POST brands/[id]/engagements/[engagementId]/chat": messages,
   "GET acquisition-plan": fields("content_revisions_enabled contract_version live_brand_os_revision state", {
     current_plan: publicCurrentPlan,
     draft_plan: publicCurrentPlan,
@@ -607,10 +658,15 @@ export const clientContracts = {
     })),
     pagination: fields("limit offset count total")
   }),
-  "GET data-os/pulse/[outputId]/live": fields("output_id corpus_id mode source_health", {
+  "GET data-os/pulse/[outputId]/live": fields("output_id corpus_id mode", {
+    source_health: fields("assets passed warnings failed total_sources active_sources unhealthy_sources status section reason fallback"),
+    visibility: fields("paid_organic competitive evidence corpus sources quality raw_metadata"),
     periods: list(fields("id granularity period_start period_end label comparable confidence computed_at")),
     signals: list(fields("id canonical_signal_id canonical_title signal_type period_id period_label period_start volume engagement sentiment_score polarity_bucket dominant_emotion evidence_count confidence delta_prev delta_window_avg rank lifecycle_state impact_v1 methodology_slug semantic_key description status first_seen_at last_seen_at")),
-    dashboard_data_refs: list(leaf)
+    dashboard_data_refs: list(fields("id ref_key source_type source_id created_at", {
+      visibility: fields("internal paid_organic competitive evidence corpus sources quality raw_metadata"),
+      filters: fields("period_id granularity signal_type platform country language")
+    }))
   }),
   "GET data-os/pulse/[outputId]/metrics": fields("corpus_id", {
     metrics: list(fields("id canonical_signal_id canonical_title signal_type period_id period_label period_start volume engagement sentiment_score polarity_bucket dominant_emotion evidence_count confidence delta_prev delta_window_avg rank lifecycle_state impact_v1")),
@@ -745,7 +801,7 @@ export const clientContracts = {
     page: publicPage,
     filter: publicFilter,
     comparison: publicComparison,
-    native: fields("source workspace_id generation_id scope_digest is_current is_processing observed_at can_export search_order page_cursor served_from_map sort_direction metric_denominator collected_version collected_total", {
+    native: fields("classification_state source workspace_id generation_id scope_digest is_current is_processing observed_at can_export search_order page_cursor served_from_map sort_direction metric_denominator collected_version collected_total", {
       available_dates: fields("date_from date_to"),
       available_topics: list(fields("key", {
         name: fields("en es")
@@ -1006,10 +1062,7 @@ export const clientContracts = {
     plan_blockers: list(leaf)
   }),
   "POST listening/map/edits": fields("applied contract_version"),
-  "POST semantic-context/reconcile": fields("", {
-    preparation: fields("contract_version operation_id workspace_id generation_id generation_key state active_elements exceptions replayed"),
-    advancement: list(fields("operation_id state"))
-  }),
+  "POST semantic-context/reconcile": publicPreparation,
   "POST signal/[outputId]/chat": fields("answer status", {
     evidence: list(fields("source_type title platform published_at similarity text"))
   }),

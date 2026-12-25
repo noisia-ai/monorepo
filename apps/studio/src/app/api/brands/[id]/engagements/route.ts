@@ -10,14 +10,14 @@ import { briefDraftFromOnboardingSheet } from "@/lib/engagements/onboarding-draf
 
 export const dynamic = "force-dynamic";
 
-export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
-  const access = await briefActor(context.params);
+export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
+  const access = await briefActor(context.params, request);
   if ("response" in access) return access.response;
-  return engagementResponse(() => listBrandEngagementsV1({ database: pool, ...access.actor }));
+  return engagementResponse(() => listBrandEngagementsV1({ database: pool, ...access.actor }), 200, access.team ? undefined : "GET brands/[id]/engagements");
 }
 
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
-  const access = await briefActor(context.params);
+  const access = await briefActor(context.params, request);
   if ("response" in access) return access.response;
   const body = await jsonBody(request);
   const brief = checkedBrief(body.kind, body.answers,2);
@@ -30,5 +30,5 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     draftFromOnboarding: sheet => briefDraftFromOnboardingSheet(brief.template, sheet),
     template_key: brief.template.key, template_version: template.version,locale:body.locale==="es-MX"?"es-MX":"en-US",
     answers: body.answers ?? {}, field_sources: access.team?body.field_sources:undefined, provenance: "human"
-  }), 201);
+  }), 201, access.team ? undefined : "POST brands/[id]/engagements");
 }
