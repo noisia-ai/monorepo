@@ -72,4 +72,43 @@ BEGIN
       REFERENCING OLD TABLE AS affected FOR EACH STATEMENT EXECUTE FUNCTION public.signal_record_root_changes_v1(%L)',t,k);
   END LOOP;
 END $install$;
+
+-- Keep the shared policy lock of 0286. An extension re-inserts the items
+-- of its parent, but their matches are owned by the workspace and policy,
+-- not by the map. 0353 refreshes changes to text and 0286 maintains each
+-- policy revision (including changes to the default lexicon). Rewriting
+-- even an identical boolean would reopen every inherited listening input.
+CREATE OR REPLACE FUNCTION public.materialize_signal_mass_labeling_category_item_v1() RETURNS trigger
+ LANGUAGE plpgsql SET search_path=public,extensions,pg_temp AS $$
+DECLARE target_workspace uuid;
+BEGIN
+ FOR target_workspace IN SELECT DISTINCT workspace_id FROM admitted_items ORDER BY workspace_id LOOP
+  PERFORM pg_advisory_xact_lock(hashtextextended('mass-study-policy:'||target_workspace::text,0));
+  PERFORM refresh_signal_mass_labeling_default_lexicon_v1(target_workspace);
+ END LOOP;
+ WITH patterns AS MATERIALIZED (
+  SELECT DISTINCT ON(policy.workspace_id) policy.workspace_id,policy.revision,
+    signal_mass_labeling_category_pattern_v1(policy.lexicon_terms) pattern
+  FROM (
+   SELECT workspace_id,revision,lexicon_terms FROM signal_mass_labeling_study_policies
+    WHERE workspace_id IN(SELECT workspace_id FROM admitted_items)
+   UNION ALL SELECT workspace_id,0,signal_mass_labeling_default_lexicon_v1(workspace_id) FROM(SELECT DISTINCT workspace_id FROM admitted_items) workspaces
+    WHERE NOT EXISTS(SELECT 1 FROM signal_mass_labeling_study_policies current_policy WHERE current_policy.workspace_id=workspaces.workspace_id)
+  ) policy ORDER BY policy.workspace_id,policy.revision DESC
+ ), missing AS MATERIALIZED (
+   SELECT item.workspace_id,item.root_id,policy.revision,policy.pattern
+   FROM (SELECT DISTINCT workspace_id,root_id FROM admitted_items) item
+   JOIN patterns policy ON policy.workspace_id=item.workspace_id
+   WHERE NOT EXISTS (
+     SELECT FROM signal_mass_labeling_category_matches known
+     WHERE known.workspace_id=item.workspace_id AND known.policy_revision=policy.revision AND known.root_id=item.root_id
+   )
+ )
+ INSERT INTO signal_mass_labeling_category_matches(workspace_id,policy_revision,root_id,matched)
+ SELECT m.workspace_id,m.revision,m.root_id,
+   signal_mass_labeling_category_pattern_matches_v1(mention.text_clean,m.pattern)
+ FROM missing m JOIN mentions mention ON mention.workspace_id=m.workspace_id AND mention.id=m.root_id
+ ON CONFLICT(workspace_id,policy_revision,root_id) DO NOTHING;
+ RETURN NULL;
+END $$;
 RESET lock_timeout;

@@ -1,3 +1,4 @@
+import {laterWriterXid} from "./signal-incremental-writer.fixture";
 import assert from "node:assert/strict";
 import test from "node:test";
 import pg from "pg";
@@ -74,7 +75,7 @@ test("A15 | a completed all_roots_v1 pass carries unchanged answers and reopens 
       assert.deepEqual(next.requests,original.requests);
       seen.push(next.read);
       await q(`UPDATE mentions SET content_type='comment',raw_metadata='{"row":{"context":"a synthetic post"}}' WHERE id=md5('101')::uuid;
-        INSERT INTO signal_root_changes VALUES ('${workspace}',md5('101')::uuid,'input',pg_current_xact_id());`);
+        INSERT INTO signal_root_changes VALUES ('${workspace}',md5('101')::uuid,'input','${await laterWriterXid()}'::xid8);`);
       const updated = await read(true);
       assert.equal(updated.requests.length,101);
       assert.equal(updated.requests.at(-1)?.questions[0]?.question_digest,reply.question_digest);
