@@ -86,3 +86,34 @@ for (const locale of ["es-MX","en-US"]) {
     assert.match(copy.draftPreserved,locale==="es-MX"?/sin publicar/i:/unpublished/i);
   });
 }
+
+for (const locale of ["en-US", "es-MX"]) {
+  test("Sources explains every requested network, including zero mentions · " + locale, async t => {
+    const messages = JSON.parse(await readFile(new URL("../messages/" + locale + ".json", import.meta.url), "utf8"));
+    const channels = Object.entries({
+      tiktok: "recover", instagram: "empty", maps: "failed", x: "received",
+      facebook: "partial", news: "backup", youtube: "retry",
+    }).map(([network, progress]) => ({
+      network, progress, recipe: "private-provider", connected: true, pending: [],
+      versions: [{ terms: ["Synthetic"], reason: "brief" }],
+    }));
+    const view = { channels, windows: [{ from: "2026-11-10", until: "2026-12-10" }],
+      runs: [], daily: [{ network: "x", count: 12, day: "2026-11-21" }], review: [], continueGrant: null };
+    t.mock.method(globalThis, "fetch", async () => Response.json(view));
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    try {
+      await act(async () => root.render(
+        <NextIntlClientProvider messages={messages} locale={locale} timeZone="UTC">
+          <SourceDiscovery workspace="synthetic" timezone="UTC" />
+        </NextIntlClientProvider>
+      ));
+      const text = host.textContent ?? "";
+      assert.match(text, locale === "es-MX" ? /12 menciones/ : /12 new mentions/);
+      assert.doesNotMatch(text, /private-provider|USD|\$|micro_usd|runId/iu);
+      for (const c of channels) assert.ok(text.includes(messages.SourceDiscovery.progress[c.progress]), c.network);
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+}

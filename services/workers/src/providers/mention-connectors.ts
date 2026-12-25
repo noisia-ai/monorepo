@@ -28,8 +28,10 @@ const mediaPage=z.object({items:z.array(z.object({
 const maxBytes=8*1024*1024;
 type Request = {url:URL;init:RequestInit};
 type Send = (request:Request)=>Promise<Response>;
+export type CaptureFailureCode = "download" | "size" | "format" | "timeout" | "storage";
 export class ProviderFailure extends Error {
-  constructor(readonly kind:"rejected"|"rate"|"uncertain"|"server"|"missing_run", readonly resumeAt?:number, readonly microUsd?:string) {super(kind);}
+  constructor(readonly kind:"rejected"|"rate"|"uncertain"|"server"|"missing_run", readonly resumeAt?:number, readonly microUsd?:string,
+    readonly code?:CaptureFailureCode, readonly terminal=false) {super(kind);}
 }
 
 async function read(response:Response) {

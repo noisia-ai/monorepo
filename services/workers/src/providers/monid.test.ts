@@ -753,3 +753,99 @@ test("synthetic market mix: 4098 worldwide rows, actual query and returned label
     instagram: [141, 141, 141, 140], youtube: [15, 15, 15, 14],
   });
 });
+
+const notFound = { found: false, data: null, reason: "not_found", reasonDetail: { message: "synthetic" } };
+const upstream = (httpStatus: number, value = 0) => [200, {
+  status: "COMPLETED", runId: "mock", cost: { value }, output: null, providerResponse: { httpStatus },
+}] as const;
+
+test("A12 Instagram ends a paid hashtag at a completed zero-cost not_found only", async () => {
+  const m = mock(...Array.from({ length: 6 }, (_, i) => done({
+    items: [{ id: String(i), created_at: date }], next_cursor: "next" + i,
+  })), done(notFound, 0));
+  const { pages, rows } = await m.run({ project: "instagram" });
+  assert.equal(rows.length, 6);
+  assert.deepEqual([pages[6]?.delivered, pages[6]?.cursor, pages[6]?.microUsd], [0, null, "0"]);
+  await assert.rejects(mock(done(notFound)).run({ project: "instagram" }));
+  await assert.rejects(mock(done({ ...notFound, reason: "unknown" }, 0)).run({ project: "instagram" }));
+});
+
+test("A12 free completed Maps 504 retries with delay, not by polling, then stops", async () => {
+  const m = mock(upstream(504), upstream(504));
+  const opts = { ...input, project: "maps", filters: { location: "Synthetic" } };
+  const first = await m.adapter.fetch(opts);
+  assert.equal(first.retryAfterSeconds, 20);
+  await assert.rejects(m.adapter.fetch({ ...opts, cursor: first.cursor }), { kind: "rejected", microUsd: "0" });
+  assert.deepEqual(m.requests.map(r => r.init.method), ["POST", "POST"]);
+  await assert.rejects(mock(upstream(403)).run(opts), { kind: "rejected", microUsd: "0" });
+  await assert.rejects(mock(upstream(504, 0.002)).run(opts), { microUsd: "2000" });
+});
+
+test("A12 upstream rate and server failures switch to backup once without a paid retry", async () => {
+  const m = mock(upstream(429), upstream(502), done([tweet("1")]));
+  const { pages } = await m.run();
+  assert.deepEqual(pages.map(p => p.retryAfterSeconds), [20, 25, undefined]);
+  assert.deepEqual(m.bodies().map(r => r.provider), ["everyinfra", "everyinfra", "apify"]);
+});
+
+test("A12 failures retain only a closed diagnostic, never payloads or signed links", async () => {
+  const privateText = "private-synthetic";
+  const link = { data: { download_link: "https://sfs.monid.ai/" + privateText } };
+  const check = async (request: Promise<unknown>, code: string) => {
+    await assert.rejects(request, error => {
+      assert.doesNotMatch(JSON.stringify(error), /private-synthetic/);
+      assert.equal((error as { code?: string }).code, code);
+      return true;
+    });
+  };
+  await check(mock(done(link), [502, { error: privateText }]).run(), "download");
+  await check(mock([202, {runId:"missing"}], [410, {error:privateText}]).run(), "download");
+  await check(mock(done({ invalid: privateText })).run(), "format");
+  await check(mock([202, {runId:"pending"}], ...Array.from({length:40}, () => [202, {status:"RUNNING"}] as const)).run(), "timeout");
+  await check(mock(done(link)).run({ checkpoint: async () => { throw Error(privateText); } }), "storage");
+  const large = monidConnector(key, { sleep: async () => {}, send: async () =>
+    new Response(new ReadableStream({ start(c) {
+      const chunk = new Uint8Array(1024 * 1024);
+      for (let i = 0; i < 33; ++i) c.enqueue(chunk);
+      c.close();
+    } })) });
+  await check(large.fetch(input), "size");
+});
+
+test("A12 TikTok uses a proxy region on the primary search only and keeps foreign rows", async () => {
+  const m = mock(
+    done({ search_item_list: [{aweme_info: {aweme_id:"post", date, desc:"Tag", desc_language:"vi", region:"VN"}}], cursor: 5 }),
+    done({ search_item_list: [] }),
+  );
+  const opts = { project: "tiktok", language: "es", proxyRegion: "MX" };
+  const { rows } = await m.run(opts);
+  assert.deepEqual(m.bodies().map(b => b.input.queryParams.region), ["MX","MX"]);
+  assert.deepEqual(rows.map(r => [r.country,r.language]), [["VN","vi"]]);
+  const alternate = mock(done({ data: [{id:"fallback",date,text:"Short",lang:"en",region:"US"}] }));
+  assert.equal((await alternate.run({ ...opts, backup: true })).rows[0]?.country, "US");
+  assert.equal(alternate.bodies()[0].input.queryParams.region, undefined);
+  const { samplingRegion } = await import("@noisia/db/source-market");
+  assert.equal(samplingRegion("México"),"MX");
+  assert.equal(samplingRegion("es-MX"),"MX");
+  assert.equal(samplingRegion("México, España"),undefined);
+  assert.equal(samplingRegion(""),undefined);
+});
+
+test("A12 short or uncertain captions do not acquire a guessed language", async () => {
+  const { monidLanguage } = await import("@noisia/db/monid-labels");
+  for (const text of ["#Sí #Prueba #Etiquetas #Hola", "🌤️🎉", "Vaporizadores", "Synthetic Aurora", "Nube #Alba 1",
+    "@inventado https://example.test/t", "posta para video aeio foro"]) {
+    assert.equal(monidLanguage({},text), undefined, text);
+    assert.equal(monidLanguage({lang:"vi"},text), "vi");
+  }
+  assert.equal(monidLanguage({},"Los sábados vamos al parque a ver los árboles"),"es");
+});
+
+test("A12 an empty automatic fallback cannot buy that same backup again as a probe", async () => {
+  const c = collection({ networks: ["tiktok"] }, "Nube", "es-MX").channels[0]!;
+  const m = mock(upstream(504), upstream(504), done({ data: [] }));
+  const { pages } = await m.run({ project: "tiktok" });
+  assert.equal(m.requests.length, 3);
+  const probe = { ...summarize([], []), usedBackup: pages.at(-1)?.usedBackup };
+  assert.equal(decide(c, probe), "continue");
+});

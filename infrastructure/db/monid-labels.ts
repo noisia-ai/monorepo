@@ -1,4 +1,4 @@
-import { detect, toISO2 } from "tinyld";
+import { detectAll, toISO2 } from "tinyld";
 
 type Fields = Record<string, unknown>;
 function fields(value: unknown): Fields {
@@ -32,15 +32,19 @@ for (const [name, code] of Object.entries({ usa: "US", "ee. uu.": "US", eeuu: "U
 
 export function monidLanguage(row: Fields, text: string) {
   for (const value of [row.language, row.lang, row.language_code, row["language code"], row.languageCode, row.captionLanguage,
-    row.text_language, row.comment_language, row.defaultAudioLanguage, row.defaultLanguage]) {
+    row.desc_language, row.text_language, row.comment_language, row.defaultAudioLanguage, row.defaultLanguage]) {
     if (typeof value !== "string") continue;
     const key = plain(value);
     const code = languages.get(key) ?? languages.get(toISO2(key.split(/[-_]/u)[0]!));
     if (code) return code;
   }
   // No locale prior. A link, a handle or an emoji need not have a language.
-  const sample = text.slice(0, 4096).replace(/https?:\/\/\S+|@\S+/giu, " ");
-  return /\p{L}/u.test(sample) ? languages.get(detect(sample)) : undefined;
+  const sample = text.slice(0, 4096).replace(/https?:\/\/\S+|[@#]\S+/giu, " ");
+  const words = sample.match(/\p{L}+/gu);
+  if (!words || words.length < 4 || words.join("").length < 16) return;
+  const [best, next] = detectAll(sample);
+  if (!best || best.accuracy < 0.35 || best.accuracy - (next?.accuracy ?? 0) < 0.15) return;
+  return languages.get(best.lang);
 }
 
 function country(value: unknown) {

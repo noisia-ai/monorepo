@@ -515,7 +515,11 @@ export async function advanceSourcePlans(
           (r) => r.step.probe === "initial" && ["queued", "sending", "waiting"].includes(r.status) && !r.summary,
         );
         for (const run of runs) {
-          if (run.status === "failed" && (run.step.retry ?? 0) >= 3 && run.step.probe === "candidate") {
+          // Maps can exhaust its review route after a successful place lookup,
+          // before there is a sample to decide. Release that pending term too.
+          const exhausted = (run.status === "partial" && run.reason === "incomplete") ||
+            (run.status === "failed" && (run.reason === "provider_exhausted" || (run.step.retry ?? 0) >= 3));
+          if (exhausted && run.step.probe === "candidate") {
             const channel = state.channels.find((ch) => ch.network === run.step.network)!;
             if (channel?.pending.some((p) => p.term === run.step.term))
               decide(channel, { fresh: 0, relevant: 0, texts: [] }, run.step.term);
@@ -602,6 +606,20 @@ export async function sourceTool(
   });
 }
 
+type Activity = {status:string; reason:string|null; retry:boolean};
+function networkProgress(connected:boolean, count:number, work:Activity[]) {
+  if(!connected) return "unavailable";
+  if(work.some(r=>r.status==="reconciliation_required" && r.reason!=="recover")) return "review";
+  if(work.some(r=>r.status==="paused_budget")) return "paused";
+  const active=work.filter(r=>["queued","waiting","sending","importing"].includes(r.status));
+  if(work.some(r=>r.reason==="recover")) return "recover";
+  if(active.some(r=>r.reason==="backup")) return "backup";
+  if(active.some(r=>r.retry || r.reason==="server" || r.reason==="rate")) return "retry";
+  if(work.some(r=>r.status==="partial" || r.status==="failed")) return count?"partial":"failed";
+  if(active.length || !work.length) return "collecting";
+  return count?"received":"empty";
+}
+
 export async function sourcePanel(pool: Database, workspace: string, actor: string) {
   return tx(pool, async (db) => {
     const s = (
@@ -641,15 +659,23 @@ export async function sourcePanel(pool: Database, workspace: string, actor: stri
     }
     const daily = (
       await db.query<{ network: Network; day: string; count: number }>(
-        `SELECT r.source_step->>'network' network,
+        `SELECT coalesce(r.source_step->>'network',c.project_ref) network,
     to_char(m.published_at AT TIME ZONE $3,'YYYY-MM-DD') AS "day",count(*)::int AS count
     FROM signal_connector_runs r JOIN import_batches b ON b.workspace_id=r.workspace_id AND b.connector_run_id=r.id
+    JOIN signal_connector_connections c ON c.workspace_id=r.workspace_id AND c.id=r.connection_id
     JOIN mentions m ON m.workspace_id=b.workspace_id AND m.source_file_id=b.id AND m.canonical_mention_id=m.id
-    WHERE r.workspace_id=$1 AND r.source_revision_id=$2 AND b.status='completed'
+    WHERE r.workspace_id=$1 AND (r.source_revision_id=$2 OR (c.source_revision_id=$2 AND r.daily_plan IS NOT NULL))
+      AND b.status='completed' AND b.source_system='monid'
     GROUP BY 1,2 ORDER BY 2 DESC`,
         [workspace, row.revision_id, row.zone],
       )
     ).rows;
+    const rolling = (await db.query<Activity & {network: Network}>(`
+      SELECT DISTINCT ON (c.project_ref) c.project_ref network,r.status,r.reason,false retry
+      FROM signal_connector_runs r JOIN signal_connector_connections c
+        ON c.workspace_id=r.workspace_id AND c.id=r.connection_id
+      WHERE r.workspace_id=$1 AND c.source_revision_id=$2 AND r.daily_plan IS NOT NULL
+      ORDER BY c.project_ref,r.created_at DESC,r.id DESC`,[workspace,row.revision_id])).rows;
     const all = await history(db, row);
     const paused = all.some(
       (r) =>
@@ -682,7 +708,13 @@ export async function sourcePanel(pool: Database, workspace: string, actor: stri
           .map((r) => ({ id: r.id, network: r.step.network, retryable: r.retryable })),
         continueGrant: paused ? resume_version : null,
         revision: row.revision_id,
-        channels: projection(state),
+        channels: projection(state).map(({network,connected,versions,comments,pending})=>{
+          const count=daily.reduce((n,d)=>n+(d.network===network?d.count:0),0);
+          const work=[...latestRuns.values()].filter(r=>r.step.network===network)
+            .map(r=>({status:r.status,reason:r.reason,retry:!!r.step.retry}));
+          work.push(...rolling.filter(r=>r.network===network));
+          return {network,connected,versions,comments,pending,progress:networkProgress(connected,count,work)};
+        }),
         windows: state.windows,
         daily,
         runs,

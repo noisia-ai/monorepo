@@ -16,10 +16,17 @@ async function capture(job:ConnectorJob,registry:ConnectorRegistry) {
   try {
     result={page:await held.adapter.fetch(held.input)};
   } catch(e) {
-    result=e instanceof ProviderFailure?{error:e.kind,resumeAt:e.resumeAt,microUsd:e.microUsd}:{error:"uncertain"};
+    const code=e instanceof ProviderFailure ? e.code : "format";
+    if(held.adapter.provider==="monid" && code) console.warn("monid_capture_failed",{code});
+    result=e instanceof ProviderFailure?{error:e.kind,resumeAt:e.resumeAt,microUsd:e.microUsd,terminal:e.terminal}:{error:"uncertain"};
   }
   // Persistence failures leave the reservation held. A retry must never buy the page again.
-  await settleConnector(pool,held,result);
+  try {
+    await settleConnector(pool,held,result);
+  } catch {
+    if(held.adapter.provider==="monid") console.warn("monid_capture_failed",{code:"storage",step:"settle"});
+    throw Error("connector_persistence_failed");
+  }
 }
 
 export function startMentionConnectors(options: {

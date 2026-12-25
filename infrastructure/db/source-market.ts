@@ -33,3 +33,12 @@ export function samplingLanguage(markets: unknown, fallback: string) {
   }
   return languages.size === 1 ? [...languages][0]! : fallback.toLowerCase().split("-")[0]!;
 }
+
+// A single explicit market can locate the search proxy. Never derive it from
+// the conversation language or silently pick one market in a multi-market brief.
+export function samplingRegion(markets: unknown) {
+  if (typeof markets !== "string" || /[,;/\n]/u.test(markets)) return;
+  const name = markets.trim().replace(/^[a-z]{2}[-_]([a-z]{2})$/iu, "$1");
+  const region = regionFor(name);
+  if (region && !/^(ZZ|EU|UN|EZ|QO|XA|XB)$/u.test(region)) return new Intl.Locale("und-" + region).region;
+}
