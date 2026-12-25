@@ -138,10 +138,21 @@ export async function assertMassLabelingMapExtensionV1(fixture: Fixture) {
     assert.equal((await loadMassLabelingLoadRequestV2(scoped, { workspace_id }))?.status, "queued", "and the screen reads that it waits");
     // The worker's turn. It extends with the product's own step; the request of the pass that follows is left out here,
     // because this fixture has no policy to ask for a pass on another map (see the pending checks below).
+    // Exercise the real 0286 transition trigger. Rewriting the same match
+    // would tell the next all-roots pass that the whole map changed.
+    const inheritedMatches = async () => (await query(`SELECT m.root_id,m.policy_revision,m.ctid::text version,
+      change.ctid::text input_version FROM signal_mass_labeling_category_matches m
+      LEFT JOIN signal_root_changes change ON change.workspace_id=m.workspace_id AND change.root_id=m.root_id AND change.kind='input'
+      WHERE m.workspace_id=$1 AND m.root_id=ANY($2::uuid[]) ORDER BY m.root_id,m.policy_revision`, [workspace_id, kept])).rows;
+    const beforeMatches = await inheritedMatches();
+    assert.ok(beforeMatches.length >= original.length);
     const turn = await runMassLabelingExtensionRequestV2({ database, provider_available: true, parts: { request: step => requestMassLabelingExtensionV2({ ...step,
       parts: { extend: part => extendMassLabelingMapV1({ ...part, copy_page: 2 }), status: (async () => ({ map: null, run: null, estimated_micro_usd: null })) as never,
         enable: (async () => undefined) as never, request: (async () => undefined) as never } }) } });
     assert.deepEqual([turn.status, "error_code" in turn ? turn.error_code : "idle"], ["completed", null]);
+    assert.deepEqual(await inheritedMatches(), beforeMatches, "A15 | do not reopen inherited lexical matches");
+    assert.ok((await query("SELECT 1 FROM signal_mass_labeling_category_matches WHERE workspace_id=$1 AND root_id=$2",
+      [workspace_id, newcomer])).rows.length, "the new root still receives a match");
     const stored = (await query("SELECT status,error_code,map_id::text,classification,attempts,lease_token,completed_at IS NOT NULL ended FROM signal_mass_labeling_extension_requests WHERE id=$1",
       [asked.request_id])).rows[0]!;
     assert.deepEqual([stored.status, stored.error_code, stored.classification, stored.attempts, stored.lease_token, stored.ended], ["completed", null, "requested", 1, null, true]);
