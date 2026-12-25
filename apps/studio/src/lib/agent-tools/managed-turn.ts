@@ -893,7 +893,12 @@ export async function managedTurn(args: Args): Promise<Finish> {
   }
 
   try {
-    for (let connection = 0; connection < (args.unit ? 1 : 6); connection++) {
+    // A stream window ends after three minutes even while the agent works.
+    // A unit keeps its turn for as long as each window brings something new.
+    // A failed or silent stream still leaves through the caller's retries.
+    const known = new Set<string>();
+    for (let connection = 0; connection < (args.unit ? 20 : 6); connection++) {
+      const before = known.size;
       lost = false;
       let started = false,
         text = "";
@@ -927,6 +932,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
               }
               previousEnd = event.at;
             } else if (started) profile.compactions++;
+            if (started) known.add(event.id);
             if (started && profile.requests >= (current.contextProfile?.requests ?? 0))
               current.contextProfile = profile;
             continue;
@@ -938,10 +944,12 @@ export async function managedTurn(args: Args): Promise<Finish> {
             started = event.id === turn.start;
           }
           if (!started) continue;
+          const replayed = known.has(event.id);
+          if (event.kind !== "person") known.add(event.id);
           await args.authorize();
           if (event.kind === "message") {
             text = event.text;
-            if (args.unit) current.bytes = (current.bytes ?? 0) + Buffer.byteLength(text);
+            if (args.unit && !replayed) current.bytes = (current.bytes ?? 0) + Buffer.byteLength(text);
           }
           if (event.kind === "tool") {
             await schedule(event, turn);
@@ -998,6 +1006,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
         await events.return?.();
         await settle();
       }
+      if (args.unit && (lost || transportFailure || known.size === before)) break;
     }
     // Retain the cursor for an exact replay but free the session for a new
     // message. Debit information can still be reconciled from the remote log.

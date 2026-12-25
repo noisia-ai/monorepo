@@ -1187,6 +1187,45 @@ test("a disconnected chapter reconnects to its journal once without another inst
   assert.deepEqual(t.raises, []);
 });
 
+test("a chapter still at work outlives its stream windows without spending an attempt", async t => {
+  const steps = ["a", "b", "c", "d", "e"].map(id => tool("corpus__total", id));
+  const said: RemoteEvent = { kind: "message", id: "said", text: "Reviso" };
+  const state = transport([first, said, ...steps, idle]);
+  const events = state.args.api.events;
+  let connections = 0;
+  state.args.api.events = async function* (...args) {
+    // Each window ends on its own timer, with no error and one new call.
+    const window = ++connections;
+    if (window > steps.length) { yield* events(...args); return; }
+    yield* [first, said, ...steps.slice(0, window)];
+  };
+  const logs: unknown[] = [];
+  t.mock.method(console, "warn", (...args: unknown[]) => logs.push(args));
+  const io = stageIO(async () => ({ paused: (await managedTurn(state.args)).estado === "pausa" }));
+  const result = await stages.runStage(unit("capitulo-c1"), [], io);
+  assert.equal(result?.status, "done");
+  assert.deepEqual(result?.pending, []);
+  assert.deepEqual(io.waits, []);
+  assert.deepEqual(logs, []);
+  assert.equal(state.sends(), 1);
+  assert.equal(state.calls(), steps.length);
+  assert.equal(connections, steps.length + 1);
+  // Replayed messages count once, as they would on a single stream.
+  const single = transport([first, said, ...steps, idle]);
+  await managedTurn(single.args);
+  assert.deepEqual(stages.readUsage(state.journal(), "one"), stages.readUsage(single.journal(), "one"));
+});
+
+test("a silent stream is still a disconnect", async () => {
+  const state = transport([first, tool("corpus__total", "a")]);
+  const events = state.args.api.events;
+  let connections = 0;
+  state.args.api.events = (...args) => { connections++; return events(...args); };
+  await assert.rejects(managedTurn(state.args), /agent_disconnected/);
+  assert.equal(connections, 2);
+  assert.equal(state.calls(), 1);
+});
+
 test("a lost callback logs only an allowed diagnostic", async t => {
   const logs: unknown[][] = [];
   t.mock.method(console, "warn", (...args: unknown[]) => logs.push(args));
