@@ -1,3 +1,4 @@
+import { appendOnlyCut, embeddingGapPage } from "./signal-embedding-gaps";
 import type {Pool} from "pg";
 import type {SignalWorkspaceEmbeddingProfileV1} from "@noisia/query-engine";
 export type {SignalWorkspaceEmbeddingProfileV1} from "@noisia/query-engine";
@@ -71,7 +72,7 @@ async function transaction<T>(database:SignalWorkspaceEmbeddingsDatabaseV1,work:
 }
 type Run={id:string;workspace_id:string;preparation_run_id:string|null;actor_user_id:string;status:string;profile:SignalWorkspaceEmbeddingProfileV1;
  input_contract:SignalWorkspaceEmbeddingInputContractV1;taxonomy_profile_id:string|null;topic_input_digest:string|null;cursor_input_sha256:string|null;
- input_revision:string|null;current_revision:string|null;policy_live:boolean;preparation_complete:boolean;execution_live:boolean;execution_token:string|null;
+ input_revision:string|null;current_revision:string|null;append_only?:boolean;sparse?:boolean;policy_live:boolean;preparation_complete:boolean;execution_live:boolean;execution_token:string|null;
  worker_job_id:string;cursor_asset_sha256:string|null;cursor_chunk_index:number|null;processing_admission_id:string|null;
  brand_context_preparation_operation_id:string|null;hard_cap_micro_usd:string|null;
  counts:SignalWorkspaceEmbeddingCountsV1|SignalWorkspaceTopicPrototypeCountsV1;observed_exception_micro_usd:string};
@@ -94,6 +95,7 @@ async function lockRun(client:PoolClient,id:string):Promise<Run>{
   run.execution_token,run.worker_job_id,run.cursor_asset_sha256,run.cursor_chunk_index,run.counts,run.observed_exception_micro_usd,
   run.processing_admission_id::text,run.brand_context_preparation_operation_id::text,run.hard_cap_micro_usd::text,
   run.input_revision::text,state.input_revision::text current_revision,
+  ${appendOnlyCut} append_only,run.counts->>'sparse'='true' sparse,
   (run.policy_valid_until IS NULL OR run.policy_valid_until>clock_timestamp()) policy_live,
   prep.status='completed' preparation_complete,run.execution_expires_at>clock_timestamp() execution_live
   FROM signal_workspace_embedding_runs run LEFT JOIN signal_corpus_preparation_input_state state USING(workspace_id)
@@ -103,7 +105,7 @@ async function lockRun(client:PoolClient,id:string):Promise<Run>{
 }
 async function inputsCurrent(client:PoolClient,run:Run):Promise<boolean>{
  if(!run.policy_live)return false;
- if(run.input_contract==="corpus")return run.input_revision===run.current_revision&&run.preparation_complete;
+ if(run.input_contract==="corpus")return (run.input_revision===run.current_revision||!!run.append_only)&&run.preparation_complete;
  try{const plan=await loadSignalWorkspaceTopicPrototypePlanV1({queryable:client,workspace_id:run.workspace_id,actor_user_id:run.actor_user_id});
   return plan.taxonomy_profile_id===run.taxonomy_profile_id&&plan.plan_digest===run.topic_input_digest;}
  catch(error){if(error instanceof SignalTopicCatalogError&&["brand_context_source_stale","brand_context_semantic_context_required"].includes(error.code))return false;
@@ -171,7 +173,7 @@ async function requireLease(client:PoolClient,lease:SignalWorkspaceEmbeddingLeas
  const run=await lockRun(client,lease.run_id);
  if(run.workspace_id!==lease.workspace_id||run.input_contract!==(lease.input_contract??"corpus")||run.status!=="running"||run.execution_token!==lease.execution_token||!run.execution_live)return fail("workspace_embedding_lease_lost");
  await requireRunAuthority(client,run,newWork);
- if(newWork&&!await inputsCurrent(client,run))return fail("workspace_embedding_inputs_changed");
+ if((newWork||run.input_contract==="corpus")&&!await inputsCurrent(client,run))return fail("workspace_embedding_inputs_changed");
  if(Number(run.observed_exception_micro_usd)>0)return fail("workspace_embedding_budget_violation");
  if(!same(cursor(run),lease.cursor))return fail("workspace_embedding_checkpoint_conflict");
  await client.query("UPDATE signal_workspace_embedding_runs SET execution_expires_at=clock_timestamp()+interval '120 seconds' WHERE id=$1::uuid",[run.id]);return run;
@@ -191,6 +193,8 @@ export async function claimSignalWorkspaceEmbeddingRunV1(args:{database:SignalWo
 }
 type ChunkRow={asset_sha256:string;chunk_index:number;chunk_sha256:string;start:number;end:number;root_count:string;asset_chunk_count:number;cached:boolean;asset_bytes:number};
 async function chunkRows(client:PoolClient,run:Run):Promise<ChunkRow[]>{
+ if(run.sparse)return (await client.query<ChunkRow>(embeddingGapPage,[run.id,run.cursor_asset_sha256,
+   run.cursor_chunk_index,run.workspace_id,run.profile.chunk_policy_version,run.profile.config_digest,run.preparation_run_id])).rows;
  return (await client.query<ChunkRow>(`WITH assets AS (
   SELECT asset_sha256,count(*)::text root_count FROM signal_corpus_preparation_items
   WHERE run_id=$1::uuid AND disposition='eligible' AND ($2::text IS NULL OR asset_sha256>=$2)
@@ -460,6 +464,11 @@ export async function commitSignalWorkspaceEmbeddingBatchV1(args:{database:Signa
   counts.processed_asset_chunks+=batch.items.length;counts.processed_chunk_references+=batch.items.reduce((sum,item)=>sum+item.root_count,0);
   counts.completed_roots+=batch.items.filter(item=>item.chunk_index===item.asset_chunk_count-1).reduce((sum,item)=>sum+item.root_count,0);
   const last=batch.items.at(-1);counts.partial_roots=last&&last.chunk_index<last.asset_chunk_count-1?last.root_count:0;
+  // A cached suffix does not appear in the sparse cursor. The last verified
+  // position may therefore be in the middle of its original text asset.
+  if(run.sparse && counts.processed_asset_chunks===counts.total_asset_chunks){
+   counts.completed_roots=counts.eligible_roots;counts.partial_roots=0;
+  }
   counts.pending_roots=counts.eligible_roots-counts.completed_roots-counts.partial_roots;
   counts.cache_hits+=batch.items.length-inserted;counts.embedded_unique_chunks+=inserted;
   await client.query(`UPDATE signal_workspace_embedding_runs SET counts=$2::jsonb,cursor_asset_sha256=$3,cursor_chunk_index=$4,
@@ -481,7 +490,9 @@ export async function finishSignalWorkspaceEmbeddingsV1(args:{database:SignalWor
    const counts=run.counts as SignalWorkspaceEmbeddingCountsV1;
    if(counts.completed_roots!==counts.eligible_roots||counts.processed_asset_chunks!==counts.total_asset_chunks
     ||counts.processed_chunk_references!==counts.total_chunk_references)return fail("workspace_embedding_page_incomplete");
-   const missing=(await client.query<{missing:boolean}>(`SELECT EXISTS(SELECT 1 FROM
+   // Cached entries are immutable, each gap was revalidated under the
+   // lease, and both physical and reference totals have reconciled above.
+   const missing=run.sparse ? (await chunkRows(client,run)).length>0 : (await client.query<{missing:boolean}>(`SELECT EXISTS(SELECT 1 FROM
    (SELECT DISTINCT asset_sha256 FROM signal_corpus_preparation_items WHERE run_id=$1::uuid AND disposition='eligible') item
    JOIN signal_corpus_text_assets asset ON asset.workspace_id=$2::uuid AND asset.text_sha256=item.asset_sha256 AND asset.chunk_policy_version=$3
    CROSS JOIN LATERAL jsonb_array_elements(asset.chunks->'chunks') chunk

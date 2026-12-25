@@ -51,6 +51,7 @@ export const signalMentionAttributeSourcesDigestV1 = (sources: SignalMentionAttr
  * that says whether they are up to date: one definition.
  */
 export const signalMentionAttributesBehindSqlV1 = (workspace: string) => `(state.map_id IS NULL
+  OR state.refreshed_at<(to_jsonb(state)->>'country_changed_at')::timestamptz AND to_jsonb(state)->>'country_changed_at' IS NOT NULL
   OR state.refreshed_at<COALESCE((SELECT max(run.completed_at) FROM signal_listening_runs run WHERE run.workspace_id=${workspace} AND run.kind='listening'),'-infinity')
   OR state.refreshed_at<COALESCE((SELECT max(configuration.created_at) FROM signal_listening_configurations configuration WHERE configuration.workspace_id=${workspace}),'-infinity')
   OR state.pages_study_id IS DISTINCT FROM (SELECT study.id FROM signal_studies study WHERE study.workspace_id=${workspace}
