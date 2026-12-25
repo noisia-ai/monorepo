@@ -88,7 +88,7 @@ export async function answerCut(db: PoolClient,s: StudyScope,bind: (v: unknown)=
   }
   const voices=bind(JSON.stringify(cut.also_voices ?? {}));
   const joins = `${lexical} ${market.join}
-    JOIN signal_mass_labeling_root_segments segment ON segment.map_id=item.map_id AND segment.root_id=item.root_id
+    JOIN signal_map_segments_v1 segment ON segment.map_id=item.map_id AND segment.root_id=item.root_id
     ${answer("speaker",base.voice)} ${answer("promotion",base.promotion)}
     ${answer("target",axes.target)} ${answer("usage",axes.use)}
     ${pair ? answer("support",axes.direction)+" "+answer("opposition",axes.opposition!) : answer("direction",axes.direction)}
@@ -135,7 +135,7 @@ async function readBounds(db: PoolClient, s: StudyScope, ctx: Context, map: stri
   const counts = (await db.query<{ok: boolean; first: string|null; last: string|null}>(`SELECT
     bool_and(coalesce(r.metrics AND r.llm,false)) ok,
     min((r.published_at AT TIME ZONE $3)::date)::text first,max((r.published_at AT TIME ZONE $3)::date)::text last
-    FROM signal_mass_labeling_items i LEFT JOIN signal_studio_roots r USING(workspace_id,root_id)
+    FROM signal_map_items_v1 i LEFT JOIN signal_studio_roots r USING(workspace_id,root_id)
     WHERE i.workspace_id=$1 AND i.map_id=$2`,[s.workspace,map,ctx.timezone])).rows[0];
   if (!counts?.ok) deny();
   return { first: counts.first, last: counts.last };
@@ -180,7 +180,7 @@ export async function readStudy(database: Database, s: StudyScope, monthly=false
       const cut = await answerCut(db,s,v=>"$"+params.push(v),true);
       const rows = await db.query<Counts & {key:string; month:string}>(`WITH members AS (
         SELECT motive.motive_key AS key,coalesce(to_char(r.published_at AT TIME ZONE 'UTC','YYYY-MM'),'unknown') AS month,
-          ${cut.direction} AS movement FROM signal_mass_labeling_items item
+          ${cut.direction} AS movement FROM signal_map_items_v1 item
         JOIN signal_studio_roots r USING(workspace_id,root_id) ${cut.joins}
         WHERE item.workspace_id=$1 AND item.map_id=$2 AND ${cut.where})
         SELECT key,month,count(*) FILTER(WHERE movement='up')::int AS up,

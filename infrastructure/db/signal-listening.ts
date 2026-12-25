@@ -281,7 +281,7 @@ export async function createSignalListeningLegacySourceV1(database: Database, ru
       const rows = (await database.query<LegacyRow>(`SELECT item.ordinal,item.root_id,item.input_digest,item.text,NULL::text title,
           mention.platform,mention.content_type,NULL::text author,mention.published_at::text,mention.language,item.chunk_index,
           item.map_id,''::text map_digest,item.candidates
-        FROM signal_mass_labeling_items item
+        FROM signal_map_items_v1 item
         JOIN mentions mention ON mention.workspace_id=item.workspace_id AND mention.id=item.root_id
         WHERE item.workspace_id=$1 AND item.map_id=$2 AND item.ordinal>$3 AND item.ordinal<=$4
           AND NOT EXISTS(SELECT 1 FROM signal_listening_answers answer WHERE answer.root_id=item.root_id

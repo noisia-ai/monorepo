@@ -72,7 +72,7 @@ test("the first thousand of a pass on an extended map are measured over what the
   assert.ok(source.includes("const rows = map.extends_map_id ? window.filter(row => row.status === null || row.run_id === args.run_id) : window;"));
   assert.ok(source.includes("const expected = map.extends_map_id ? rows.length : Math.min(1000, map.root_count);"));
   assert.ok(source.includes("technical_failure:errors/over>0.02 || intermediate/over>0.4 || nearHalf>=0.95"));
-  assert.match(source, /SELECT item\.root_id,item\.candidates,result\.status,result\.run_id,result\.probabilities FROM signal_mass_labeling_items item/u);
+  assert.match(source, /SELECT item\.root_id,item\.candidates,result\.status,result\.run_id,result\.probabilities FROM signal_map_items_v1 item/u);
 });
 
 test("asking for a pass of the mass labeling does not read every mention of the workspace: the ones its context reaches are counted", async () => {

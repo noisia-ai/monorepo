@@ -51,7 +51,7 @@ async function options(db: PoolClient, workspace: string, map: string, roots: st
   const found = await db.query<{ id: string; option: string; roots: number }>(
     `WITH eligible AS MATERIALIZED (${shared.consumerRootsSql(5)})
    SELECT a.question_id::text AS id,a.choice AS option,count(DISTINCT a.root_id)::int roots
-   FROM signal_listening_answers a JOIN signal_mass_labeling_items i ON i.map_id=$2 AND i.workspace_id=$1 AND i.root_id=a.root_id
+   FROM signal_listening_answers a JOIN signal_map_items_v1 i ON i.map_id=$2 AND i.workspace_id=$1 AND i.root_id=a.root_id
      AND a.input_sha=decode(substr(i.input_digest,8),'hex')
    WHERE a.workspace_id=$1 AND a.root_id=ANY($3::uuid[]) AND a.question_id=ANY($4::bigint[])
      AND (a.question_id=ANY($10::bigint[]) OR a.root_id IN (SELECT root_id FROM eligible))

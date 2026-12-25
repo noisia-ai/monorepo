@@ -60,7 +60,17 @@ test("A15 | a proved append scores the same 100 roots without comparing whole ma
           FROM signal_corpus_preparation_items WHERE i>${n};
         CREATE TEMP TABLE mentions AS SELECT workspace_id,mention_id id,mention_id canonical_mention_id FROM signal_mention_import_memberships;
         ANALYZE pg_temp.signal_mass_labeling_items; ANALYZE pg_temp.signal_mass_labeling_results; ANALYZE pg_temp.signal_corpus_preparation_items;
-        SAVEPOINT baseline`);
+        SELECT 1`);
+      await q("ALTER TABLE pg_temp.signal_corpus_preparation_runs ADD COLUMN manifest_sources uuid[]");
+      await q("UPDATE pg_temp.signal_corpus_preparation_runs SET manifest_sources=ARRAY[previous_run_id] WHERE previous_run_id IS NOT NULL");
+      await q("CREATE TEMP TABLE signal_map_layers(LIKE public.signal_map_layers INCLUDING ALL)");
+      for(const name of ["inputs","items","results","probabilities","segments"]){
+        await q("SET LOCAL search_path=pg_catalog");
+        const view=(await q("SELECT pg_get_viewdef($1::regclass,false) sql",["public.signal_map_"+name+"_v1"])).rows[0].sql;
+        await q("SET LOCAL search_path=pg_temp,public,extensions");
+        await q("CREATE TEMP VIEW signal_map_"+name+"_v1 AS "+view.replaceAll("public.","pg_temp."));
+      }
+      await q("SAVEPOINT baseline");
       async function extend(fast:boolean) {
         let compare=0,copy=0;
         const query=async(sql:string,params:unknown[])=>{
@@ -79,12 +89,12 @@ test("A15 | a proved append scores the same 100 roots without comparing whole ma
         assert.equal(out.extension.new,100);
         assert.equal(out.extension.classification.pending,100);
         assert.equal(out.root_count,n+100);
-        const rows=(await q(`SELECT root_id,input_digest,root_fingerprint,ordinal,candidates FROM signal_mass_labeling_items
+        const rows=(await q(`SELECT root_id,input_digest,root_fingerprint,ordinal,candidates FROM signal_map_items_v1
           WHERE map_id=$1 AND ordinal<=100 ORDER BY ordinal`,[out.map_id])).rows;
         assert.equal(rows.length,100);
-        assert.equal((await q(`SELECT FROM signal_mass_labeling_items item LEFT JOIN signal_mass_labeling_items old
+        assert.equal((await q(`SELECT FROM signal_map_items_v1 item LEFT JOIN signal_map_items_v1 old
           ON old.map_id=$1 AND old.root_id=item.root_id AND old.input_digest=item.input_digest AND old.candidates=item.candidates
-          LEFT JOIN signal_mass_labeling_results r ON r.map_id=$2 AND r.root_id=item.root_id AND r.call_id=item.root_id
+          LEFT JOIN signal_map_results_v1 r ON r.map_id=$2 AND r.root_id=item.root_id AND r.call_id=item.root_id
           WHERE item.map_id=$2 AND item.ordinal>100 AND (old.root_id IS NULL OR r.root_id IS NULL) LIMIT 1`,[parent,out.map_id])).rowCount,0);
         if(fast)compared.push(compare);
         return {rows,extension:out.extension};

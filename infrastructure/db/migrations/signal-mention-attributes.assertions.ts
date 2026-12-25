@@ -7,7 +7,7 @@ import { findSignalMentionAttributesBehindV1, loadSignalMentionAttributeStateV1,
   type SignalMentionKeptFiltersV1 } from "../signal-mention-attributes-store";
 
 type Query = (sql: string, values?: unknown[]) => Promise<{ rows: any[]; rowCount?: number | null }>;
-const KEPT = "SELECT root_id,country,country_source,category_focus,category_focus_probability FROM signal_mass_labeling_root_attributes WHERE map_id=$2::uuid";
+const KEPT = "SELECT root_id,country,country_source,category_focus,category_focus_probability FROM signal_map_attributes_v1 WHERE map_id=$2::uuid";
 
 /**
  * On the migrated schema: the country and the label kept for each mention of a map are the ones the reader says, every
@@ -41,8 +41,8 @@ export async function assertSignalMentionAttributesKeptV1(fixture: { database: P
       if(map_id===fixture.extension_map_id) {
         const changed=await query(`SELECT root_id FROM signal_root_changes WHERE workspace_id=$1 AND kind='fact'
           ORDER BY root_id`,[workspace_id]);
-        const diff=await query(`SELECT child.root_id FROM signal_mass_labeling_root_attributes child
-          LEFT JOIN signal_mass_labeling_root_attributes parent ON parent.workspace_id=child.workspace_id
+        const diff=await query(`SELECT child.root_id FROM signal_map_attributes_v1 child
+          LEFT JOIN signal_map_attributes_v1 parent ON parent.workspace_id=child.workspace_id
             AND parent.map_id=$2 AND parent.root_id=child.root_id
           WHERE child.workspace_id=$1 AND child.map_id=$3 AND
             (parent.root_id IS NULL OR (child.country,child.country_source,child.category_focus,child.category_focus_probability)
@@ -52,7 +52,7 @@ export async function assertSignalMentionAttributesKeptV1(fixture: { database: P
         assert.deepEqual(changed.rows,diff.rows,"inheriting the same attributes does not invalidate the whole map");
       }
       // Every mention of the map, once.
-      const kept = (await query("SELECT count(*)::int n,count(DISTINCT root_id)::int roots FROM signal_mass_labeling_root_attributes WHERE workspace_id=$1 AND map_id=$2", [workspace_id, map_id])).rows[0]!;
+      const kept = (await query("SELECT count(*)::int n,count(DISTINCT root_id)::int roots FROM signal_map_attributes_v1 WHERE workspace_id=$1 AND map_id=$2", [workspace_id, map_id])).rows[0]!;
       assert.deepEqual([kept.n, kept.roots], [roots, roots]);
       // And what is kept is what the reader says, mention by mention: neither holds a row the other does not.
       const sources = await resolveSignalMentionAttributeSourcesV1(scoped, { workspace_id, map_id });
@@ -62,7 +62,7 @@ export async function assertSignalMentionAttributesKeptV1(fixture: { database: P
       assert.deepEqual([differ.missing, differ.extra], [0, 0]);
       const some = (await query("SELECT root_id::text root_id FROM signal_mass_labeling_items WHERE workspace_id=$1 AND map_id=$2 ORDER BY ordinal LIMIT 3", [workspace_id, map_id])).rows.map(row => row.root_id as string);
       assert.deepEqual(await readSignalMentionAttributesV1(scoped, sources, some), (await query(`SELECT root_id::text root_id,country,country_source,category_focus,category_focus_probability
-        FROM signal_mass_labeling_root_attributes WHERE workspace_id=$1 AND map_id=$2 AND root_id=ANY($3::uuid[]) ORDER BY root_id`, [workspace_id, map_id, some])).rows);
+        FROM signal_map_attributes_v1 WHERE workspace_id=$1 AND map_id=$2 AND root_id=ANY($3::uuid[]) ORDER BY root_id`, [workspace_id, map_id, some])).rows);
       // What a screen reads of it: one row, with the counts the controls offer.
       const state = await loadSignalMentionAttributeStateV1(scoped, { workspace_id, map_id });
       assert.ok(state);
@@ -76,9 +76,9 @@ export async function assertSignalMentionAttributesKeptV1(fixture: { database: P
       // back, and asking for that label gives it alone. Its country filters it the same way.
       await query("SAVEPOINT mention_attributes_passing");
       const passing = (await query(`UPDATE signal_mass_labeling_root_attributes SET category_focus='passing',category_focus_probability=0.9,country='MX',country_source='provider'
-        WHERE map_id=$1 AND root_id=(SELECT root_id FROM signal_mass_labeling_root_attributes WHERE map_id=$1 ORDER BY root_id LIMIT 1) RETURNING root_id`, [map_id])).rows.length;
+        WHERE map_id=$1 AND root_id=(SELECT root_id FROM signal_map_attributes_v1 WHERE map_id=$1 ORDER BY root_id LIMIT 1) RETURNING root_id`, [map_id])).rows.length;
       assert.equal(passing, 1);
-      const elsewhere = (await query("SELECT count(*)::int n FROM signal_mass_labeling_root_attributes WHERE map_id=$1 AND country='MX' AND category_focus<>'passing'", [map_id])).rows[0]!.n as number;
+      const elsewhere = (await query("SELECT count(*)::int n FROM signal_map_attributes_v1 WHERE map_id=$1 AND country='MX' AND category_focus<>'passing'", [map_id])).rows[0]!.n as number;
       assert.deepEqual([await shown(), await shown({ category_focus: ["about", "passing", "other_sense", "undetermined"] }), await shown({ category_focus: ["passing"] }),
         await shown({ countries: ["MX"] }), await shown({ countries: ["MX"], category_focus: ["passing"] })], [roots - 1, roots, 1, elsewhere, 1]);
       await query("ROLLBACK TO SAVEPOINT mention_attributes_passing"); await query("RELEASE SAVEPOINT mention_attributes_passing");
@@ -147,7 +147,7 @@ export async function assertSignalMentionAttributesFollowLinesV1(fixture: { data
     const sources = await sourcesOf(scoped, { workspace_id, map_id });
     assert.deepEqual([sources.focus_question_id, sources.focus_leaving, sources.focus_lines?.exclusion, sources.focus_lines?.exclusion_skipped],
       [question_id, [leaves.root_id], { [kind]: line }, {}]);
-    const keptOf = async () => new Map((await query(`SELECT root_id::text root_id,category_focus,category_focus_probability FROM signal_mass_labeling_root_attributes
+    const keptOf = async () => new Map((await query(`SELECT root_id::text root_id,category_focus,category_focus_probability FROM signal_map_attributes_v1
       WHERE map_id=$1 AND root_id=ANY($2::uuid[])`, [map_id, roots])).rows.map(row => [row.root_id as string, [row.category_focus, row.category_focus_probability]]));
     // The worker's own write, with this listening: accepted by the table, mention by mention as the rule says.
     const done = await refreshSignalMentionAttributesV1({ database, workspace_id, map_id, parts: { sources: sourcesOf } });

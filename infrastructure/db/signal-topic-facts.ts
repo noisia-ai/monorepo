@@ -138,11 +138,11 @@ export async function rebuildTopicFacts(client: Client, workspace: string) {
       COALESCE(NULLIF(btrim(m.resolved_platform),''),NULLIF(btrim(m.platform),''),'Web'),
       kept.country,trim(m.language::text),CASE WHEN rights.evidence THEN m.source_author_label END,
       (${topicAmountSql})::bigint,COALESCE(kept.category_focus,'undetermined'),${named.names}
-    FROM signal_mass_labeling_items item
+    FROM signal_map_items_v1 item
     JOIN mentions m ON m.workspace_id=$1 AND m.id=item.root_id AND m.canonical_mention_id=m.id AND m.inclusion_status='included'
     LEFT JOIN member ON member.root_id=m.id
     LEFT JOIN root_rights rights ON rights.root_id=m.id
-    LEFT JOIN signal_mass_labeling_root_attributes kept ON kept.map_id=$2 AND kept.root_id=m.id
+    LEFT JOIN signal_map_attributes_v1 kept ON kept.map_id=$2 AND kept.root_id=m.id
     ${named.join}
     WHERE item.workspace_id=$1 AND item.map_id=$2 ${roots?"AND item.root_id=ANY($8::uuid[])":""}`,
     [

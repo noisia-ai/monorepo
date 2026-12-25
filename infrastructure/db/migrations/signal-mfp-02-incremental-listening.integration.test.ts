@@ -31,6 +31,7 @@ test("A15 | a completed all_roots_v1 pass carries unchanged answers and reopens 
       await q("BEGIN");
       await q(`CREATE TEMP TABLE signal_mass_labeling_items AS SELECT '${workspace}'::uuid workspace_id,'${map}'::uuid map_id,
         n ordinal,md5(n::text)::uuid root_id,'${text}'::text AS text FROM generate_series(1,${count+100}) n;
+      CREATE TEMP VIEW signal_map_items_v1 AS SELECT * FROM pg_temp.signal_mass_labeling_items;
         CREATE UNIQUE INDEX ON signal_mass_labeling_items(map_id,ordinal);
         CREATE UNIQUE INDEX ON signal_mass_labeling_items(map_id,root_id);
         CREATE TEMP TABLE mentions AS SELECT workspace_id,root_id id,text text_clean,null::text text_raw,

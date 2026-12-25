@@ -34,7 +34,11 @@ function fake(kept: SignalStudyV1) {
   };
   return { calls, database: { query, connect: async () => ({ query, release: () => undefined }) } as never };
 }
-const digest = (call: Call) => createHash("sha256").update(JSON.stringify([call.sql, call.params])).digest("hex");
+// Keep the original snapshot byte-for-byte except for the names of the logical readers.
+const digest = (call: Call) => createHash("sha256").update(JSON.stringify([call.sql, call.params]).replaceAll("signal_map_items_v1","signal_mass_labeling_items")
+      .replaceAll("signal_map_segments_v1","signal_mass_labeling_root_segments")
+      .replaceAll("signal_map_attributes_v1","signal_mass_labeling_root_attributes")
+      .replaceAll("signal_map_results_v1","signal_mass_labeling_results")).digest("hex");
 const statement = (calls: Call[], start: string) => calls.find(call => call.sql.startsWith(start))!;
 async function statements(kept: SignalStudyV1) {
   const pool = fake(kept); await readSignalStudyAxesV1(pool.database, kept);
@@ -81,7 +85,7 @@ test("a study of position reads support and opposition as one direction, whereve
   for (const [name, call] of Object.entries(now)) {
     const sql = call.sql.replace(/\s+/gu, " ");
     assert.ok(sql.includes(`JOIN ${derived}`), `${name} reads the two answers`);
-    assert.ok(sql.indexOf("JOIN signal_mass_labeling_items item ") < sql.indexOf("JOIN LATERAL"), `${name} has the post before its two answers`);
+    assert.ok(sql.indexOf("JOIN signal_map_items_v1 item ") < sql.indexOf("JOIN LATERAL"), `${name} has the post before its two answers`);
     assert.equal(call.sql.includes("JOIN signal_listening_answers direction"), false, `${name} reads no question of direction`);
     assert.equal(call.sql.includes("direction.probabilities"), false, `${name} reads the probability of the side taken`);
     assert.ok(call.params.includes(11), `${name} joins on the question of support`);

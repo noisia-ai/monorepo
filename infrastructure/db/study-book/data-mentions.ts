@@ -98,8 +98,8 @@ async function queryMentions(database:Database,s:StudyScope,f:Search,stratum?:St
       attr.category_focus AS focus,r.interactions::float8,r.views::float8,${study?.direction ?? "NULL::text"} AS direction`;
     const mapParam=bind(map);
     const population=(front=false)=>`FROM ${front ? "front" : "visible"} hit JOIN ${mentions(front)} m ON m.workspace_id=$1 AND m.id=hit.root_id AND m.id=m.canonical_mention_id
-      JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=${mapParam} AND item.root_id=hit.root_id
-      JOIN signal_mass_labeling_root_attributes attr ON attr.map_id=item.map_id AND attr.root_id=item.root_id AND attr.workspace_id=$1
+      JOIN signal_map_items_v1 item ON item.workspace_id=$1 AND item.map_id=${mapParam} AND item.root_id=hit.root_id
+      JOIN signal_map_attributes_v1 attr ON attr.map_id=item.map_id AND attr.root_id=item.root_id AND attr.workspace_id=$1
       JOIN signal_studio_roots r ON r.workspace_id=$1 AND r.root_id=item.root_id
       ${voice.join} ${study?.joins ?? ""}
       WHERE r.metrics AND r.llm AND r.evidence AND r.text_valid AND item.text=m.text_clean AND m.published_at IS NOT NULL

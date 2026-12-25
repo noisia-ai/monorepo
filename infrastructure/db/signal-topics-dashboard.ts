@@ -234,12 +234,12 @@ function topicCut(q: DashboardQuery, cached: boolean) {
      COALESCE(NULLIF(btrim(m.resolved_platform),''),NULLIF(btrim(m.platform),''),'Web') platform,
      kept.country,trim(m.language::text) lang,CASE WHEN rights.evidence THEN m.source_author_label END AS author,
      ${amount} amount
-   FROM signal_mass_labeling_items item
+   FROM signal_map_items_v1 item
    ${listeningSegmentJoin("item.root_id")}
    LEFT JOIN member ON member.root_id=item.root_id
    JOIN root_rights rights ON rights.root_id=item.root_id AND rights.metrics
    JOIN mentions m ON m.workspace_id=$1 AND m.id=item.root_id AND m.canonical_mention_id=m.id AND m.inclusion_status='included'
-   LEFT JOIN signal_mass_labeling_root_attributes kept ON kept.map_id=$2 AND kept.root_id=item.root_id
+   LEFT JOIN signal_map_attributes_v1 kept ON kept.map_id=$2 AND kept.root_id=item.root_id
    ${named.join}
    WHERE item.workspace_id=$1 AND item.map_id=$2 AND ${condition} AND m.published_at IS NOT NULL
  )`;
@@ -275,7 +275,7 @@ function statement(q: DashboardQuery, cached: boolean) {
    SELECT p.root_id,left(item.text,600) AS text,p.platform,p.author,p.published_at AS published,p.amount,m.url,${views} AS views,
      row_number() OVER (ORDER BY ${order} p.published_at DESC,p.root_id) AS position
    FROM page p
-   JOIN LATERAL (SELECT text FROM signal_mass_labeling_items
+   JOIN LATERAL (SELECT text FROM signal_map_items_v1
      WHERE workspace_id=$1 AND map_id=$2 AND root_id=p.root_id OFFSET 0) item ON true
    JOIN LATERAL (SELECT * FROM mentions WHERE workspace_id=$1 AND id=p.root_id OFFSET 0) m ON true
  )
@@ -333,7 +333,7 @@ export async function readTopicsDashboard(q: DashboardQuery, output?: {
     const complete = await client.query<{loops:string}>(`SELECT current_setting('enable_nestloop') AS loops
       FROM signal_mass_labeling_maps m
       WHERE m.workspace_id=$1 AND m.id=$2 AND m.root_count=(
-        SELECT count(*) FROM signal_mass_labeling_root_segments WHERE workspace_id=$1 AND map_id=$2
+        SELECT count(*) FROM signal_map_segments_v1 WHERE workspace_id=$1 AND map_id=$2
       )`, [q.workspace_id, map.base_map_id]);
     if (!complete.rows.length) throw new SignalLabelingError("workspace_topics_materialization_incomplete", 503);
     const stamp = await topicFactStamp(client, q.workspace_id, map);
@@ -405,8 +405,8 @@ export async function readTopicsDashboard(q: DashboardQuery, output?: {
       await output.sink(client,map.base_map_id,`${topicCut(q,cached)}
         SELECT f.root_id,f.published_at,f.platform,i.text AS body,f.country,a.category_focus AS focus
         FROM filtered f
-        JOIN signal_mass_labeling_items i ON i.workspace_id=$1 AND i.map_id=$2 AND i.root_id=f.root_id
-        LEFT JOIN signal_mass_labeling_root_attributes a ON a.map_id=$2 AND a.root_id=f.root_id
+        JOIN signal_map_items_v1 i ON i.workspace_id=$1 AND i.map_id=$2 AND i.root_id=f.root_id
+        LEFT JOIN signal_map_attributes_v1 a ON a.map_id=$2 AND a.root_id=f.root_id
         WHERE f.current_period AND f.evidence AND ($17::text[] IS NULL OR f.keys && $17)
         ORDER BY f.published_at DESC,f.root_id`,[...values.slice(0,16),group||selected?chosen:null]);
       return result;
@@ -505,7 +505,7 @@ export async function readTopicsDashboard(q: DashboardQuery, output?: {
             'platform',COALESCE(NULLIF(btrim(m.resolved_platform),''),NULLIF(btrim(m.platform),''),'Web'),
             'author',m.source_author_label,'published',m.published_at,'amount',${amount},'url',m.url,'views',${views}) AS payload
           FROM unnest($3::uuid[]) WITH ORDINALITY p(root_id,position)
-          JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=p.root_id
+          JOIN signal_map_items_v1 item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=p.root_id
           JOIN mentions m ON m.workspace_id=$1 AND m.id=p.root_id ORDER BY p.position`,
           [q.workspace_id, map.base_map_id, ids],
         );

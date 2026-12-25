@@ -39,13 +39,16 @@ test("A15 | append publishes the same labels, metrics and permissions as a compl
         CASE WHEN n=2 THEN '{"row":{"views":"30"}}'::jsonb ELSE '{}'::jsonb END raw_metadata,
         CASE WHEN n=1 THEN '{"interactions":"14","likes":50}'::jsonb WHEN n=2 THEN '"bad"'::jsonb ELSE '{"likes":1,"shares":1}'::jsonb END engagement FROM fixture,generate_series(1,${count}+100) n;
       CREATE TEMP TABLE signal_mass_labeling_items AS SELECT workspace_id,m map_id,id root_id,'sha256:aa' input_digest,'Text' text,n ordinal FROM pg_temp.mentions,fixture WHERE n<=${count};
+      CREATE TEMP VIEW signal_map_items_v1 AS SELECT * FROM pg_temp.signal_mass_labeling_items;
       CREATE TEMP TABLE signal_listening_answers AS SELECT workspace_id,q question_id,id root_id,decode('aa','hex') input_sha,0.9::real probability FROM pg_temp.mentions,fixture WHERE n%3<>0;
       INSERT INTO pg_temp.signal_listening_human_edits SELECT gen_random_uuid(),workspace_id,id,'two','add_label','{}',now() FROM pg_temp.mentions WHERE n IN (1,4001);
       CREATE TEMP TABLE signal_mass_labeling_root_attributes AS SELECT m map_id,id root_id,CASE WHEN n<=2000 THEN 'MX' ELSE 'CA' END country,
         CASE WHEN n<=1000 THEN 'about' ELSE 'passing' END category_focus FROM pg_temp.mentions,fixture;
       -- Match the actual primary key in 0307. Otherwise the legacy lateral join scans a heap once per root.
       ALTER TABLE pg_temp.signal_mass_labeling_root_attributes ADD PRIMARY KEY(map_id,root_id);
+      CREATE TEMP VIEW signal_map_attributes_v1 AS SELECT * FROM pg_temp.signal_mass_labeling_root_attributes;
       CREATE TEMP TABLE signal_mass_labeling_root_segments AS SELECT workspace_id,m map_id,id root_id,'conversation'::text conversation_segment FROM pg_temp.mentions,fixture;
+      CREATE TEMP VIEW signal_map_segments_v1 AS SELECT * FROM pg_temp.signal_mass_labeling_root_segments;
       ALTER TABLE pg_temp.signal_mass_labeling_root_segments ADD PRIMARY KEY(map_id,root_id);
       CREATE TEMP TABLE data_sources AS SELECT w workspace_id,q id,'active' status FROM fixture;
       CREATE TEMP TABLE import_batches AS SELECT w workspace_id,b id,q data_source_id,'completed' status FROM fixture;

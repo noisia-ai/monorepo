@@ -112,7 +112,7 @@ const EFFECTIVE = `${cycles.VALID}, merged AS (SELECT * FROM unnest($5::text[],$
     WHERE valid.ok AND NOT EXISTS(SELECT 1 FROM latest WHERE latest.root_id=valid.root_id AND latest.topic_key=valid.topic_key)
     UNION
     SELECT latest.root_id,latest.topic_key FROM latest JOIN merged ON merged.source=latest.topic_key
-    JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=latest.root_id WHERE latest.operation='add_label'),
+    JOIN signal_map_items_v1 item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=latest.root_id WHERE latest.operation='add_label'),
   classified AS (
     SELECT valid.root_id,valid.topic_key FROM valid WHERE valid.ok AND NOT EXISTS(SELECT 1 FROM merged WHERE merged.source=valid.topic_key)
     UNION
@@ -124,7 +124,7 @@ const EFFECTIVE = `${cycles.VALID}, merged AS (SELECT * FROM unnest($5::text[],$
     WHERE NOT EXISTS(SELECT 1 FROM corrections WHERE corrections.root_id=classified.root_id AND corrections.topic_key=classified.topic_key)
     UNION ALL
     SELECT corrections.root_id,corrections.topic_key,true FROM corrections
-    JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=corrections.root_id WHERE corrections.operation='add_label')`;
+    JOIN signal_map_items_v1 item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=corrections.root_id WHERE corrections.operation='add_label')`;
 /** Joins `member.root_id` to its mention and keeps the ones published in the period: whole days of the given time zone,
  * the rule the Topics page uses. Without dates nothing is joined. Its three parameters start at `first`.
  * A segment of the conversation other than `all` keeps the roots the base map (`$2`) filed under it, as the page does. */
@@ -140,7 +140,7 @@ function periodFilter(value: Period | undefined, first: number, segment: Segment
   // passing or in another sense is left out, as on the other pages. Its values are a closed set too.
   let kept: string;
   try { kept = signalMentionKeptFilterJoinSqlV1({ map: "$2", root: "member.root_id" }, attributes); } catch { fail("listening_request_invalid", 422); }
-  const filed = `${segment === "all" ? "" : `JOIN signal_mass_labeling_root_segments filed ON filed.workspace_id=$1 AND filed.map_id=$2 AND filed.root_id=member.root_id
+  const filed = `${segment === "all" ? "" : `JOIN signal_map_segments_v1 filed ON filed.workspace_id=$1 AND filed.map_id=$2 AND filed.root_id=member.root_id
     AND filed.conversation_segment='${segment}'`} ${kept}`.trim();
   if (period.date_from === null && period.date_to === null) return { join: filed, params: [] };
   const from = "$" + first, to = "$" + (first + 1), zone = "$" + (first + 2);
@@ -318,7 +318,7 @@ export async function readSignalListeningTopicMentionsV1(access: Access & { topi
         SELECT answer.root_id,topic.topic_key,max(CASE WHEN decided.belongs IS NULL THEN answer.probability WHEN decided.belongs THEN 1::real ELSE 0::real END) probability
         FROM signal_listening_round_topics topic
         JOIN signal_listening_answers answer ON answer.question_id=topic.question_id AND answer.workspace_id=$1
-        JOIN signal_mass_labeling_items item ON item.map_id=$2 AND item.workspace_id=$1 AND item.root_id=answer.root_id
+        JOIN signal_map_items_v1 item ON item.map_id=$2 AND item.workspace_id=$1 AND item.root_id=answer.root_id
           AND answer.input_sha=decode(substr(item.input_digest,8),'hex')
         LEFT JOIN signal_listening_answer_overrides decided ON decided.cycle_id=(SELECT scoped.cycle_id FROM signal_listening_rounds scoped WHERE scoped.id=$3) AND decided.question_id=topic.question_id AND decided.root_id=answer.root_id AND decided.input_sha=answer.input_sha
         WHERE topic.round_id=$3 AND topic.topic_key=ANY($5::text[]) GROUP BY 1,2),
@@ -330,7 +330,7 @@ export async function readSignalListeningTopicMentionsV1(access: Access & { topi
           OR NOT EXISTS(SELECT 1 FROM latest WHERE latest.root_id=answered.root_id AND latest.topic_key=answered.topic_key))
         -- A mention a person added to a folded topic counts only while it is in the map being read.
         UNION SELECT latest.root_id FROM latest
-        JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=latest.root_id
+        JOIN signal_map_items_v1 item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=latest.root_id
         WHERE latest.topic_key<>$8 AND latest.operation='add_label'),
       classified AS (
         SELECT members.root_id FROM members WHERE $7::real IS NULL
@@ -344,13 +344,13 @@ export async function readSignalListeningTopicMentionsV1(access: Access & { topi
       effective AS (
         SELECT root_id,false by_person FROM classified WHERE NOT EXISTS(SELECT 1 FROM corrections WHERE corrections.root_id=classified.root_id)
         UNION ALL SELECT corrections.root_id,true FROM corrections
-        JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=corrections.root_id
+        JOIN signal_map_items_v1 item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=corrections.root_id
         WHERE corrections.operation='add_label' AND $7::real IS NULL),
       -- The few that are shown are chosen first; texts and links are read only for them.
       chosen AS MATERIALIZED (SELECT member.root_id,member.by_person,count(*) OVER()::int total FROM effective member ${when.join}
         ORDER BY member.by_person DESC,md5(member.root_id::text) LIMIT $6)
       SELECT chosen.root_id,chosen.by_person,chosen.total,left(item.text,600) text,mention.url,mention.platform,mention.published_at::text
-      FROM chosen JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=chosen.root_id
+      FROM chosen JOIN signal_map_items_v1 item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=chosen.root_id
       JOIN mentions mention ON mention.workspace_id=$1 AND mention.id=chosen.root_id
       ORDER BY chosen.by_person DESC,md5(chosen.root_id::text)`,
       [access.workspace_id, map.base_map_id, map.round_id, map.policy.approval, keys, limit, level === "probable" ? map.policy.probable ?? map.policy.approval : null,
@@ -423,7 +423,7 @@ export async function applySignalListeningHumanEditV1(access: Access & { edit: S
       if (prior) await requestTopicFacts(client, access.workspace_id);
       return { applied: "merge_topics" as const };
     }
-    if (!uuid.test(edit.root_id) || !(await client.query("SELECT 1 FROM signal_mass_labeling_items WHERE workspace_id=$1 AND map_id=$2 AND root_id=$3",
+    if (!uuid.test(edit.root_id) || !(await client.query("SELECT 1 FROM signal_map_items_v1 WHERE workspace_id=$1 AND map_id=$2 AND root_id=$3",
       [access.workspace_id, map.base_map_id, edit.root_id])).rows.length) fail("listening_edit_invalid", 422);
     if (edit.operation === "remove_label") {
       if (!shown(edit.topic_key)) fail("listening_edit_invalid", 422);

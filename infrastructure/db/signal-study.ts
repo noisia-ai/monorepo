@@ -567,7 +567,7 @@ const brandParams = (brand: { question_id: number; countries: Record<string, str
  */
 const placeSql = (n: number, root: string, brand?: BrandPlace) => `CROSS JOIN LATERAL (SELECT ${brandSql(brand)}${SIGNAL_MENTION_PROVIDER_COUNTRY_SQL_V1} provider,
     ${signalMentionPageCountrySqlV1({ pattern: `$${n + 2}`, pages: `$${n + 3}` })} page_country) place
-  JOIN signal_mass_labeling_items placed ON placed.workspace_id=$1 AND placed.map_id=$2 AND placed.root_id=${root}
+  JOIN signal_map_items_v1 placed ON placed.workspace_id=$1 AND placed.map_id=$2 AND placed.root_id=${root}
   LEFT JOIN signal_listening_answers market ON market.question_id=$${n + 4} AND market.root_id=${root} AND market.workspace_id=$1
     AND market.input_sha=decode(substr(placed.input_digest,8),'hex')`;
 const marketParams = (study: SignalStudyV1, market: SignalStudyCutMarketV1, question_id: number | undefined) =>
@@ -658,9 +658,9 @@ async function wholeCutOf(database: Queryable, study: SignalStudyV1, read: "coun
   const speaks = voices.length ? "(voice.choice=$5 OR $10::jsonb ? voice.choice)" : "voice.choice=$5";
   const ceiling = voices.length ? "COALESCE(($10::jsonb->>voice.choice)::real,$6)" : "$6";
   // Same consumer rule either way; only the lexicon that says what the posts are about changes.
-  const consumer = own ? `SELECT item.root_id FROM signal_mass_labeling_items item
+  const consumer = own ? `SELECT item.root_id FROM signal_map_items_v1 item
     JOIN signal_study_lexicon_matches lexical ON lexical.study_id=$7::uuid AND lexical.root_id=item.root_id
-    JOIN signal_mass_labeling_root_segments segment ON segment.map_id=item.map_id AND segment.root_id=item.root_id
+    JOIN signal_map_segments_v1 segment ON segment.map_id=item.map_id AND segment.root_id=item.root_id
     JOIN signal_listening_answers voice ON voice.question_id=$3 AND voice.root_id=item.root_id AND voice.workspace_id=item.workspace_id
       AND ${speaks} AND voice.input_sha=decode(substr(item.input_digest,8),'hex')
     JOIN signal_listening_answers promotion ON promotion.question_id=$4 AND promotion.root_id=item.root_id
@@ -744,7 +744,7 @@ export async function placeSignalStudyMarketLocalV1(database: Database, study: S
       SELECT ${pageOf} page,upper(btrim(mention.country))=ANY($4::text[]) home FROM mentions mention
       WHERE mention.workspace_id=$1 AND NULLIF(btrim(mention.country),'') IS NOT NULL AND mention.url ~* $3
       UNION ALL
-      SELECT ${pageOf},answer.choice='in_market' FROM signal_mass_labeling_items item
+      SELECT ${pageOf},answer.choice='in_market' FROM signal_map_items_v1 item
       JOIN mentions mention ON mention.workspace_id=item.workspace_id AND mention.id=item.root_id AND NULLIF(btrim(mention.country),'') IS NULL AND mention.url ~* $3
       JOIN signal_listening_answers answer ON answer.question_id=$5 AND answer.root_id=item.root_id AND answer.workspace_id=item.workspace_id
         AND answer.input_sha=decode(substr(item.input_digest,8),'hex') AND (answer.choice='in_market' OR (answer.choice='elsewhere' AND answer.probability>=$8::real))
@@ -759,7 +759,7 @@ export async function placeSignalStudyMarketLocalV1(database: Database, study: S
   for (let from = 0; from < last; from += page) {
     // The text is made comparable once per post; each term is then one pattern over it.
     for (const row of (await database.query<{ term: string; placed: number; in_market: number }>(`WITH body AS MATERIALIZED (
-        SELECT signal_mass_labeling_lexical_text_v1(mention.text_clean) body,upper(btrim(mention.country))=ANY($5::text[]) home FROM signal_mass_labeling_items item
+        SELECT signal_mass_labeling_lexical_text_v1(mention.text_clean) body,upper(btrim(mention.country))=ANY($5::text[]) home FROM signal_map_items_v1 item
         JOIN mentions mention ON mention.workspace_id=item.workspace_id AND mention.id=item.root_id AND NULLIF(btrim(mention.country),'') IS NOT NULL
         ${scoped ? "JOIN signal_study_lexicon_matches lexical ON lexical.study_id=$7::uuid AND lexical.root_id=item.root_id" : ""}
         WHERE item.workspace_id=$1 AND item.map_id=$2 AND item.ordinal>$3 AND item.ordinal<=$4),
@@ -781,11 +781,11 @@ export async function placeSignalStudyMarketLocalV1(database: Database, study: S
 export async function matchSignalStudyLexiconV1(database: Database, study: SignalStudyV1, heartbeat: () => Promise<unknown> = async () => undefined, page = 4000): Promise<number | null> {
   const terms = study.cut.lexicon_terms;
   if (!terms?.length) return null;
-  const last = (await database.query<{ last: number | null }>("SELECT max(ordinal)::int last FROM signal_mass_labeling_items WHERE workspace_id=$1 AND map_id=$2",
+  const last = (await database.query<{ last: number | null }>("SELECT max(ordinal)::int last FROM signal_map_items_v1 WHERE workspace_id=$1 AND map_id=$2",
     [study.workspace_id, study.base_map_id])).rows[0]!.last ?? 0;
   for (let from = 0; from < last; from += page) {
     await database.query(`INSERT INTO signal_study_lexicon_matches(study_id,root_id)
-      SELECT $1,item.root_id FROM signal_mass_labeling_items item JOIN mentions mention ON mention.workspace_id=item.workspace_id AND mention.id=item.root_id
+      SELECT $1,item.root_id FROM signal_map_items_v1 item JOIN mentions mention ON mention.workspace_id=item.workspace_id AND mention.id=item.root_id
       WHERE item.workspace_id=$2 AND item.map_id=$3 AND item.ordinal>$4 AND item.ordinal<=$5 AND signal_mass_labeling_category_matches_v1(mention.text_clean,$6::text[])
       ON CONFLICT DO NOTHING`, [study.id, study.workspace_id, study.base_map_id, from, from + page, terms]);
     await heartbeat();
@@ -797,7 +797,7 @@ export type SignalStudyCategoryTopicsV1 = { cycle_id: string; round_id: string; 
 const studyMatches = async (database: Queryable, study_id: string) =>
   (await database.query<{ matched: number }>("SELECT count(*)::int matched FROM signal_study_lexicon_matches WHERE study_id=$1", [study_id])).rows[0]!.matched;
 const lastOrdinal = async (database: Queryable, study: SignalStudyV1) => (await database.query<{ last: number | null }>(
-  "SELECT max(ordinal)::int last FROM signal_mass_labeling_items WHERE workspace_id=$1 AND map_id=$2", [study.workspace_id, study.base_map_id])).rows[0]!.last ?? 0;
+  "SELECT max(ordinal)::int last FROM signal_map_items_v1 WHERE workspace_id=$1 AND map_id=$2", [study.workspace_id, study.base_map_id])).rows[0]!.last ?? 0;
 /**
  * First part of a scoped cut: the posts its lexicon names, kept with the study. Its own lexicon when it has one, the
  * brand's otherwise. In pages, for the same reason as the study's own lexicon. Returns how many posts the study holds.
@@ -807,7 +807,7 @@ export async function matchSignalStudyScopeLexiconV1(database: Database, study: 
   const last = await lastOrdinal(database, study);
   for (let from = 0; from < last; from += page) {
     await database.query(`INSERT INTO signal_study_lexicon_matches(study_id,root_id)
-      SELECT $1,item.root_id FROM signal_mass_labeling_items item
+      SELECT $1,item.root_id FROM signal_map_items_v1 item
       JOIN signal_mass_labeling_category_matches lexical ON lexical.workspace_id=item.workspace_id AND lexical.policy_revision=$4::int AND lexical.root_id=item.root_id AND lexical.matched
       WHERE item.workspace_id=$2 AND item.map_id=$3 AND item.ordinal>$5 AND item.ordinal<=$6 ON CONFLICT DO NOTHING`,
       [study.id, study.workspace_id, study.base_map_id, study.lexicon_revision, from, from + page]);
@@ -925,7 +925,7 @@ export { SIGNAL_STUDY_PARENT_TEXT_SQL_V1 };
  * from the row the provider gave, where it is kept.
  */
 export const SIGNAL_STUDY_PARENT_MATCH_SQL_V1 = `WITH comment AS MATERIALIZED (
-      SELECT item.root_id,${SIGNAL_STUDY_PARENT_TEXT_SQL_V1} parent FROM signal_mass_labeling_items item
+      SELECT item.root_id,${SIGNAL_STUDY_PARENT_TEXT_SQL_V1} parent FROM signal_map_items_v1 item
       JOIN mentions mention ON mention.workspace_id=item.workspace_id AND mention.id=item.root_id
       WHERE item.workspace_id=$2 AND item.map_id=$3),
     named AS MATERIALIZED (SELECT publication.parent FROM (SELECT DISTINCT parent FROM comment WHERE parent IS NOT NULL) publication
@@ -978,18 +978,18 @@ export async function createSignalStudySourceV1(database: Database, run: Pick<Si
     const page = cut.params.length;
     return plan.planner === "study_market_v1"
       ? statement(`SELECT item.root_id,item.input_digest,item.text${parentSql},true ask_market FROM (${cut.sql}) included
-              JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=included.root_id${parentJoin}
+              JOIN signal_map_items_v1 item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=included.root_id${parentJoin}
               WHERE included.ask_market AND ($${page + 1}::uuid IS NULL OR item.root_id>$${page + 1}) ${order} LIMIT $${page + 2}`, [...cut.params, cursor, limit])
       : plan.planner === "study_axes_v1"
       ? statement(`SELECT item.root_id,item.input_digest,item.text${parentSql}${cut.market ? ",included.ask_market" : ""} FROM (${cut.sql}) included
-              JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=included.root_id${parentJoin}
+              JOIN signal_map_items_v1 item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=included.root_id${parentJoin}
               WHERE ($${page + 1}::uuid IS NULL OR item.root_id>$${page + 1}) ${order} LIMIT $${page + 2}`, [...cut.params, cursor, limit])
       // A guided plan measures all approved questions on eligible roots,
       // even on roots without an embedding. Cached questions are skipped below.
       : template.author
       ? statement(`SELECT item.root_id,item.input_digest,item.text${parentSql},
               $${page + 3}::text[] candidates FROM (${cut.sql}) included
-              JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=included.root_id${parentJoin}
+              JOIN signal_map_items_v1 item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=included.root_id${parentJoin}
             JOIN ${directionAnswers} direction ON direction.question_id=$${page + 4} AND direction.root_id=item.root_id AND direction.workspace_id=$1
               AND direction.choice<>'none' AND ${signalStudyDirectionProbabilitySqlV1(counted)}>=COALESCE(($${page + 8}::jsonb->>direction.choice)::real,$${page + 7}::real) AND direction.input_sha=decode(substr(item.input_digest,8),'hex')
             JOIN signal_listening_answers use_ ON use_.question_id=$${page + 5} AND use_.root_id=item.root_id AND use_.workspace_id=$1
@@ -1004,7 +1004,7 @@ export async function createSignalStudySourceV1(database: Database, run: Pick<Si
                 WHERE motive.study_id=$${page + 3} AND motive.centroid IS NOT NULL AND motive.question_id IS NOT NULL AND embedding.embedding IS NOT NULL
                 ORDER BY 2,1 LIMIT $${page + 4}) closest) candidates
             FROM (${cut.sql}) included
-            JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=included.root_id${parentJoin}
+            JOIN signal_map_items_v1 item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=included.root_id${parentJoin}
             JOIN ${directionAnswers} direction ON direction.question_id=$${page + 5} AND direction.root_id=item.root_id AND direction.workspace_id=$1
               AND direction.choice<>'none' AND ${signalStudyDirectionProbabilitySqlV1(counted)}>=COALESCE(($${page + 9}::jsonb->>direction.choice)::real,$${page + 8}::real) AND direction.input_sha=decode(substr(item.input_digest,8),'hex')
             JOIN signal_listening_answers use_ ON use_.question_id=$${page + 6} AND use_.root_id=item.root_id AND use_.workspace_id=$1
@@ -1097,7 +1097,7 @@ export async function quoteSignalStudyAxesV1(database: Database, study: SignalSt
   const sizes = (await database.query<{ mentions: number; to_ask: number; questions: number; chars: number }>(`SELECT count(*)::int mentions,
       count(*) FILTER (WHERE answered.n<$${n + 2})::int to_ask,COALESCE(sum($${n + 2}-answered.n),0)::int questions,
       COALESCE(sum(${shown}) FILTER (WHERE answered.n<$${n + 2}),0)::float8 chars
-    FROM (${cut.sql}) included JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=included.root_id${parentJoin}
+    FROM (${cut.sql}) included JOIN signal_map_items_v1 item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=included.root_id${parentJoin}
     CROSS JOIN LATERAL (SELECT count(*)::int n FROM signal_listening_answers answer WHERE answer.workspace_id=$1 AND answer.root_id=item.root_id
       AND answer.question_id=ANY($${n + 1}::bigint[]) AND answer.input_sha=decode(substr(item.input_digest,8),'hex')) answered`,
     [...cut.params, questionIds, questionIds.length])).rows[0]!;
@@ -1137,7 +1137,7 @@ export type SignalStudyPoolRowV1 = { root_id: string; subject_key?: string; dire
 export async function readSignalStudyAxesV1(database: Database, study: SignalStudyV1): Promise<SignalStudyPoolRowV1[]> {
   const cut = await cutOf(database, study), { ids } = await ensureSignalStudyAxesV1(database, study), n = cut.params.length;
   const rows = (await database.query<SignalStudyPoolRowV1>(`SELECT item.root_id,direction.choice direction,target.choice target,use_.choice use,${signalStudyDirectionProbabilitySqlV1(signalStudyRulesOfV1(study))}::float8 direction_probability
-    FROM (${cut.sql}) included JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=included.root_id
+    FROM (${cut.sql}) included JOIN signal_map_items_v1 item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=included.root_id
     JOIN ${directionAnswersSql(study, ids)} direction ON direction.question_id=$${n + 1} AND direction.root_id=item.root_id AND direction.workspace_id=item.workspace_id AND direction.input_sha=decode(substr(item.input_digest,8),'hex')
     JOIN signal_listening_answers target ON target.question_id=$${n + 2} AND target.root_id=item.root_id AND target.workspace_id=item.workspace_id AND target.input_sha=decode(substr(item.input_digest,8),'hex')
     JOIN signal_listening_answers use_ ON use_.question_id=$${n + 3} AND use_.root_id=item.root_id AND use_.workspace_id=item.workspace_id AND use_.input_sha=decode(substr(item.input_digest,8),'hex')
@@ -1158,10 +1158,10 @@ export async function readSignalStudyBrandAnswersV1(database: Database, study: S
   const ids = await shared.questionIds(database, study.workspace_id, choices.map(choice => choice.digest));
   const keyOf = new Map(choices.flatMap(choice => ids.has(choice.digest) ? [[Number(ids.get(choice.digest)), choice.key] as const] : []));
   if (!keyOf.size) return { questions, rows: [] };
-  const cut = options.whole_map ? { sql: "SELECT root_id FROM signal_mass_labeling_items WHERE workspace_id=$1 AND map_id=$2", params: [study.workspace_id, study.base_map_id] as unknown[] }
+  const cut = options.whole_map ? { sql: "SELECT root_id FROM signal_map_items_v1 WHERE workspace_id=$1 AND map_id=$2", params: [study.workspace_id, study.base_map_id] as unknown[] }
     : await cutOf(database, study);
   const rows = (await database.query<{ root_id: string; question_id: number; choice: string }>(`SELECT item.root_id,answer.question_id::float8 question_id,answer.choice
-    FROM (${cut.sql}) included JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=included.root_id
+    FROM (${cut.sql}) included JOIN signal_map_items_v1 item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=included.root_id
     JOIN signal_listening_answers answer ON answer.workspace_id=$1 AND answer.root_id=item.root_id AND answer.question_id=ANY($${cut.params.length + 1}::bigint[])
       AND answer.input_sha=decode(substr(item.input_digest,8),'hex')
     ORDER BY item.root_id,answer.question_id`, [...cut.params, [...keyOf.keys()]])).rows;
@@ -1172,7 +1172,7 @@ export async function readSignalStudyBrandAnswersV1(database: Database, study: S
 export async function countSignalStudyCutV1(database: Database, study: SignalStudyV1): Promise<{ cut_roots: number; corpus_roots: number; whole_cut_roots?: number }> {
   const cut = await cutOf(database, study);
   const cut_roots = (await database.query<{ roots: number }>(`SELECT count(*)::int roots FROM (${cut.sql}) included`, cut.params)).rows[0]!.roots;
-  const corpus_roots = (await database.query<{ roots: number }>("SELECT count(*)::int roots FROM signal_mass_labeling_items WHERE workspace_id=$1 AND map_id=$2",
+  const corpus_roots = (await database.query<{ roots: number }>("SELECT count(*)::int roots FROM signal_map_items_v1 WHERE workspace_id=$1 AND map_id=$2",
     [study.workspace_id, study.base_map_id])).rows[0]!.roots;
   if (study.cut.base !== "category_not_passing") return { cut_roots, corpus_roots };
   const whole = await cutOf(database, study, "count", true);
@@ -1377,7 +1377,7 @@ export async function studyCountryTotals(database: Database, study: SignalStudyV
     `SELECT coalesce(a.country,upper(trim(m.country))) AS country,count(*)::int AS mentions
      FROM (${cut.sql}) included
      JOIN mentions m ON m.workspace_id=$1 AND m.id=included.root_id
-     LEFT JOIN signal_mass_labeling_root_attributes a ON a.workspace_id=$1 AND a.map_id=$2 AND a.root_id=included.root_id
+     LEFT JOIN signal_map_attributes_v1 a ON a.workspace_id=$1 AND a.map_id=$2 AND a.root_id=included.root_id
      WHERE a.country IS NOT NULL OR m.country IS NOT NULL GROUP BY 1`, cut.params)).rows;
 }
 
@@ -1398,10 +1398,10 @@ export async function signalStudyEvidenceReaderV1(database: Database, study: Sig
       COALESCE(a.country,upper(trim(m.country))) AS country,
       COALESCE(a.country_source,CASE WHEN m.country IS NOT NULL THEN 'provider' END) AS country_source,
       a.category_focus,CASE WHEN totals.amount ~ '^[0-9]+([.][0-9]+)?$' THEN totals.amount::float8 END AS engagement
-    FROM signal_mass_labeling_items i
+    FROM signal_map_items_v1 i
     JOIN mentions m ON m.workspace_id=i.workspace_id AND m.id=i.root_id
     LEFT JOIN signal_studio_roots r ON r.workspace_id=i.workspace_id AND r.root_id=i.root_id
-    LEFT JOIN signal_mass_labeling_root_attributes a ON a.workspace_id=i.workspace_id AND a.map_id=i.map_id AND a.root_id=i.root_id
+    LEFT JOIN signal_map_attributes_v1 a ON a.workspace_id=i.workspace_id AND a.map_id=i.map_id AND a.root_id=i.root_id
     LEFT JOIN signal_listening_answers voice ON voice.workspace_id=i.workspace_id AND voice.root_id=i.root_id
       AND voice.question_id=$4 AND voice.input_sha=decode(substr(i.input_digest,8),'hex')
     CROSS JOIN LATERAL (SELECT r.metrics AND r.evidence AND r.llm AND r.text_valid AND m.canonical_mention_id=m.id
@@ -1415,7 +1415,7 @@ export async function signalStudyEvidenceReaderV1(database: Database, study: Sig
 export async function readSignalStudyRootsV1(database: Database, study: Pick<SignalStudyV1, "workspace_id" | "base_map_id">, root_ids: string[], options: { vectors: boolean }) {
   return (await database.query<{ root_id: string; text: string; vector: number[] | null; url: string | null; platform: string | null; published_at: string | null }>(
     `SELECT item.root_id,item.text,${options.vectors ? "embedding.embedding::real[]" : "NULL::real[]"} vector,mention.url,mention.platform,mention.published_at::text
-     FROM signal_mass_labeling_items item
+     FROM signal_map_items_v1 item
      JOIN mentions mention ON mention.workspace_id=item.workspace_id AND mention.id=item.root_id
      JOIN signal_mass_labeling_maps map ON map.id=item.map_id AND map.workspace_id=item.workspace_id
      LEFT JOIN signal_workspace_chunk_embeddings embedding ON embedding.workspace_id=item.workspace_id AND embedding.config_digest=map.embedding_config_digest
@@ -1483,7 +1483,7 @@ export async function readSignalStudyMembershipsV1(database: Database, study: Si
   // A member of a motive is a post whose direction counts under the rules of this study: a study counted again under
   // a higher line keeps the answers of the one it comes from, and they include posts that no longer count.
   return (await database.query<SignalStudyMembershipV1>(`SELECT item.root_id,motive.motive_key FROM (${cut.sql}) included
-    JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=included.root_id
+    JOIN signal_map_items_v1 item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=included.root_id
     JOIN ${directionAnswersSql(study, ids)} direction ON direction.question_id=$${n + 3} AND direction.root_id=item.root_id AND direction.workspace_id=$1
       AND direction.input_sha=decode(substr(item.input_digest,8),'hex') AND direction.choice<>'none'
       AND ${signalStudyDirectionProbabilitySqlV1(rules)}>=COALESCE(($${n + 5}::jsonb->>direction.choice)::real,$${n + 4}::real)

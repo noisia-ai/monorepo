@@ -157,7 +157,7 @@ async function estimateWithClient(client: Queryable, workspace_id: string, map_i
   const fixed = [compiled.base.voice, compiled.base.promotion, ...compiled.defined, ...compiled.choices];
   const ids = await questionIds(client, workspace_id, [...fixed, ...focusQuestions(configuration)].map(question => question.question_digest));
   const sizes = (await client.query<{ roots: number; text_chars: string }>(`SELECT count(*)::int roots,COALESCE(sum(length(text)),0)::text text_chars
-    FROM signal_mass_labeling_items WHERE workspace_id=$1 AND map_id=$2`, [workspace_id, map_id])).rows[0]!;
+    FROM signal_map_items_v1 WHERE workspace_id=$1 AND map_id=$2`, [workspace_id, map_id])).rows[0]!;
   const cutArgs = [ids.get(compiled.base.voice.question_digest) ?? -1, ids.get(compiled.base.promotion.question_digest) ?? -1,
     SIGNAL_LISTENING_CONSUMER_CUT_V1.voice, SIGNAL_LISTENING_CONSUMER_CUT_V1.promotion_max, lexicon_revision];
   const consumer = compiled.choices.some(question => question.scope === "consumer_category")
@@ -165,12 +165,12 @@ async function estimateWithClient(client: Queryable, workspace_id: string, map_i
     : 0;
   // An answer only counts for the text fragment the map holds today, exactly as the run decides.
   const answered = new Map((await client.query<{ question_id: string; roots: number }>(`SELECT answer.question_id::text,count(*)::int roots
-    FROM signal_listening_answers answer JOIN signal_mass_labeling_items item ON item.root_id=answer.root_id AND item.map_id=$2
+    FROM signal_listening_answers answer JOIN signal_map_items_v1 item ON item.root_id=answer.root_id AND item.map_id=$2
       AND item.workspace_id=answer.workspace_id AND answer.input_sha=decode(substr(item.input_digest,8),'hex')
     WHERE answer.workspace_id=$1 AND answer.question_id=ANY($3::bigint[]) GROUP BY 1`, [workspace_id, map_id, [...ids.values()]])).rows
     .map(row => [Number(row.question_id), row.roots]));
   const scopedAnswered = new Map(consumer ? (await client.query<{ question_id: string; roots: number }>(`SELECT answer.question_id::text,count(*)::int roots
-    FROM (${consumerRootsSql(4)}) cut JOIN signal_mass_labeling_items item ON item.map_id=$2 AND item.root_id=cut.root_id AND item.workspace_id=$1
+    FROM (${consumerRootsSql(4)}) cut JOIN signal_map_items_v1 item ON item.map_id=$2 AND item.root_id=cut.root_id AND item.workspace_id=$1
     JOIN signal_listening_answers answer ON answer.root_id=cut.root_id AND answer.workspace_id=$1 AND answer.question_id=ANY($3::bigint[])
       AND answer.input_sha=decode(substr(item.input_digest,8),'hex') GROUP BY 1`,
     [workspace_id, map_id, compiled.choices.filter(question => question.scope === "consumer_category").map(question => ids.get(question.question_digest) ?? -1),
@@ -181,7 +181,7 @@ async function estimateWithClient(client: Queryable, workspace_id: string, map_i
   const topicKeys = topics ? [...topics.keys()] : [];
   const discovered = topics ? (await client.query<{ pairs: number; pending: number; roots: number }>(`SELECT count(*)::int pairs,
       count(*) FILTER (WHERE answer.root_id IS NULL)::int pending,count(DISTINCT item.root_id) FILTER (WHERE answer.root_id IS NULL)::int roots
-    FROM signal_mass_labeling_items item
+    FROM signal_map_items_v1 item
     CROSS JOIN LATERAL (SELECT candidate.value->>'topic_key' topic_key FROM jsonb_array_elements(item.candidates) candidate
       ORDER BY (candidate.value->>'similarity')::float8 DESC,candidate.value->>'topic_key' LIMIT $5) candidate
     JOIN unnest($3::text[],$4::bigint[]) known(topic_key,question_id) ON known.topic_key=candidate.topic_key
@@ -289,10 +289,10 @@ async function catalogTopics(client: Queryable, workspace_id: string, map_id: st
 /** SQL for the roots of a map that are consumer voice and match the category lexicon. The lexicon
  * match is read from the table the study settings keep per revision, not recomputed per root.
  * Parameters: $1 workspace, $2 map, then voice id, promotion id, voice option, promotion ceiling, lexicon revision. */
-const consumerRootsSql = (first: number) => `SELECT item.root_id FROM signal_mass_labeling_items item
+const consumerRootsSql = (first: number) => `SELECT item.root_id FROM signal_map_items_v1 item
   JOIN signal_mass_labeling_category_matches lexical ON lexical.workspace_id=item.workspace_id AND lexical.policy_revision=$${first + 4}::int
     AND lexical.root_id=item.root_id AND lexical.matched
-  JOIN signal_mass_labeling_root_segments segment ON segment.map_id=item.map_id AND segment.root_id=item.root_id
+  JOIN signal_map_segments_v1 segment ON segment.map_id=item.map_id AND segment.root_id=item.root_id
   JOIN signal_listening_answers voice ON voice.question_id=$${first} AND voice.root_id=item.root_id AND voice.workspace_id=item.workspace_id
     AND voice.choice=$${first + 2} AND voice.input_sha=decode(substr(item.input_digest,8),'hex')
   JOIN signal_listening_answers promotion ON promotion.question_id=$${first + 1} AND promotion.root_id=item.root_id
@@ -312,7 +312,7 @@ export async function readListeningPageV1(database: Pick<Database, "query">, wor
     SELECT item.ordinal,item.root_id,item.input_digest,item.text,item.candidates,segment.hashtag_only,
       COALESCE(lexical.matched,false) category_match, COALESCE(cache.answers,'[]'::json) answers
     FROM page item
-    LEFT JOIN signal_mass_labeling_root_segments segment ON segment.map_id=item.map_id AND segment.root_id=item.root_id
+    LEFT JOIN signal_map_segments_v1 segment ON segment.map_id=item.map_id AND segment.root_id=item.root_id
     LEFT JOIN signal_mass_labeling_category_matches lexical ON lexical.workspace_id=item.workspace_id
       AND lexical.policy_revision=$5::int AND lexical.root_id=item.root_id
     CROSS JOIN LATERAL (
@@ -399,7 +399,7 @@ export async function importSignalListeningLegacyAnswersV1(args: { database: Dat
   on_progress?: (done: number, total: number) => void }) {
   const { database, workspace_id, map_id } = args, batch = args.batch ?? 4000;
   if (!uuid.test(workspace_id) || !uuid.test(map_id)) throw new Error("listening_import_invalid");
-  const total = (await database.query<{ roots: number }>("SELECT max(ordinal)::int roots FROM signal_mass_labeling_items WHERE workspace_id=$1 AND map_id=$2",
+  const total = (await database.query<{ roots: number }>("SELECT max(ordinal)::int roots FROM signal_map_items_v1 WHERE workspace_id=$1 AND map_id=$2",
     [workspace_id, map_id])).rows[0]?.roots ?? 0;
   if (!total) throw new Error("listening_import_map_unavailable");
   const prior = (await database.query<{ id: string }>(`SELECT id FROM signal_listening_runs WHERE workspace_id=$1 AND kind='legacy_request'
@@ -415,8 +415,8 @@ export async function importSignalListeningLegacyAnswersV1(args: { database: Dat
     const range = [workspace_id, map_id, from, from + batch];
     const wires = (await database.query<{ model: string; wire: JevQuestionV1; key: string }>(`SELECT DISTINCT ON (call.request->>'model',question.value)
         call.request->>'model' model,question.value wire,question.key
-      FROM signal_mass_labeling_items item
-      JOIN signal_mass_labeling_results result ON result.map_id=item.map_id AND result.root_id=item.root_id AND result.status='labeled'
+      FROM signal_map_items_v1 item
+      JOIN signal_map_results_v1 result ON result.map_id=item.map_id AND result.root_id=item.root_id AND result.status='labeled'
       JOIN signal_labeling_calls call ON call.id=result.call_id AND call.workspace_id=result.workspace_id
       CROSS JOIN LATERAL jsonb_each(call.request->'questions') question
       WHERE item.workspace_id=$1 AND item.map_id=$2 AND item.ordinal>$3 AND item.ordinal<=$4 AND question.key<>'trigger_barrier'`, range)).rows;
@@ -433,8 +433,8 @@ export async function importSignalListeningLegacyAnswersV1(args: { database: Dat
         CASE WHEN known.kind='noul' THEN (result.probabilities->question.key->>'noul')::real ELSE (result.probabilities->question.key->>'confidence')::real END,
         CASE WHEN known.kind='choice' THEN result.probabilities->question.key->>'choice' END,
         CASE WHEN known.kind='choice' THEN result.probabilities->question.key->'probabilities' END,$5
-      FROM signal_mass_labeling_items item
-      JOIN signal_mass_labeling_results result ON result.map_id=item.map_id AND result.root_id=item.root_id AND result.status='labeled'
+      FROM signal_map_items_v1 item
+      JOIN signal_map_results_v1 result ON result.map_id=item.map_id AND result.root_id=item.root_id AND result.status='labeled'
       JOIN signal_labeling_calls call ON call.id=result.call_id AND call.workspace_id=result.workspace_id
       CROSS JOIN LATERAL jsonb_each(call.request->'questions') question
       JOIN signal_listening_questions known ON known.workspace_id=item.workspace_id AND known.model=call.request->>'model' AND known.wire=question.value
@@ -487,7 +487,7 @@ export async function readSignalListeningQuestionMetricsV1(access: Access & { qu
       category_focus:"COALESCE(kept.category_focus,'undetermined')", names_category:named.names }, lens);
     const extra = lens ? `JOIN root_rights rights ON rights.root_id=item.root_id AND rights.metrics
       ${listeningSegmentJoin("item.root_id", lens.conversation_segment)}
-      LEFT JOIN signal_mass_labeling_root_attributes kept ON kept.map_id=$2 AND kept.root_id=item.root_id
+      LEFT JOIN signal_map_attributes_v1 kept ON kept.map_id=$2 AND kept.root_id=item.root_id
       ${named.join}` : "";
     if (lens) args.push(lens.date_from ?? null, lens.date_to ?? null, lens.timezone);
     const audience = lens?.audience ? ` AND ${listeningAudienceSql(args.length+1,"rights.evidence")}` : "";
@@ -495,7 +495,7 @@ export async function readSignalListeningQuestionMetricsV1(access: Access & { qu
     const current = `${lens ? SIGNAL_LISTENING_RIGHTS_SQL_V1+", " : ""}current AS MATERIALIZED (
       SELECT answer.root_id,answer.choice,a.published_at${lens ? ` AT TIME ZONE ${zone}::text` : ""} AS civil
       FROM signal_listening_answers answer
-      JOIN signal_mass_labeling_items item ON item.map_id=$2 AND item.root_id=answer.root_id AND item.workspace_id=answer.workspace_id
+      JOIN signal_map_items_v1 item ON item.map_id=$2 AND item.root_id=answer.root_id AND item.workspace_id=answer.workspace_id
         AND answer.input_sha=decode(substr(item.input_digest,8),'hex')
       JOIN mentions a ON a.workspace_id=$1 AND a.id=item.root_id
       ${extra}

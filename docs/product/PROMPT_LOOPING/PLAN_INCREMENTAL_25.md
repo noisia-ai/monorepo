@@ -38,3 +38,10 @@ El resultado requiere los enlaces de CI y tiempos por corte publicados en cada P
 - La prueba de entrega sobre 98cfa3175 escribió 100 filas tanto en 100 mil como en un millón. Preparación tardó 76 y 263 ms. La prueba anterior de recálculo esperaba siete filas en el almacenamiento de la segunda revisión. Se comprueban ahora las dos altas físicas y las siete raíces lógicas, además de la igualdad de vista y lector para cada organización.
 - La extensión debe buscar las altas por su clave física, sin expandir los manifiestos anteriores. Un plan con la vista completa tardó más sobre 100 mil que sobre un millón. La lectura de vectores también comprueba las claves de los activos en cada parte sellada.
 - Desplegar todos los lectores de la vista antes de arrancar el nuevo escritor. Una vez guardado el primer manifiesto compartido, un lector de la tabla física omitiría las raíces heredadas. No volver a un lector anterior sin materializar previamente las revisiones necesarias.
+
+### Extensión y atributos
+
+- La prueba 115da04f1 escribió 100.100 elementos, resultados y atributos para un lote de cien. La nueva expectativa comprueba 100, 100 y 818 respectivamente. El manifiesto ya escribía sólo cien.
+- Una extensión aditiva del manifiesto que parte de un padre completamente resuelto y sin recibos de intereses comparte los prefijos originales. El lector conserva las posiciones y los recibos. Un cambio de texto, retiro, error sin resolver o interés lleva a la reconciliación materializada. La escritura de una decisión sobre una raíz heredada fija su clave física para las claves foráneas y valida de nuevo su recibo.
+- El escritor único de atributos conserva el valor anterior en el hijo directo cuando corrige un mapa anterior. La prueba de país comprueba que el hijo queda intacto.
+- La instalación de las vistas de 0412 precede también a la actualización de los lectores de mapas y atributos. No mezclar versiones de los escritores. Falta medir el camino compartido con los disparadores de linaje activos.

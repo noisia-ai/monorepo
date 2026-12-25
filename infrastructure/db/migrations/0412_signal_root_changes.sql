@@ -21,6 +21,56 @@ ALTER TABLE public.signal_mass_labeling_attribute_states ADD COLUMN IF NOT EXIST
 ALTER TABLE public.signal_topic_fact_states ADD COLUMN IF NOT EXISTS fact_snapshot pg_snapshot,
   ADD COLUMN IF NOT EXISTS dependencies jsonb;
 
+-- Attribute refresh is the only writer (0307). Each new layer points at
+-- older maps of this workspace, nearest first. Its own values always win.
+CREATE TABLE IF NOT EXISTS public.signal_attribute_layers (
+ workspace_id uuid NOT NULL,
+ map_id uuid PRIMARY KEY,
+ sources uuid[] NOT NULL CHECK(cardinality(sources)>0 AND NOT map_id=ANY(sources)),
+ FOREIGN KEY(workspace_id,map_id) REFERENCES public.signal_mass_labeling_maps(workspace_id,id)
+);
+CREATE INDEX IF NOT EXISTS signal_attribute_children ON public.signal_attribute_layers(workspace_id,(sources[1]));
+ALTER TABLE public.signal_attribute_layers ENABLE ROW LEVEL SECURITY;
+CREATE OR REPLACE FUNCTION public.guard_signal_attribute_layers_v1() RETURNS trigger
+ LANGUAGE plpgsql SET search_path=pg_catalog,public,pg_temp AS $$
+BEGIN
+ IF TG_OP<>'INSERT' OR NOT EXISTS(
+   SELECT FROM public.signal_mass_labeling_maps m
+   JOIN public.signal_mass_labeling_maps p ON p.workspace_id=m.workspace_id AND p.id=m.extends_map_id
+   JOIN public.signal_mass_labeling_attribute_states s ON s.workspace_id=p.workspace_id AND s.map_id=p.id
+   LEFT JOIN public.signal_attribute_layers prior ON prior.workspace_id=p.workspace_id AND prior.map_id=p.id
+   WHERE m.workspace_id=NEW.workspace_id AND m.id=NEW.map_id AND s.mentions=p.root_count
+     AND s.attribute_snapshot IS NOT NULL AND (m.extension->>'retired')::int=0 AND (m.extension->>'changed')::int=0
+     AND (m.extension->>'copied')::int=p.root_count AND (m.extension->>'new')::int=m.root_count-p.root_count
+     AND NEW.sources=array_prepend(p.id,coalesce(prior.sources,'{}'::uuid[]))
+ ) THEN RAISE EXCEPTION 'signal_attribute_lineage_invalid'; END IF;
+ RETURN NEW;
+END $$;
+CREATE OR REPLACE TRIGGER signal_attribute_parent BEFORE INSERT OR UPDATE OR DELETE ON public.signal_attribute_layers
+ FOR EACH ROW EXECUTE FUNCTION public.guard_signal_attribute_layers_v1();
+
+CREATE OR REPLACE VIEW public.signal_map_attributes_v1 WITH (security_invoker=true) AS
+ SELECT a.* FROM public.signal_mass_labeling_root_attributes a
+ UNION ALL
+ SELECT l.workspace_id,l.map_id,a.root_id,a.country,a.country_source,a.category_focus,a.category_focus_probability
+ FROM public.signal_attribute_layers l
+ CROSS JOIN LATERAL unnest(l.sources) WITH ORDINALITY s(id,position)
+ JOIN public.signal_mass_labeling_root_attributes a ON a.workspace_id=l.workspace_id AND a.map_id=s.id
+ WHERE NOT EXISTS(SELECT FROM public.signal_mass_labeling_root_attributes newer
+   WHERE newer.map_id=ANY(array_prepend(l.map_id,l.sources[1:(s.position-1)::int])) AND newer.root_id=a.root_id);
+REVOKE ALL ON TABLE public.signal_attribute_layers FROM PUBLIC;
+REVOKE ALL ON TABLE public.signal_map_attributes_v1 FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.guard_signal_attribute_layers_v1() FROM PUBLIC;
+DO $$ DECLARE r text; BEGIN
+ FOREACH r IN ARRAY ARRAY['anon','authenticated'] LOOP
+  IF EXISTS(SELECT FROM pg_roles WHERE rolname=r) THEN
+   EXECUTE format('REVOKE ALL ON TABLE public.signal_attribute_layers FROM %I',r);
+   EXECUTE format('REVOKE ALL ON TABLE public.signal_map_attributes_v1 FROM %I',r);
+   EXECUTE format('REVOKE ALL ON FUNCTION public.guard_signal_attribute_layers_v1() FROM %I',r);
+  END IF;
+ END LOOP;
+END $$;
+
 CREATE OR REPLACE FUNCTION public.signal_record_root_changes_v1() RETURNS trigger
 LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public,pg_temp AS $$
 DECLARE projected text; source_rows text; changes text;
@@ -38,7 +88,7 @@ BEGIN
     source_rows := $sql$
       SELECT a.workspace_id,a.root_id FROM affected a
       LEFT JOIN public.signal_mass_labeling_maps m ON m.workspace_id=a.workspace_id AND m.id=a.map_id
-      LEFT JOIN public.signal_mass_labeling_root_attributes p ON p.workspace_id=a.workspace_id
+      LEFT JOIN public.signal_map_attributes_v1 p ON p.workspace_id=a.workspace_id
         AND p.map_id=m.extends_map_id AND p.root_id=a.root_id
       WHERE p.root_id IS NULL OR (a.country,a.country_source,a.category_focus,a.category_focus_probability)
         IS DISTINCT FROM (p.country,p.country_source,p.category_focus,p.category_focus_probability)$sql$;
@@ -248,4 +298,138 @@ BEGIN
    END IF;
  END LOOP;
 END $readers$;
+-- A sealed prefix owns the new ordinals. The rest are immutable, fully
+-- answered prefixes of its direct ancestors. No list of historical roots.
+CREATE TABLE IF NOT EXISTS public.signal_map_layers(
+ workspace_id uuid NOT NULL,
+ map_id uuid PRIMARY KEY,
+ head int NOT NULL CHECK(head BETWEEN 1 AND 4096),
+ sources uuid[] NOT NULL CHECK(cardinality(sources)>0 AND NOT map_id=ANY(sources)),
+ FOREIGN KEY(workspace_id,map_id) REFERENCES public.signal_mass_labeling_maps(workspace_id,id)
+);
+ALTER TABLE public.signal_map_layers ENABLE ROW LEVEL SECURITY;
+CREATE OR REPLACE VIEW public.signal_map_inputs_v1 WITH(security_invoker=true) AS
+ SELECT i.*,i.map_id source_id FROM public.signal_mass_labeling_items i
+ WHERE NOT EXISTS(SELECT FROM public.signal_map_layers l WHERE l.map_id=i.map_id AND i.ordinal>l.head)
+ UNION ALL
+ SELECT l.workspace_id,l.map_id,i.root_id,(m.root_count-p.root_count+i.ordinal)::int ordinal,
+   i.input_digest,i.root_fingerprint,i.chunk_index,i.chunk_sha256,i.text,i.candidates,i.map_id source_id
+ FROM public.signal_map_layers l
+ JOIN public.signal_mass_labeling_maps m ON m.workspace_id=l.workspace_id AND m.id=l.map_id
+ CROSS JOIN LATERAL unnest(l.sources) s(id)
+ JOIN public.signal_mass_labeling_maps p ON p.workspace_id=l.workspace_id AND p.id=s.id
+ JOIN public.signal_mass_labeling_items i ON i.workspace_id=l.workspace_id AND i.map_id=p.id
+ WHERE NOT EXISTS(SELECT FROM public.signal_map_layers older WHERE older.map_id=p.id AND i.ordinal>older.head);
+CREATE OR REPLACE VIEW public.signal_map_items_v1 WITH(security_invoker=true) AS
+ SELECT workspace_id,map_id,root_id,ordinal,input_digest,root_fingerprint,chunk_index,chunk_sha256,text,candidates
+ FROM public.signal_map_inputs_v1;
+CREATE OR REPLACE VIEW public.signal_map_results_v1 WITH(security_invoker=true) AS
+ SELECT i.workspace_id,i.map_id,i.root_id,r.run_id,r.call_id,r.status,r.probabilities,r.error_code,r.created_at,
+   (r.inherited OR i.map_id<>i.source_id) inherited
+ FROM public.signal_map_inputs_v1 i JOIN public.signal_mass_labeling_results r
+ ON r.workspace_id=i.workspace_id AND r.map_id=i.source_id AND r.root_id=i.root_id;
+CREATE OR REPLACE VIEW public.signal_map_segments_v1 WITH(security_invoker=true) AS
+ SELECT i.workspace_id,i.map_id,i.root_id,r.hashtag_only,r.promotion_probability,r.conversation_segment,r.candidate_count
+ FROM public.signal_map_inputs_v1 i JOIN public.signal_mass_labeling_root_segments r
+ ON r.workspace_id=i.workspace_id AND r.map_id=i.source_id AND r.root_id=i.root_id;
+CREATE OR REPLACE VIEW public.signal_map_probabilities_v1 WITH(security_invoker=true) AS
+ SELECT i.workspace_id,i.map_id,i.root_id,r.concept_key,r.candidate_ordinal,r.probability
+ FROM public.signal_map_inputs_v1 i JOIN public.signal_mass_labeling_topic_probabilities r
+ ON r.workspace_id=i.workspace_id AND r.map_id=i.source_id AND r.root_id=i.root_id;
+
+-- This proof is checked again in the database, independently of the
+-- extension writer. Unsettled or changed parents require reconciliation.
+CREATE OR REPLACE FUNCTION public.guard_signal_map_layer_v1() RETURNS trigger
+ LANGUAGE plpgsql SET search_path=pg_catalog,public,pg_temp AS $$
+DECLARE parent uuid; expected int;
+BEGIN
+ IF TG_OP<>'INSERT' THEN RAISE EXCEPTION 'signal_map_layer_sealed'; END IF;
+ SELECT p.id,coalesce(prior.head,p.root_count) INTO parent,expected
+ FROM public.signal_mass_labeling_maps m
+ JOIN public.signal_mass_labeling_maps p ON p.workspace_id=m.workspace_id AND p.id=m.extends_map_id
+ LEFT JOIN public.signal_map_layers prior ON prior.workspace_id=p.workspace_id AND prior.map_id=p.id
+ JOIN public.signal_corpus_preparation_runs prep ON prep.workspace_id=m.workspace_id AND prep.id=m.preparation_run_id
+   AND prep.status='completed' AND prep.previous_run_id=p.preparation_run_id AND prep.input_revision=m.input_revision
+ WHERE m.workspace_id=NEW.workspace_id AND m.id=NEW.map_id AND m.input_revision>p.input_revision
+   AND prep.manifest_sources[1]=p.preparation_run_id AND (prep.counts->>'eligible_roots')::int=m.root_count
+   AND m.family_map_id=coalesce(p.family_map_id,p.id) AND m.catalog=p.catalog
+   AND m.source_engine_execution_id=p.source_engine_execution_id AND m.entity_context_digest=p.entity_context_digest
+   AND m.embedding_config_digest=p.embedding_config_digest AND (m.extension->>'changed')::int=0
+   AND (m.extension->>'retired')::int=0 AND (m.extension->>'copied')::int=p.root_count
+   AND (m.extension->>'new')::int=NEW.head AND m.root_count-p.root_count=NEW.head
+   AND NEW.sources=array_prepend(p.id,coalesce(prior.sources,'{}'::uuid[]));
+ IF parent IS NULL OR EXISTS(SELECT FROM public.signal_mass_labeling_family_pages WHERE workspace_id=NEW.workspace_id AND target_id IN(parent,NEW.map_id))
+    OR EXISTS(SELECT FROM public.signal_mass_labeling_study_interest_results WHERE workspace_id=NEW.workspace_id AND map_id=parent)
+    OR NOT (SELECT count(*)=NEW.head AND max(i.ordinal)=NEW.head
+       AND bool_and(a.root_id IS NOT NULL AND a.disposition='eligible' AND a.fingerprint=i.root_fingerprint)
+     FROM public.signal_mass_labeling_items i JOIN public.signal_mass_labeling_maps m ON m.id=i.map_id
+     LEFT JOIN public.signal_corpus_preparation_items a ON a.workspace_id=m.workspace_id AND a.run_id=m.preparation_run_id AND a.root_id=i.root_id
+     WHERE i.workspace_id=NEW.workspace_id AND i.map_id=NEW.map_id)
+    OR (SELECT count(*) FROM public.signal_mass_labeling_items i JOIN public.signal_mass_labeling_results r
+      ON r.map_id=i.map_id AND r.workspace_id=i.workspace_id AND r.root_id=i.root_id AND r.status<>'error'
+      WHERE i.workspace_id=NEW.workspace_id AND i.map_id=parent AND i.ordinal<=expected)<>expected
+    OR EXISTS(SELECT FROM public.signal_mass_labeling_items n JOIN public.signal_map_items_v1 old
+      ON old.workspace_id=n.workspace_id AND old.map_id=parent AND old.root_id=n.root_id
+      WHERE n.workspace_id=NEW.workspace_id AND n.map_id=NEW.map_id)
+ THEN RAISE EXCEPTION 'signal_map_layer_invalid'; END IF;
+ RETURN NEW;
+END $$;
+CREATE OR REPLACE TRIGGER signal_map_layer_guard BEFORE INSERT OR UPDATE OR DELETE ON public.signal_map_layers
+ FOR EACH ROW EXECUTE FUNCTION public.guard_signal_map_layer_v1();
+
+-- Physical keys are still required by 0271/0280/0282 when a person
+-- edits one inherited mention. Pin just that key with its exact receipt.
+-- The logical views exclude pinned duplicates from every generation.
+CREATE OR REPLACE FUNCTION public.pin_signal_map_key_v1() RETURNS trigger
+ LANGUAGE plpgsql SET search_path=pg_catalog,public,pg_temp AS $$
+BEGIN
+ IF EXISTS(SELECT FROM public.signal_map_layers WHERE workspace_id=NEW.workspace_id AND map_id=NEW.map_id)
+   AND NOT EXISTS(SELECT FROM public.signal_mass_labeling_items WHERE map_id=NEW.map_id AND root_id=NEW.root_id)
+ THEN
+   INSERT INTO public.signal_mass_labeling_items
+     SELECT * FROM public.signal_map_items_v1 WHERE workspace_id=NEW.workspace_id AND map_id=NEW.map_id AND root_id=NEW.root_id
+     ON CONFLICT(map_id,root_id) DO NOTHING;
+   IF FOUND THEN
+     INSERT INTO public.signal_mass_labeling_results(workspace_id,map_id,root_id,run_id,call_id,status,probabilities,error_code,created_at,inherited)
+       SELECT workspace_id,map_id,root_id,run_id,call_id,status,probabilities,error_code,created_at,true
+       FROM public.signal_map_results_v1 WHERE workspace_id=NEW.workspace_id AND map_id=NEW.map_id AND root_id=NEW.root_id;
+     IF NOT FOUND THEN RAISE EXCEPTION 'mass_labeling_result_lineage_invalid'; END IF;
+   END IF;
+ END IF;
+ RETURN NEW;
+END $$;
+DO $map$
+DECLARE relation text; r text; definition text;
+BEGIN
+ FOREACH relation IN ARRAY ARRAY['signal_mass_labeling_overrides','signal_mass_labeling_r13_results',
+     'signal_mass_labeling_r13_interest_results','signal_mass_labeling_study_interest_results'] LOOP
+   EXECUTE format('CREATE OR REPLACE TRIGGER a_pin_map_key BEFORE INSERT ON public.%I
+     FOR EACH ROW EXECUTE FUNCTION public.pin_signal_map_key_v1()',relation);
+ END LOOP;
+ -- Keep all original validations. Only the predecessor can be virtual.
+ definition:=pg_get_functiondef('public.validate_signal_inherited_results_v1()'::regprocedure);
+ definition:=replace(definition,'FROM signal_mass_labeling_results r','FROM public.signal_map_results_v1 r');
+ definition:=replace(definition,'FROM signal_mass_labeling_items i','FROM public.signal_map_items_v1 i');
+ EXECUTE definition;
+ definition:=pg_get_viewdef('public.signal_mass_labeling_memberships_v1'::regclass,false);
+ EXECUTE 'CREATE OR REPLACE VIEW public.signal_mass_labeling_memberships_v1 WITH(security_invoker=true) AS '||
+   replace(definition,'signal_mass_labeling_topic_probabilities','signal_map_probabilities_v1');
+ REVOKE ALL ON TABLE public.signal_map_layers FROM PUBLIC;
+ FOREACH relation IN ARRAY ARRAY['signal_map_inputs_v1','signal_map_items_v1',
+   'signal_map_segments_v1','signal_map_results_v1','signal_map_probabilities_v1'] LOOP
+   EXECUTE format('REVOKE ALL ON public.%I FROM PUBLIC',relation);
+   FOREACH r IN ARRAY ARRAY['anon','authenticated'] LOOP
+     IF EXISTS(SELECT FROM pg_roles WHERE rolname=r) THEN
+       EXECUTE format('REVOKE ALL ON public.%I FROM %I',relation,r);
+     END IF;
+   END LOOP;
+ END LOOP;
+ REVOKE ALL ON FUNCTION public.pin_signal_map_key_v1(),public.guard_signal_map_layer_v1() FROM PUBLIC;
+ FOREACH r IN ARRAY ARRAY['anon','authenticated'] LOOP
+  IF EXISTS(SELECT FROM pg_roles WHERE rolname=r) THEN
+   EXECUTE format('REVOKE ALL ON TABLE public.signal_map_layers FROM %I',r);
+   EXECUTE format('REVOKE ALL ON FUNCTION public.pin_signal_map_key_v1(),public.guard_signal_map_layer_v1() FROM %I',r);
+  END IF;
+ END LOOP;
+END $map$;
 RESET lock_timeout;

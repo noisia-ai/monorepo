@@ -30,7 +30,7 @@ function periodFilter(value: Period | undefined, first: number, segment: Segment
   // passing or in another sense is left out, as on the other pages. Its values are a closed set too.
   let kept: string;
   try { kept = signalMentionKeptFilterJoinSqlV1({ map: "$2", root: "member.root_id" }, attributes); } catch { fail("listening_request_invalid", 422); }
-  const filed = `${segment === "all" ? "" : `JOIN signal_mass_labeling_root_segments filed ON filed.workspace_id=$1 AND filed.map_id=$2 AND filed.root_id=member.root_id
+  const filed = `${segment === "all" ? "" : `JOIN signal_map_segments_v1 filed ON filed.workspace_id=$1 AND filed.map_id=$2 AND filed.root_id=member.root_id
     AND filed.conversation_segment='${segment}'`} ${kept}`.trim();
   if (period.date_from === null && period.date_to === null) return { join: filed, params: [] };
   const from = "$" + first, to = "$" + (first + 1), zone = "$" + (first + 2);
@@ -126,7 +126,7 @@ export async function readSignalDisplayMentionsV1(access: Access & {
         SELECT member.root_id,member.by_person,count(*) OVER()::int total FROM members member ${metrics} ${when.join}
         WHERE allowed.evidence ORDER BY member.by_person DESC,md5(member.root_id::text) LIMIT 30 OFFSET $9)
       SELECT chosen.root_id,chosen.by_person,chosen.total,left(item.text,600) text,mention.url,mention.platform,mention.published_at::text
-      FROM chosen JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=chosen.root_id
+      FROM chosen JOIN signal_map_items_v1 item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=chosen.root_id
       JOIN mentions mention ON mention.workspace_id=$1 AND mention.id=chosen.root_id
       ORDER BY chosen.by_person DESC,md5(chosen.root_id::text)`,
       [access.workspace_id, map.base_map_id, map.round_id, map.policy.approval, ...pairs(map.merged), topic.topic_key,

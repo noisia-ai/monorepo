@@ -478,7 +478,7 @@ export async function selectMassLabelingTopicsV1(args: {
       fail("mass_labeling_selection_invalid", 422);
     const ready = (await client.query(`SELECT 1 FROM signal_mass_labeling_runs mass JOIN signal_labeling_runs run ON run.id=mass.run_id
       WHERE mass.map_id=$1 AND mass.workspace_id=$2 AND run.status='completed' AND mass.smoke_root_limit IS NULL
-        AND (SELECT count(*) FROM signal_mass_labeling_results result WHERE result.map_id=mass.map_id)=$3
+        AND (SELECT count(*) FROM signal_map_results_v1 result WHERE result.map_id=mass.map_id)=$3
         AND NOT EXISTS(SELECT 1 FROM signal_labeling_calls call WHERE call.run_id=run.id
           AND (call.status IN('reserved','submitting','submitted','unknown') OR NOT call.results_applied))`,
       [args.map_id, args.workspace_id, map.root_count])).rows.length === 1;
@@ -500,7 +500,7 @@ export async function correctMassLabelingTopicV1(args: {
   return transaction(args.database, async client => {
     await authorize(client, args.workspace_id, args.actor_user_id, true);
     await mapCurrent(client, args.workspace_id, args.map_id);
-    if (!(await client.query(`SELECT 1 FROM signal_mass_labeling_items item
+    if (!(await client.query(`SELECT 1 FROM signal_map_items_v1 item
       JOIN signal_mass_labeling_topics topic ON topic.map_id=item.map_id AND topic.topic_key=$4
       WHERE item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=$3`,
       [args.workspace_id, args.map_id, args.root_id, args.topic_key])).rows.length) fail("mass_labeling_pair_unavailable");
@@ -578,7 +578,7 @@ export async function exportMassLabelingSnapshotV1(args: {
     const run = (await client.query(`SELECT run.*,mass.smoke_root_limit,mass.continued_at,mass.smoke_metrics,mass.smoke_metrics_digest FROM signal_mass_labeling_runs mass
       JOIN signal_labeling_runs run ON run.id=mass.run_id WHERE mass.workspace_id=$1 AND mass.map_id=$2`, [args.workspace_id, args.map_id])).rows[0] ?? null;
     const items = (await client.query(`SELECT item.*,result.call_id,result.status,result.probabilities,result.error_code,result.created_at result_created_at
-      FROM signal_mass_labeling_items item LEFT JOIN signal_mass_labeling_results result ON result.map_id=item.map_id AND result.root_id=item.root_id
+      FROM signal_map_items_v1 item LEFT JOIN signal_map_results_v1 result ON result.map_id=item.map_id AND result.root_id=item.root_id
       WHERE item.workspace_id=$1 AND item.map_id=$2 ORDER BY item.ordinal`, [args.workspace_id, args.map_id])).rows;
     const calls = run ? (await client.query(`SELECT id,run_id,model,status,reserved_micro_usd::text,settled_micro_usd::text,
       terminal_exposure_micro_usd::text,usage,created_at,updated_at,results_applied,request_digest,raw_sha256,budget_date::text,budget_timezone
@@ -635,7 +635,7 @@ export async function loadMassLabelingServingContextV1(client: Pick<PoolClient,"
     current = newDataPending;
   }
   const state = (await client.query<{value: string}>(`SELECT signal_labeling_digest_v1(jsonb_build_object(
-    'map',$1::uuid::text,'revision',$2::int,'results',(SELECT count(*) FROM signal_mass_labeling_results WHERE map_id=$1::uuid),
+    'map',$1::uuid::text,'revision',$2::int,'results',(SELECT count(*) FROM signal_map_results_v1 WHERE map_id=$1::uuid),
     'overrides',COALESCE((SELECT jsonb_agg(jsonb_build_array(id,root_id,topic_key,belongs) ORDER BY created_at,id)
       FROM signal_mass_labeling_overrides WHERE map_id=$1::uuid),'[]'::jsonb))) value`, [map.id, selected.revision])).rows[0]!.value;
   return {map, revision: selected.revision, selected_topic_keys: selected.selected_topic_keys,
@@ -675,8 +675,8 @@ export async function measureMassLabelingSmokeV1(args: {
     const map = await mapCurrent(client, args.workspace_id, run.map_id);
     const window = (await client.query<{root_id: string; status: string | null; run_id: string | null; candidates:Array<{topic_key:string}>;
       probabilities: Record<string,{type:string;noul?:number;probabilities?:Record<string,number>}> | null}>(
-      `SELECT item.root_id,item.candidates,result.status,result.run_id,result.probabilities FROM signal_mass_labeling_items item
-       LEFT JOIN signal_mass_labeling_results result ON result.map_id=item.map_id AND result.root_id=item.root_id
+      `SELECT item.root_id,item.candidates,result.status,result.run_id,result.probabilities FROM signal_map_items_v1 item
+       LEFT JOIN signal_map_results_v1 result ON result.map_id=item.map_id AND result.root_id=item.root_id
        WHERE item.map_id=$1 AND item.ordinal<=$2 ORDER BY item.ordinal`, [run.map_id, run.smoke_root_limit])).rows;
     // The measure is of what this pass asked. On a map that extends another, the first places can hold mentions that
     // came classified (when the load brought fewer than a thousand): their results are another pass's, and counting

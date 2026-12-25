@@ -61,7 +61,7 @@ try {
       FROM signal_listening_round_topics a JOIN signal_listening_round_topics b ON b.round_id=a.round_id AND b.topic_key=$6
       JOIN signal_listening_answers first ON first.question_id=a.question_id AND first.workspace_id=$1
       JOIN signal_listening_answers second ON second.question_id=b.question_id AND second.workspace_id=$1 AND second.root_id=first.root_id
-      JOIN signal_mass_labeling_items item ON item.map_id=$2 AND item.workspace_id=$1 AND item.root_id=first.root_id
+      JOIN signal_map_items_v1 item ON item.map_id=$2 AND item.workspace_id=$1 AND item.root_id=first.root_id
         AND first.input_sha=decode(substr(item.input_digest,8),'hex') AND second.input_sha=decode(substr(item.input_digest,8),'hex')
       -- Both memberships as they count today: where the classifier chose between the two, its choice.
       LEFT JOIN signal_listening_answer_overrides left_decided ON left_decided.cycle_id=(SELECT scoped.cycle_id FROM signal_listening_rounds scoped WHERE scoped.id=$3) AND left_decided.question_id=a.question_id AND left_decided.root_id=first.root_id AND left_decided.input_sha=first.input_sha
@@ -88,7 +88,7 @@ try {
   for (const [stratum, limit] of VOICE_STRATA) {
     const rows = (await pool.query<{ root_id: string; text: string; voice: string; voice_probabilities: Record<string, number>; promotion_probability: number }>(`
       SELECT item.root_id,item.text,voice.choice voice,voice.probabilities voice_probabilities,promotion.probability::float8 promotion_probability
-      FROM signal_mass_labeling_items item
+      FROM signal_map_items_v1 item
       JOIN signal_listening_answers voice ON voice.question_id=$3::bigint AND voice.root_id=item.root_id AND voice.workspace_id=item.workspace_id
         AND voice.input_sha=decode(substr(item.input_digest,8),'hex')
       JOIN signal_listening_answers promotion ON promotion.question_id=$4::bigint AND promotion.root_id=item.root_id AND promotion.workspace_id=item.workspace_id
@@ -106,14 +106,14 @@ try {
       SELECT answer.root_id,topic.topic_key,CASE WHEN decided.belongs IS NULL THEN answer.probability WHEN decided.belongs THEN 1::real ELSE 0::real END probability
       FROM signal_listening_round_topics topic
       JOIN signal_listening_answers answer ON answer.question_id=topic.question_id AND answer.workspace_id=$1
-      JOIN signal_mass_labeling_items item ON item.map_id=$2 AND item.workspace_id=$1 AND item.root_id=answer.root_id
+      JOIN signal_map_items_v1 item ON item.map_id=$2 AND item.workspace_id=$1 AND item.root_id=answer.root_id
         AND answer.input_sha=decode(substr(item.input_digest,8),'hex')
       LEFT JOIN signal_listening_answer_overrides decided ON decided.cycle_id=(SELECT scoped.cycle_id FROM signal_listening_rounds scoped WHERE scoped.id=$3) AND decided.question_id=topic.question_id AND decided.root_id=answer.root_id AND decided.input_sha=answer.input_sha
       WHERE topic.round_id=$3),
     best AS (SELECT DISTINCT ON (root_id) root_id,topic_key,probability FROM scored ORDER BY root_id,probability DESC,topic_key)
     SELECT item.root_id,item.text,best.topic_key,best.probability::float8 probability FROM best
     JOIN signal_mass_labeling_category_matches lexical ON lexical.workspace_id=$1 AND lexical.policy_revision=$5::int AND lexical.root_id=best.root_id AND lexical.matched
-    JOIN signal_mass_labeling_items item ON item.map_id=$2 AND item.workspace_id=$1 AND item.root_id=best.root_id
+    JOIN signal_map_items_v1 item ON item.map_id=$2 AND item.workspace_id=$1 AND item.root_id=best.root_id
     WHERE best.probability<$4::real AND best.probability>=$6::real AND item.root_id<>ALL($9::uuid[]) ORDER BY md5(item.root_id::text||$7) LIMIT $8`,
     [cycle.workspace_id, cycle.base_map_id, round.id, cycle.policy.approval, cycle.lexicon_revision, probableLine, seed.toString("hex"), PROBABLE_ORPHANS, [...drawn]])).rows;
   for (const row of probable) drawn.add(row.root_id);

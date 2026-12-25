@@ -76,15 +76,15 @@ test("the condition is written from a closed set and stops at anything else", ()
 test("the list joins what is kept for the map only when there is a filter, and names no new parameter", () => {
   const plain = signalMentionsPopulationSqlV1(flags, map, {});
   assert.equal(plain, signalMentionsPopulationSqlV1(flags, null, { countries: ["MX"] }), "without a map there is nothing to filter by");
-  assert.doesNotMatch(plain, /LEFT JOIN signal_mass_labeling_root_attributes kept/u);
+  assert.doesNotMatch(plain, /LEFT JOIN signal_map_attributes_v1 kept/u);
   const filtered = signalMentionsPopulationSqlV1(flags, map.toUpperCase(), { countries: ["", "MX"], category_focus: ["about", "undetermined"] });
-  assert.match(filtered, new RegExp(`LEFT JOIN signal_mass_labeling_root_attributes kept ON kept\\.map_id='${map}'::uuid AND kept\\.root_id=root\\.root_id`, "u"));
+  assert.match(filtered, new RegExp(`LEFT JOIN signal_map_attributes_v1 kept ON kept\\.map_id='${map}'::uuid AND kept\\.root_id=root\\.root_id`, "u"));
   assert.match(filtered, /AND COALESCE\(kept\.country,''\) IN \('','MX'\) AND \(COALESCE\(kept\.category_focus,'undetermined'\) IN \('about'\) OR \(COALESCE\(kept\.category_focus,'undetermined'\)='undetermined' AND \(EXISTS\(SELECT 1 FROM signal_mass_labeling_category_matches named WHERE named\.workspace_id=\$1::uuid AND named\.root_id=root\.root_id AND named\.matched/u);
   assert.match(filtered, /policy\.workspace_id=\$1::uuid\)\)\)\)\)\n\)$/u);
   assert.deepEqual(named(filtered), named(plain), "the filter is written into the statement: no parameter is added, so none can be misnumbered");
   assert.deepEqual([...new Set(named(filtered).filter(n=>n>8))], [13,14], "only language and author follow the four cursor and page parameters");
   // The join sits in the list the page, its total and its cursor are read from.
-  assert.ok(filtered.indexOf("filtered_mentions AS") < filtered.indexOf("signal_mass_labeling_root_attributes kept"));
+  assert.ok(filtered.indexOf("filtered_mentions AS") < filtered.indexOf("signal_map_attributes_v1 kept"));
   assert.throws(() => signalMentionsPopulationSqlV1(flags, "not-a-map", { countries: ["MX"] }), /mention_attribute_map_invalid/u);
 });
 
@@ -104,7 +104,7 @@ test("every statement of a page reads the same filtered population, with the par
   for (const [name, build] of statements) {
     const plain = build({ segment: "conversation", attributes: null }), filtered = build({ segment: "conversation", attributes: condition });
     assert.equal(build("conversation"), plain, `${name}: a bare segment reads what a scope without a filter reads`);
-    assert.match(plain, /LEFT JOIN signal_mass_labeling_root_attributes attributes ON attributes\.map_id=frozen\.map_id AND attributes\.root_id=frozen\.root_id/u, name);
+    assert.match(plain, /LEFT JOIN signal_map_attributes_v1 attributes ON attributes\.map_id=frozen\.map_id AND attributes\.root_id=frozen\.root_id/u, name);
     assert.match(plain, /attributes\.country attribute_country,COALESCE\(attributes\.category_focus,'undetermined'\) category_focus,/u, name);
     assert.equal(filtered.split(condition).length - 1, 1, `${name}: the filter is applied once`);
     // It is applied where the period is, before the segment: what a page counts by segment adds up to what it shows.
@@ -116,7 +116,7 @@ test("every statement of a page reads the same filtered population, with the par
   }
   // A brand that is not served from a map has no kept attributes: the statement is the one it always was.
   const legacy = signalWorkspacePopulationSqlV1(false, false, false, false, false, true, false, { segment: "all", attributes: condition } as never);
-  assert.doesNotMatch(legacy, /signal_mass_labeling_root_attributes|attribute_country/u);
+  assert.doesNotMatch(legacy, /signal_map_attributes_v1|attribute_country/u);
   assert.equal(legacy, signalWorkspacePopulationSqlV1(false, false, false, false, false, true, false, "all"));
 });
 

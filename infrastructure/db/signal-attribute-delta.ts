@@ -19,13 +19,13 @@ export async function attributeDelta(client:Client,workspace:string,map:string,d
     [workspace,map,digest])).rows[0];
   if (!baseline) return inheritAttributes(client,workspace,map,digest);
   const changes=await client.query<{root_id:string}>(`SELECT d.root_id FROM signal_root_changes d
-    JOIN signal_mass_labeling_items i ON i.workspace_id=d.workspace_id AND i.map_id=$2 AND i.root_id=d.root_id
+    JOIN signal_map_items_v1 i ON i.workspace_id=d.workspace_id AND i.map_id=$2 AND i.root_id=d.root_id
     WHERE d.workspace_id=$1 AND d.kind IN ('mention','input','answer')
       AND d.writing_xid>=pg_snapshot_xmin($3::pg_snapshot) AND NOT pg_visible_in_snapshot(d.writing_xid,$3::pg_snapshot)
     LIMIT 4097`,[workspace,map,baseline.snapshot]);
   if(changes.rows.length>4096) return;
   const roots=[...new Set(changes.rows.map(row=>row.root_id))];
-  const read=async()=> (await client.query<Row>(`SELECT country,country_source,category_focus FROM signal_mass_labeling_root_attributes
+  const read=async()=> (await client.query<Row>(`SELECT country,country_source,category_focus FROM signal_map_attributes_v1
     WHERE workspace_id=$1 AND map_id=$2 AND root_id=ANY($3::uuid[])`,[workspace,map,roots])).rows;
   const previous=await read();
   if(previous.length!==roots.length)return;
@@ -36,9 +36,8 @@ export async function attributeDelta(client:Client,workspace:string,map:string,d
   }};
 }
 
-// 0307 is read by (map_id, root_id), including for historical maps.
-// Carry the old physical rows intact, but never run country and focus
-// resolution or a histogram aggregation over those rows a second time.
+// The child stores only new or corrected roots. Older maps are kept
+// independent by copy-on-write when they themselves are refreshed.
 async function inheritAttributes(client: Client,workspace:string,map:string,digest:string) {
   const parent=(await client.query<{id:string;added:number}>(`
     SELECT p.id,m.root_count-p.root_count added
@@ -48,7 +47,7 @@ async function inheritAttributes(client: Client,workspace:string,map:string,dige
       AND (m.extension->>'retired')::int=0 AND (m.extension->>'copied')::int=p.root_count
       AND (m.extension->>'new')::int=m.root_count-p.root_count AND m.root_count-p.root_count BETWEEN 1 AND 4096
       AND NOT EXISTS(SELECT FROM signal_mass_labeling_attribute_states WHERE map_id=$2)
-      AND NOT EXISTS(SELECT FROM signal_mass_labeling_root_attributes WHERE map_id=$2)`,[workspace,map])).rows[0];
+      AND NOT EXISTS(SELECT FROM signal_mass_labeling_root_attributes WHERE map_id=$2) AND NOT EXISTS(SELECT FROM signal_attribute_layers WHERE map_id=$2)`,[workspace,map])).rows[0];
   if(!parent)return;
   await client.query("SELECT pg_advisory_xact_lock(hashtextextended('mfp-mention-attributes:'||$1,0))",[parent.id]);
   const base=(await client.query<Counts & {snapshot:string}>(`
@@ -65,22 +64,21 @@ async function inheritAttributes(client: Client,workspace:string,map:string,dige
         LIMIT 4097
     )
     SELECT root_id,ordinal FROM signal_mass_labeling_items WHERE workspace_id=$1 AND map_id=$2 AND ordinal<=$4
-    UNION SELECT i.root_id,i.ordinal FROM changed d JOIN signal_mass_labeling_items i
+    UNION SELECT i.root_id,i.ordinal FROM changed d JOIN signal_map_items_v1 i
       ON i.workspace_id=$1 AND i.map_id=$2 AND i.root_id=d.root_id
     UNION SELECT NULL::uuid,NULL::int WHERE (SELECT count(*) FROM changed)>4096`,
     [workspace,map,base.snapshot,parent.added])).rows;
   if(rows.some(r=>!r.root_id)||rows.length>4096||rows.filter(r=>r.ordinal<=parent.added).length!==parent.added)return;
   const roots=rows.map(r=>r.root_id);
   const read=async(id:string)=>(await client.query<Row>(`
-    SELECT country,country_source,category_focus FROM signal_mass_labeling_root_attributes
+    SELECT country,country_source,category_focus FROM signal_map_attributes_v1
     WHERE workspace_id=$1 AND map_id=$2 AND root_id=ANY($3::uuid[])`,[workspace,id,roots])).rows;
   const previous=await read(parent.id);
   if(previous.length!==roots.length-parent.added)return;
-  const copied=await client.query(`
-    INSERT INTO signal_mass_labeling_root_attributes(workspace_id,map_id,root_id,country,country_source,category_focus,category_focus_probability)
-    SELECT workspace_id,$2,root_id,country,country_source,category_focus,category_focus_probability
-    FROM signal_mass_labeling_root_attributes WHERE workspace_id=$1 AND map_id=$3`,[workspace,map,parent.id]);
-  if(copied.rowCount!==base.mentions) throw new Error("mention_attributes_incomplete");
+  await client.query(`
+    INSERT INTO signal_attribute_layers(workspace_id,map_id,sources)
+    SELECT $1,$2,array_prepend($3::uuid,coalesce((SELECT sources FROM signal_attribute_layers
+      WHERE workspace_id=$1 AND map_id=$3),'{}'::uuid[]))`,[workspace,map,parent.id]);
   return {roots,inherited:true,async counts(){
     const next=await read(map);
     if(next.length!==roots.length)throw new Error("mention_attributes_incomplete");

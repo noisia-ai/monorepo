@@ -107,7 +107,7 @@ export async function createSignalCategoryFocusSourceV1(database: Database, run:
       for (;;) {
         const rows = (await database.query<{ ordinal: number; root_id: string; text: string }>(`SELECT item.ordinal,item.root_id::text root_id,
             ${FOCUS_TEXT_SQL} text
-          FROM signal_mass_labeling_items item
+          FROM signal_map_items_v1 item
           JOIN signal_mass_labeling_category_matches lexical ON lexical.workspace_id=item.workspace_id AND lexical.policy_revision=$5::int AND lexical.root_id=item.root_id AND lexical.matched
           LEFT JOIN mentions mention ON mention.id=item.root_id AND mention.workspace_id=item.workspace_id
           WHERE item.workspace_id=$1 AND item.map_id=$2 AND item.ordinal>$3 AND ($6::uuid[] IS NULL OR item.root_id=ANY($6::uuid[])) ORDER BY item.ordinal LIMIT $4`,
@@ -194,7 +194,7 @@ export async function resolveSignalCategoryBaseOfV1(database: Queryable, scope: 
   const mentions = new Map<string, SignalCategoryBaseMentionV1>(), answered = new Map<string, string | null>();
   for (const row of (await database.query<{ root_id: string; content_type: string | null; choice: string | null; chosen_probability: number | null; answered: string | null }>(`SELECT DISTINCT ON (item.root_id) item.root_id::text root_id,
       mention.content_type,answer.choice,(answer.probabilities->>answer.choice)::float8 chosen_probability,'sha256:'||encode(answer.input_sha,'hex') answered
-    FROM signal_mass_labeling_items item
+    FROM signal_map_items_v1 item
     JOIN signal_mass_labeling_category_matches lexical ON lexical.workspace_id=item.workspace_id AND lexical.policy_revision=$3::int AND lexical.root_id=item.root_id AND lexical.matched
     LEFT JOIN mentions mention ON mention.id=item.root_id AND mention.workspace_id=item.workspace_id
     LEFT JOIN signal_listening_answers answer ON answer.question_id=$4::bigint AND answer.root_id=item.root_id AND answer.workspace_id=item.workspace_id
@@ -205,7 +205,7 @@ export async function resolveSignalCategoryBaseOfV1(database: Queryable, scope: 
   // The texts, only of the content types a line speaks of, page by page: an article can be long.
   for (let cursor = 0; governed.length;) {
     const rows = (await database.query<{ ordinal: number; root_id: string; text: string }>(`SELECT item.ordinal,item.root_id::text root_id,${FOCUS_TEXT_SQL} text
-      FROM signal_mass_labeling_items item
+      FROM signal_map_items_v1 item
       JOIN signal_mass_labeling_category_matches lexical ON lexical.workspace_id=item.workspace_id AND lexical.policy_revision=$3::int AND lexical.root_id=item.root_id AND lexical.matched
       JOIN mentions mention ON mention.id=item.root_id AND mention.workspace_id=item.workspace_id AND mention.content_type=ANY($5::text[])
       WHERE item.workspace_id=$1 AND item.map_id=$2 AND item.ordinal>$4 ORDER BY item.ordinal LIMIT 1000`,

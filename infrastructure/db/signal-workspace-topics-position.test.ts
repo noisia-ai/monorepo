@@ -24,7 +24,7 @@ test("a brand of position reads its two answers for what the mention reads on th
     + "CASE WHEN support.probability>=0.6::real AND opposition.probability>=0.6::real THEN 'mixed' WHEN support.probability>=0.6::real THEN 'trigger' WHEN opposition.probability>=0.6::real THEN 'barrier' ELSE 'none' END,"
     + "'probabilities',jsonb_build_object('trigger',support.probability,'barrier',opposition.probability,'mixed',LEAST(support.probability,opposition.probability),"
     + "'none',1-GREATEST(support.probability,opposition.probability)::numeric)) END)");
-  assert.equal(read.joins, " LEFT JOIN signal_mass_labeling_items read_item ON read_item.workspace_id=$1::uuid AND read_item.map_id=$2::uuid AND read_item.root_id=root.root_id"
+  assert.equal(read.joins, " LEFT JOIN signal_map_items_v1 read_item ON read_item.workspace_id=$1::uuid AND read_item.map_id=$2::uuid AND read_item.root_id=root.root_id"
     + " LEFT JOIN signal_listening_answers support ON support.question_id=41 AND support.root_id=root.root_id AND support.workspace_id=$1::uuid AND support.input_sha=decode(substr(read_item.input_digest,8),'hex')"
     + " LEFT JOIN signal_listening_answers opposition ON opposition.question_id=42 AND opposition.root_id=root.root_id AND opposition.workspace_id=$1::uuid AND opposition.input_sha=support.input_sha");
   assert.deepEqual([read.over, read.under], [">=0.6", "<0.6"]);

@@ -70,7 +70,7 @@ export async function estimateFocus(db: Queryable, ctx: Context, ids: Map<string
     pending = roots;
     chars = Number((await db.query(`SELECT sum(180 + least(1400,length(${SIGNAL_CATEGORY_FOCUS_TEXT_SQL_V1}))
       + least(1400,coalesce(length(${SIGNAL_STUDY_PARENT_TEXT_SQL_V1}),0))) AS chars
-      FROM signal_mass_labeling_items item JOIN mentions mention ON mention.id=item.root_id AND mention.workspace_id=item.workspace_id
+      FROM signal_map_items_v1 item JOIN mentions mention ON mention.id=item.root_id AND mention.workspace_id=item.workspace_id
       WHERE item.workspace_id=$1 AND item.map_id=$2`, [ctx.workspace, ctx.map])).rows[0]?.chars ?? 0);
   } else {
     const source = listeningFocusSource(db, ctx, ids);

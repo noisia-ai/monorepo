@@ -27,6 +27,7 @@ test("A15 | only changed roots are resolved again, including country and focus c
           '${map_id}'::uuid id,${n} root_count,NULL::uuid extends_map_id,NULL::jsonb extension;
         CREATE TEMP TABLE signal_mass_labeling_items AS SELECT workspace_id,id map_id,md5(i::text)::uuid root_id,
           i ordinal,'sha256:aa' input_digest FROM signal_mass_labeling_maps,generate_series(1,${n}) i;
+      CREATE TEMP VIEW signal_map_items_v1 AS SELECT * FROM pg_temp.signal_mass_labeling_items;
         CREATE UNIQUE INDEX ON signal_mass_labeling_items(map_id,root_id);
         CREATE TEMP TABLE mentions AS SELECT workspace_id,root_id id,'CA'::text country,NULL::text url FROM signal_mass_labeling_items;
         CREATE UNIQUE INDEX ON mentions(id);
@@ -37,6 +38,11 @@ test("A15 | only changed roots are resolved again, including country and focus c
         ALTER TABLE pg_temp.signal_mass_labeling_attribute_states ADD COLUMN IF NOT EXISTS attribute_snapshot pg_snapshot;
         CREATE TEMP TABLE signal_root_changes(workspace_id uuid,root_id uuid,kind text,writing_xid xid8);
         ANALYZE signal_mass_labeling_items; ANALYZE mentions;`);
+      await q("CREATE TEMP TABLE signal_attribute_layers(LIKE public.signal_attribute_layers INCLUDING ALL)");
+      await q("SET LOCAL search_path=pg_catalog");
+      const attrs=(await q("SELECT pg_get_viewdef('public.signal_map_attributes_v1'::regclass,false) sql")).rows[0].sql;
+      await q("SET LOCAL search_path=pg_temp,public,extensions");
+      await q("CREATE TEMP VIEW signal_map_attributes_v1 AS "+attrs.replaceAll("public.","pg_temp."));
       const measured:number[]=[];
       const query=async(sql:string,params:unknown[])=>{
         if(/^(BEGIN|COMMIT|ROLLBACK|SET LOCAL search_path)/.test(sql))return q("SELECT 1");
@@ -93,6 +99,13 @@ test("A15 | only changed roots are resolved again, including country and focus c
       const actual=(await q("SELECT * FROM signal_mass_labeling_attribute_states WHERE map_id=$1",[child])).rows[0];
       for(const key of ["countries","mentions","country_sources","category_focus","focus_asked"] as const)
         assert.deepEqual(actual[key],childCounts[key]);
+      // A later change to the previous map cannot alter a published child.
+      const root=(await q("SELECT root_id FROM signal_mass_labeling_items WHERE map_id=$1 AND ordinal=1",[map_id])).rows[0].root_id;
+      await q("UPDATE mentions SET country='DE' WHERE id=$1",[root]);
+      await q("INSERT INTO signal_root_changes VALUES($1,$2,'mention',$3::xid8)",[workspace_id,root,await laterWriterXid()]);
+      await refresh();
+      const visible=await q("SELECT map_id,country FROM signal_map_attributes_v1 WHERE root_id=$1 ORDER BY map_id",[root]);
+      assert.deepEqual(visible.rows,[{map_id,country:"DE"},{map_id:child,country:"ES"}]);
       await q("ROLLBACK");
     }
     assert.deepEqual({scanned,extended},{scanned:[100,100],extended:[100,100]});

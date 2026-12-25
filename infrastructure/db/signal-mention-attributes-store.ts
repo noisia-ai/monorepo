@@ -88,7 +88,18 @@ async function transaction<T>(database: LabelingDatabaseV1, work: (client: PoolC
 }
 
 /** Writes only what changed: a mention whose kept row already says the same is left alone. */
-const attributesWrite = (subset:boolean) => `WITH fresh AS MATERIALIZED (${signalMentionAttributesSqlV1()}${subset?" AND item.root_id=ANY($9::uuid[])":""}), written AS (
+const attributesWrite = (subset:boolean) => `WITH fresh AS MATERIALIZED (${signalMentionAttributesSqlV1()}${subset?" AND item.root_id=ANY($9::uuid[])":""}), preserved AS (
+    -- The parent lock also serializes creation of new direct children.
+    -- Freeze only the value that would otherwise change under a child.
+    INSERT INTO signal_mass_labeling_root_attributes(workspace_id,map_id,root_id,country,country_source,category_focus,category_focus_probability)
+    SELECT l.workspace_id,l.map_id,v.root_id,v.country,v.country_source,v.category_focus,v.category_focus_probability
+    FROM signal_attribute_layers l JOIN signal_map_attributes_v1 v ON v.workspace_id=l.workspace_id AND v.map_id=l.sources[1]
+    JOIN fresh f ON f.root_id=v.root_id
+    WHERE l.workspace_id=$1 AND l.sources[1]=$2
+      AND (v.country,v.country_source,v.category_focus,v.category_focus_probability)
+        IS DISTINCT FROM (f.country,f.country_source,f.category_focus,f.category_focus_probability)
+    ON CONFLICT (map_id,root_id) DO NOTHING
+  ), written AS (
     INSERT INTO signal_mass_labeling_root_attributes AS stored (workspace_id,map_id,root_id,country,country_source,category_focus,category_focus_probability)
     SELECT $1::uuid,$2::uuid,root_id,country,country_source,category_focus,category_focus_probability FROM fresh
     ON CONFLICT (map_id,root_id) DO UPDATE SET country=EXCLUDED.country,country_source=EXCLUDED.country_source,
@@ -121,7 +132,7 @@ export async function refreshSignalMentionAttributesV1(args: { database: Labelin
     const done = (await client.query<{mentions:number;written:number}>(attributesWrite(!!delta),params)).rows[0]!;
     if(delta && done.mentions!==delta.roots.length)throw new Error("mention_attributes_incomplete");
     const counts = delta ? await delta.counts() : summarizeSignalMentionAttributesV1((await client.query<Parameters<typeof summarizeSignalMentionAttributesV1>[0][number]>(
-      `SELECT country,country_source,category_focus,count(*)::int mentions FROM signal_mass_labeling_root_attributes WHERE map_id=$1 GROUP BY 1,2,3`, [args.map_id])).rows);
+      `SELECT country,country_source,category_focus,count(*)::int mentions FROM signal_map_attributes_v1 WHERE map_id=$1 GROUP BY 1,2,3`, [args.map_id])).rows);
 
     const before = (await client.query<{ sources_digest: string; refreshed_at: string }>(
       "SELECT sources_digest,refreshed_at::text refreshed_at FROM signal_mass_labeling_attribute_states WHERE map_id=$1", [args.map_id])).rows[0] ?? null;
@@ -249,14 +260,14 @@ export function signalMentionKeptFilterJoinSqlV1(p: { map: string; root: string 
     names_category: signalMentionNamesCategorySqlV1({ workspace: `(SELECT named_map.workspace_id FROM signal_mass_labeling_maps named_map WHERE named_map.id=${p.map})`, root: p.root }) },
     { ...filters, category_focus: filters.category_focus ?? [...SIGNAL_MENTION_CATEGORY_FOCUS_SHOWN_V1] });
   if (!condition) return "";
-  return `JOIN LATERAL (SELECT 1 FROM (SELECT 1) one LEFT JOIN signal_mass_labeling_root_attributes kept ON kept.map_id=${p.map} AND kept.root_id=${p.root}
+  return `JOIN LATERAL (SELECT 1 FROM (SELECT 1) one LEFT JOIN signal_map_attributes_v1 kept ON kept.map_id=${p.map} AND kept.root_id=${p.root}
     WHERE ${condition}) kept_filter ON true`;
 }
 
 /** Both dashboard sources and the answer ledger use the same map cut. */
 export function listeningSegmentJoin(root: string, segment = "conversation") {
   if (!["all", "conversation", "advertising", "hashtags"].includes(segment)) throw new Error("invalid_segment");
-  return `JOIN signal_mass_labeling_root_segments lens ON lens.workspace_id=$1 AND lens.map_id=$2
+  return `JOIN signal_map_segments_v1 lens ON lens.workspace_id=$1 AND lens.map_id=$2
     AND lens.root_id=${root}${segment === "all" ? "" : ` AND lens.conversation_segment='${segment}'`}`;
 }
 
