@@ -186,6 +186,7 @@ export async function assertMassLabelingMapExtensionV1(fixture: Fixture) {
       pending: original.length + 1 - classified.size });
     assert.equal(await selected(), first, "the brand keeps listening on the map it listened on until the extension is classified");
     // The country and the label kept for each mention, of the served map and of the extension that will be served next.
+    await assertSharedMap(fixture,one.map_id,[...classified][0]!,newcomer);
     await assertSignalMentionAttributesKeptV1({ database, scoped, query, workspace_id, served_map_id: first, extension_map_id: one.map_id });
     assert.equal((await extendMassLabelingMapV1(access)).map_id, one.map_id, "asking again finds the extension");
     const extended = await items(query, one.map_id);
@@ -479,4 +480,66 @@ async function measurePhysicalFamilyCopy({query,workspace_id,map_id}:Fixture, te
   }
   await query("ROLLBACK TO SAVEPOINT physical_copy");
   await query("RELEASE SAVEPOINT physical_copy");
+}
+
+// Exercise the real FKs, views, pin and receipt guard, including a parent
+// whose own valid receipt was inherited. No disabled triggers in this cut.
+async function assertSharedMap(fixture:Fixture,template:string,prior:string,fresh:string) {
+  const {query:q,workspace_id:w,actor_user_id:actor,map_id:original}=fixture;
+  await q("SAVEPOINT shared_map");
+  try {
+    const parent=randomUUID(), child=randomUUID(), baseline=randomUUID(), next=randomUUID();
+    for (const [id,run,root,previous,n] of [[parent,baseline,prior,original,1],[child,next,fresh,parent,2]] as const) {
+      await q(`INSERT INTO signal_corpus_preparation_runs(workspace_id,id,actor_user_id,worker_job_id,phase,status,manifest_snapshot)
+        VALUES($1,$2::uuid,$3,$2::uuid::text,'snapshotting','running',pg_current_snapshot())`,[w,run,actor]);
+      assert.equal((await q(`INSERT INTO signal_corpus_preparation_items(workspace_id,run_id,root_id,asset_sha256,chunk_policy_version,
+          disposition,root_metadata,provenance,fingerprint)
+        SELECT a.workspace_id,$1,a.root_id,a.asset_sha256,a.chunk_policy_version,a.disposition,a.root_metadata,a.provenance,a.fingerprint
+        FROM signal_corpus_manifest_v1 a JOIN signal_mass_labeling_maps m ON m.preparation_run_id=a.run_id
+        WHERE m.id=$2 AND a.root_id=$3`,[run,template,root])).rowCount,1);
+      await q(`UPDATE signal_corpus_preparation_runs SET phase='chunking',input_revision=$2,previous_run_id=$3,
+        manifest_sources=$4,counts=$5 WHERE id=$1`,[run,1000000+n,n===2?baseline:null,n===2?[baseline]:[],
+          {total_roots:n,eligible_roots:n,reused_roots:n-1,changed_roots:0,removed_roots:0}]);
+      await q("UPDATE signal_corpus_preparation_runs SET phase='complete',status='completed',completed_at=now() WHERE id=$1",[run]);
+      await q(`INSERT INTO signal_mass_labeling_maps SELECT (jsonb_populate_record(null::signal_mass_labeling_maps,
+        to_jsonb(m)||jsonb_build_object('id',$2::uuid,'preparation_run_id',$3::uuid,'root_count',$4::int,
+          'input_revision',1000000+$4::int,'extends_map_id',$5::uuid,'extension',$6::jsonb,
+          'map_digest','sha256:'||repeat(md5($2::uuid::text),2)))).* FROM signal_mass_labeling_maps m WHERE id=$1`,
+        [template,id,run,n,previous,{copied:n-1,new:1,changed:0,retired:0}]);
+      await q(`INSERT INTO signal_mass_labeling_topics(workspace_id,map_id,topic_key,definition_digest,centroid,group_ids)
+        SELECT workspace_id,$2,topic_key,definition_digest,centroid,group_ids FROM signal_mass_labeling_topics WHERE map_id=$1`,[template,id]);
+      assert.equal((await q(`INSERT INTO signal_mass_labeling_items
+        SELECT workspace_id,$2,root_id,1,input_digest,root_fingerprint,chunk_index,chunk_sha256,text,candidates
+        FROM signal_map_items_v1 WHERE map_id=$1 AND root_id=$3`,[template,id,root])).rowCount,1);
+    }
+    const layer="INSERT INTO signal_map_layers(workspace_id,map_id,head,sources) VALUES($1,$2,1,$3)";
+    const refuse=async(sql:string,params:unknown[],code:RegExp)=>{
+      await q("SAVEPOINT bad_link");
+      await assert.rejects(q(sql,params),code);
+      await q("ROLLBACK TO SAVEPOINT bad_link");
+    };
+    await refuse(layer,[w,child,[parent]],/signal_map_layer_invalid/);
+    await q(`INSERT INTO signal_mass_labeling_results(workspace_id,map_id,${RESULT},inherited)
+      SELECT workspace_id,$2,${RESULT},true FROM signal_mass_labeling_results WHERE map_id=$1 AND root_id=$3`,[original,parent,prior]);
+    await refuse(layer,[w,child,[original]],/signal_map_layer_invalid/);
+    await q(layer,[w,child,[parent]]);
+    await refuse("UPDATE signal_map_layers SET sources=$1 WHERE map_id=$2",[[original],child],/signal_map_layer_sealed/);
+    const inspect=async()=>{
+      const roots=await q("SELECT root_id FROM signal_map_items_v1 WHERE map_id=$1 ORDER BY ordinal",[child]);
+      assert.deepEqual(roots.rows.map(r=>r.root_id),[fresh,prior]);
+      assert.deepEqual(await differences(q,"signal_map_results_v1",RESULT,original,child,[prior]),{held:1,n:0});
+      for(const [view,columns] of [["segments","root_id,hashtag_only,promotion_probability,conversation_segment,candidate_count"],
+        ["probabilities","root_id,concept_key,candidate_ordinal,probability"]]){
+        const diff=await differences(q,"signal_map_"+view+"_v1",columns!,original,child,[prior]);
+        assert.ok(diff.held>0 && diff.n===0);
+      }
+      assert.equal((await loadMassLabelingPendingInputV1(fixture.scoped,{workspace_id:w,map_id:child})).roots,1);
+    };
+    await inspect();
+    assert.equal((await items(q,child)).length,1);
+    await q(`INSERT INTO signal_mass_labeling_overrides(workspace_id,map_id,root_id,topic_key,belongs,actor_user_id,decided_via)
+      SELECT workspace_id,map_id,$2,topic_key,true,$3,'human_ui' FROM signal_mass_labeling_topics WHERE map_id=$1 LIMIT 1`,[child,prior,actor]);
+    assert.equal((await items(q,child)).length,2);
+    await inspect();
+  } finally { await q("ROLLBACK TO SAVEPOINT shared_map"); }
 }

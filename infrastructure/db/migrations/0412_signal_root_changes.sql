@@ -54,10 +54,9 @@ CREATE OR REPLACE VIEW public.signal_map_attributes_v1 WITH (security_invoker=tr
  UNION ALL
  SELECT l.workspace_id,l.map_id,a.root_id,a.country,a.country_source,a.category_focus,a.category_focus_probability
  FROM public.signal_attribute_layers l
- CROSS JOIN LATERAL unnest(l.sources) WITH ORDINALITY s(id,position)
- JOIN public.signal_mass_labeling_root_attributes a ON a.workspace_id=l.workspace_id AND a.map_id=s.id
+ JOIN public.signal_mass_labeling_root_attributes a ON a.workspace_id=l.workspace_id AND a.map_id=ANY(l.sources)
  WHERE NOT EXISTS(SELECT FROM public.signal_mass_labeling_root_attributes newer
-   WHERE newer.map_id=ANY(array_prepend(l.map_id,l.sources[1:(s.position-1)::int])) AND newer.root_id=a.root_id);
+   WHERE newer.map_id=ANY(array_prepend(l.map_id,l.sources[1:array_position(l.sources,a.map_id)-1])) AND newer.root_id=a.root_id);
 REVOKE ALL ON TABLE public.signal_attribute_layers FROM PUBLIC;
 REVOKE ALL ON TABLE public.signal_map_attributes_v1 FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.guard_signal_attribute_layers_v1() FROM PUBLIC;
@@ -308,34 +307,41 @@ CREATE TABLE IF NOT EXISTS public.signal_map_layers(
  FOREIGN KEY(workspace_id,map_id) REFERENCES public.signal_mass_labeling_maps(workspace_id,id)
 );
 ALTER TABLE public.signal_map_layers ENABLE ROW LEVEL SECURITY;
-CREATE OR REPLACE VIEW public.signal_map_inputs_v1 WITH(security_invoker=true) AS
- SELECT i.*,i.map_id source_id FROM public.signal_mass_labeling_items i
- WHERE NOT EXISTS(SELECT FROM public.signal_map_layers l WHERE l.map_id=i.map_id AND i.ordinal>l.head)
+-- Relate a target to its self-owned prefix and to each original
+-- prefix once. Never join a million outcomes through a million inputs
+-- to discover that they all have the same owner.
+CREATE OR REPLACE VIEW public.signal_map_sources_v1 WITH(security_invoker=true) AS
+ SELECT workspace_id,id map_id,id source_id,0 displacement FROM public.signal_mass_labeling_maps
  UNION ALL
- SELECT l.workspace_id,l.map_id,i.root_id,(m.root_count-p.root_count+i.ordinal)::int ordinal,
-   i.input_digest,i.root_fingerprint,i.chunk_index,i.chunk_sha256,i.text,i.candidates,i.map_id source_id
+ SELECT l.workspace_id,l.map_id,p.id source_id,(m.root_count-p.root_count)::int displacement
  FROM public.signal_map_layers l
  JOIN public.signal_mass_labeling_maps m ON m.workspace_id=l.workspace_id AND m.id=l.map_id
- CROSS JOIN LATERAL unnest(l.sources) s(id)
- JOIN public.signal_mass_labeling_maps p ON p.workspace_id=l.workspace_id AND p.id=s.id
- JOIN public.signal_mass_labeling_items i ON i.workspace_id=l.workspace_id AND i.map_id=p.id
- WHERE NOT EXISTS(SELECT FROM public.signal_map_layers older WHERE older.map_id=p.id AND i.ordinal>older.head);
+ JOIN public.signal_mass_labeling_maps p ON p.workspace_id=l.workspace_id AND p.id=ANY(l.sources);
+CREATE OR REPLACE VIEW public.signal_map_pins_v1 WITH(security_invoker=true) AS
+ SELECT i.map_id,i.root_id FROM public.signal_map_layers l
+ JOIN public.signal_mass_labeling_items i ON i.workspace_id=l.workspace_id AND i.map_id=l.map_id AND i.ordinal>l.head;
 CREATE OR REPLACE VIEW public.signal_map_items_v1 WITH(security_invoker=true) AS
- SELECT workspace_id,map_id,root_id,ordinal,input_digest,root_fingerprint,chunk_index,chunk_sha256,text,candidates
- FROM public.signal_map_inputs_v1;
+ SELECT s.workspace_id,s.map_id,i.root_id,(s.displacement+i.ordinal)::int ordinal,i.input_digest,i.root_fingerprint,
+    i.chunk_index,i.chunk_sha256,i.text,i.candidates
+ FROM public.signal_map_sources_v1 s
+ JOIN public.signal_mass_labeling_items i ON i.workspace_id=s.workspace_id AND i.map_id=s.source_id
+ WHERE NOT EXISTS(SELECT FROM public.signal_map_layers l WHERE l.map_id=i.map_id AND i.ordinal>l.head);
 CREATE OR REPLACE VIEW public.signal_map_results_v1 WITH(security_invoker=true) AS
- SELECT i.workspace_id,i.map_id,i.root_id,r.run_id,r.call_id,r.status,r.probabilities,r.error_code,r.created_at,
-   (r.inherited OR i.map_id<>i.source_id) inherited
- FROM public.signal_map_inputs_v1 i JOIN public.signal_mass_labeling_results r
- ON r.workspace_id=i.workspace_id AND r.map_id=i.source_id AND r.root_id=i.root_id;
+ SELECT s.workspace_id,s.map_id,r.root_id,r.run_id,r.call_id,r.status,r.probabilities,r.error_code,r.created_at,
+   (r.inherited OR s.map_id<>s.source_id) inherited
+ FROM public.signal_map_sources_v1 s JOIN public.signal_mass_labeling_results r
+ ON r.workspace_id=s.workspace_id AND r.map_id=s.source_id
+ WHERE NOT EXISTS(SELECT FROM public.signal_map_pins_v1 pin WHERE pin.map_id=r.map_id AND pin.root_id=r.root_id);
 CREATE OR REPLACE VIEW public.signal_map_segments_v1 WITH(security_invoker=true) AS
- SELECT i.workspace_id,i.map_id,i.root_id,r.hashtag_only,r.promotion_probability,r.conversation_segment,r.candidate_count
- FROM public.signal_map_inputs_v1 i JOIN public.signal_mass_labeling_root_segments r
- ON r.workspace_id=i.workspace_id AND r.map_id=i.source_id AND r.root_id=i.root_id;
+ SELECT s.workspace_id,s.map_id,r.root_id,r.hashtag_only,r.promotion_probability,r.conversation_segment,r.candidate_count
+ FROM public.signal_map_sources_v1 s JOIN public.signal_mass_labeling_root_segments r
+ ON r.workspace_id=s.workspace_id AND r.map_id=s.source_id
+ WHERE NOT EXISTS(SELECT FROM public.signal_map_pins_v1 pin WHERE pin.map_id=r.map_id AND pin.root_id=r.root_id);
 CREATE OR REPLACE VIEW public.signal_map_probabilities_v1 WITH(security_invoker=true) AS
- SELECT i.workspace_id,i.map_id,i.root_id,r.concept_key,r.candidate_ordinal,r.probability
- FROM public.signal_map_inputs_v1 i JOIN public.signal_mass_labeling_topic_probabilities r
- ON r.workspace_id=i.workspace_id AND r.map_id=i.source_id AND r.root_id=i.root_id;
+ SELECT s.workspace_id,s.map_id,r.root_id,r.concept_key,r.candidate_ordinal,r.probability
+ FROM public.signal_map_sources_v1 s JOIN public.signal_mass_labeling_topic_probabilities r
+ ON r.workspace_id=s.workspace_id AND r.map_id=s.source_id
+ WHERE NOT EXISTS(SELECT FROM public.signal_map_pins_v1 pin WHERE pin.map_id=r.map_id AND pin.root_id=r.root_id);
 
 -- This proof is checked again in the database, independently of the
 -- extension writer. Unsettled or changed parents require reconciliation.
@@ -415,7 +421,7 @@ BEGIN
  EXECUTE 'CREATE OR REPLACE VIEW public.signal_mass_labeling_memberships_v1 WITH(security_invoker=true) AS '||
    replace(definition,'signal_mass_labeling_topic_probabilities','signal_map_probabilities_v1');
  REVOKE ALL ON TABLE public.signal_map_layers FROM PUBLIC;
- FOREACH relation IN ARRAY ARRAY['signal_map_inputs_v1','signal_map_items_v1',
+ FOREACH relation IN ARRAY ARRAY['signal_map_sources_v1','signal_map_pins_v1','signal_map_items_v1',
    'signal_map_segments_v1','signal_map_results_v1','signal_map_probabilities_v1'] LOOP
    EXECUTE format('REVOKE ALL ON public.%I FROM PUBLIC',relation);
    FOREACH r IN ARRAY ARRAY['anon','authenticated'] LOOP

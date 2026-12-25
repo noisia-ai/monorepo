@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { startSignalAutomaticProcessingDrainerV1 } from "../../services/workers/src/workers/signal-automatic-processing-job.ts";
+import { runMassLabelingExtensionRequestV2 } from "../../infrastructure/db/signal-mass-labeling-extension-queue.ts";
+import { requestMassLabelingExtensionV2 } from "../../infrastructure/db/signal-mass-labeling-extension-request.ts";
 import { startMassLabelingExtensionDrainerV2 } from "../../services/workers/src/workers/signal-mass-labeling-extension-job.ts";
 import { processSignalListeningRunV1 } from "../../services/workers/src/workers/signal-listening-job.ts";
 import { claimSignalListeningRunV1 } from "../../infrastructure/db/signal-listening.ts";
@@ -473,7 +475,18 @@ export async function extend(database, scope, before, count, { grow = false } = 
     [scope.workspace],
   );
   assert.equal(queued.length, 1, "automatic extension");
-  await startMassLabelingExtensionDrainerV2({ database }).close();
+  // Preserve the worker's public failure code. In this synthetic journey
+  // only, retain enough SQL diagnostics to locate a failed statement.
+  await startMassLabelingExtensionDrainerV2({ database, run: args => runMassLabelingExtensionRequestV2({
+    ...args, parts: { request: async input => {
+      try { return await requestMassLabelingExtensionV2(input); }
+      catch (error) {
+        console.error("Extension failed", error.code, error.routine, error.position,
+          error.stack?.split("\n").filter(line => line.includes("infrastructure/db/")).slice(0, 3));
+        throw error;
+      }
+    } },
+  }) }).close();
   const { rows } = await database.query(
     `SELECT q.status,q.classification,q.error_code,q.map_id,m.extends_map_id,m.root_count,m.extension,r.run_id
      FROM signal_mass_labeling_extension_requests q LEFT JOIN signal_mass_labeling_maps m ON m.id=q.map_id AND m.workspace_id=q.workspace_id

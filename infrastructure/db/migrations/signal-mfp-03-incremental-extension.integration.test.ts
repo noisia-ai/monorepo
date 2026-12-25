@@ -64,7 +64,7 @@ test("A15 | a proved append scores the same 100 roots without comparing whole ma
       await q("ALTER TABLE pg_temp.signal_corpus_preparation_runs ADD COLUMN manifest_sources uuid[]");
       await q("UPDATE pg_temp.signal_corpus_preparation_runs SET manifest_sources=ARRAY[previous_run_id] WHERE previous_run_id IS NOT NULL");
       await q("CREATE TEMP TABLE signal_map_layers(LIKE public.signal_map_layers INCLUDING ALL)");
-      for(const name of ["inputs","items","results","probabilities","segments"]){
+      for(const name of ["sources","pins","items","results","probabilities","segments"]){
         await q("SET LOCAL search_path=pg_catalog");
         const view=(await q("SELECT pg_get_viewdef($1::regclass,false) sql",["public.signal_map_"+name+"_v1"])).rows[0].sql;
         await q("SET LOCAL search_path=pg_temp,public,extensions");
@@ -92,10 +92,23 @@ test("A15 | a proved append scores the same 100 roots without comparing whole ma
         const rows=(await q(`SELECT root_id,input_digest,root_fingerprint,ordinal,candidates FROM signal_map_items_v1
           WHERE map_id=$1 AND ordinal<=100 ORDER BY ordinal`,[out.map_id])).rows;
         assert.equal(rows.length,100);
-        assert.equal((await q(`SELECT FROM signal_map_items_v1 item LEFT JOIN signal_map_items_v1 old
-          ON old.map_id=$1 AND old.root_id=item.root_id AND old.input_digest=item.input_digest AND old.candidates=item.candidates
-          LEFT JOIN signal_map_results_v1 r ON r.map_id=$2 AND r.root_id=item.root_id AND r.call_id=item.root_id
-          WHERE item.map_id=$2 AND item.ordinal>100 AND (old.root_id IS NULL OR r.root_id IS NULL) LIMIT 1`,[parent,out.map_id])).rowCount,0);
+        // Compare complete multisets in both directions. A left join from
+        // the child would not detect a missing inherited row or a duplicate.
+        const diff=await q(`WITH old_items AS MATERIALIZED (
+            SELECT root_id,ordinal+100 AS ordinal,input_digest,root_fingerprint,chunk_index,chunk_sha256,text,candidates
+              FROM signal_map_items_v1 WHERE map_id=$1
+          ), new_items AS MATERIALIZED (
+            SELECT root_id,ordinal,input_digest,root_fingerprint,chunk_index,chunk_sha256,text,candidates
+              FROM signal_map_items_v1 WHERE map_id=$2 AND ordinal>100
+          ), prior AS MATERIALIZED (
+            SELECT root_id,call_id,run_id,status,probabilities,error_code,created_at FROM signal_map_results_v1 WHERE map_id=$1
+          ), carried AS MATERIALIZED (
+            SELECT root_id,call_id,run_id,status,probabilities,error_code,created_at FROM signal_map_results_v1 WHERE map_id=$2
+          )
+          SELECT 1 FROM ((TABLE old_items EXCEPT ALL TABLE new_items) UNION ALL (TABLE new_items EXCEPT ALL TABLE old_items)) i
+          UNION ALL SELECT 1 FROM ((TABLE prior EXCEPT ALL TABLE carried) UNION ALL (TABLE carried EXCEPT ALL TABLE prior)) r
+          LIMIT 1`,[parent,out.map_id]);
+        assert.equal(diff.rowCount,0);
         if(fast)compared.push(compare);
         return {rows,extension:out.extension};
       }

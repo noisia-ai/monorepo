@@ -146,7 +146,7 @@ test("A15 | visibility from the new import to the authorized dashboard",{
       // Rebind the deployed projection to these isolated tables. This
       // includes the real ancestor join and display correction selection.
       await q("CREATE TEMP TABLE signal_map_layers(LIKE public.signal_map_layers INCLUDING ALL)");
-      for(const name of ["inputs","items","results","probabilities","segments"]){
+      for(const name of ["sources","pins","items","results","probabilities","segments"]){
         await q("SET LOCAL search_path=pg_catalog");
         const view=(await q("SELECT pg_get_viewdef($1::regclass,false) sql",["public.signal_map_"+name+"_v1"])).rows[0].sql;
         await q("SET LOCAL search_path=pg_temp,public,extensions");

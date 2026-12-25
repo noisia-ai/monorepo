@@ -216,6 +216,8 @@ export async function extendMassLabelingMapV1(args: { target_revision?:string; d
       : (await client.query<MapRow>(`SELECT ${MAP} FROM signal_mass_labeling_maps WHERE workspace_id=$1 AND id=$2`, [args.workspace_id, family_map_id])).rows[0];
     if (!family) fail("mass_labeling_extension_family_invalid");
     // What the corpus holds today against what the map it extends holds.
+    const layered=(await client.query("SELECT 1 FROM signal_map_layers WHERE workspace_id=$1 AND map_id=$2",
+      [args.workspace_id,parent.id])).rows.length>0;
     const fresh=await provedAppend(client,args.workspace_id,parent.id,preparation.id);
     const counts = fresh ? {copied:parent.root_count,changed:0,retired:0,fresh:fresh.length} : (await client.query<{ copied: number; changed: number; retired: number; fresh: number }>(COUNTS, [args.workspace_id, preparation.id, parent.id])).rows[0]!;
     const asked = counts.fresh + counts.changed, root_count = counts.copied + asked;
@@ -307,6 +309,7 @@ export async function extendMassLabelingMapV1(args: { target_revision?:string; d
         [args.workspace_id,map_id,parent.id,asked])).rowCount===1;
     // The mentions the family already held, as they are, after them. In pages: the rows they bring with them (their
     // topics to be, their segment) are written by the table itself, statement by statement.
+    const reconcile=layered?layerCopy:familyCopySqlV1;
     const last = shared ? 0 : (await client.query<{ last: number | null }>("SELECT max(ordinal)::int last FROM signal_map_items_v1 WHERE workspace_id=$1 AND map_id=$2",
       [args.workspace_id, parent.id])).rows[0]?.last ?? 0;
     let copied = shared ? counts.copied : 0;
@@ -317,7 +320,7 @@ export async function extendMassLabelingMapV1(args: { target_revision?:string; d
         SELECT workspace_id,$3,root_id,ordinal+$5::int,input_digest,root_fingerprint,chunk_index,chunk_sha256,text,candidates
         FROM signal_map_items_v1 WHERE workspace_id=$1 AND map_id=$2 AND ordinal>$4::int AND ordinal<=$4::int+$6::int`,
         [args.workspace_id,parent.id,map_id,at,asked,page]) :
-        await client.query(familyCopySqlV1.items,[args.workspace_id,parent.id,map_id,preparation.id,at,asked,copied,page]);
+        await client.query(reconcile.items,[args.workspace_id,parent.id,map_id,preparation.id,at,asked,copied,page]);
       copied+=batch.rowCount??0;
     }
     if (copied !== counts.copied) fail("mass_labeling_extension_incomplete");
@@ -350,7 +353,7 @@ export async function extendMassLabelingMapV1(args: { target_revision?:string; d
       WHERE a.attname='inherited' AND NOT a.attisdropped AND (
         a.attrelid='public.signal_mass_labeling_results'::regclass AND g.tgname='mass_labeling_inherited_result_check'
         OR a.attrelid='public.signal_mass_labeling_study_interest_results'::regclass AND g.tgname='mass_labeling_inherited_interest_check')`)).rows[0]?.ready;
-    const copy=deployed?familyCopySqlV1:legacyCopy;
+    const copy=deployed?reconcile:legacyCopy;
     let carried = 0, interests = 0;
     // For an exact append every settled result has a matching child item.
     // Walk the result PK directly. The migrated statement guard still checks
@@ -422,7 +425,7 @@ export async function stageFamilyPageV1(client: Client, input: FamilyPageV1) {
       SELECT i.ordinal,i.root_id,CASE WHEN r.root_id IS NULL THEN $4::uuid ELSE i.source_id END source_id FROM signal_family_items_v1 i
       JOIN signal_corpus_manifest_v1 a ON a.workspace_id=i.workspace_id AND a.run_id=$3
         AND a.root_id=i.root_id AND a.disposition='eligible' AND a.fingerprint=i.root_fingerprint
-      LEFT JOIN signal_map_results_v1 r ON r.workspace_id=i.workspace_id AND r.map_id=i.source_id
+      LEFT JOIN signal_mass_labeling_results r ON r.workspace_id=i.workspace_id AND r.map_id=i.source_id
         AND r.root_id=i.root_id AND r.status<>'error'
       WHERE i.workspace_id=$1 AND i.map_id=$2 AND i.ordinal>$5 AND i.ordinal<=$5+$6
     )
@@ -444,7 +447,7 @@ export async function writePendingFamilyItemsV1(client: Client, workspace: strin
       i.chunk_index,i.chunk_sha256,i.text,i.candidates
     FROM signal_mass_labeling_family_pages p
     CROSS JOIN LATERAL unnest(p.roots,p.sources) WITH ORDINALITY s(root_id,source_id,pos)
-    JOIN signal_map_items_v1 i ON i.workspace_id=p.workspace_id AND i.map_id=p.parent_id AND i.root_id=s.root_id
+    JOIN signal_mass_labeling_items i ON i.workspace_id=p.workspace_id AND i.map_id=p.parent_id AND i.root_id=s.root_id
     WHERE p.workspace_id=$1 AND p.target_id=$2 AND s.source_id=p.target_id`,[workspace,target])).rowCount;
 }
 
@@ -495,30 +498,33 @@ export async function sweepFamilyPagesV1(client: Client, workspace: string, resu
 }
 
 // Shared by the compatibility writer and its migrated-schema scale test.
-function copyStatements(inherited:boolean){
+function copyStatements(inherited:boolean,layered=false){
+  const items=layered?"signal_map_items_v1":"signal_mass_labeling_items";
+  const results=layered?"signal_map_results_v1":"signal_mass_labeling_results";
   const column=inherited?",inherited":"",marker=inherited?",true":"";
   return {
   items: `INSERT INTO signal_mass_labeling_items(${ITEM_COLUMNS})
         SELECT old.workspace_id,$3,old.root_id,$6::int+$7::int+(row_number() OVER (ORDER BY old.ordinal))::int,old.input_digest,old.root_fingerprint,old.chunk_index,old.chunk_sha256,old.text,old.candidates
-        FROM signal_map_items_v1 old
+        FROM ${items} old
         JOIN signal_corpus_manifest_v1 now ON now.workspace_id=old.workspace_id AND now.run_id=$4 AND now.root_id=old.root_id
           AND now.disposition='eligible' AND now.fingerprint=old.root_fingerprint
         WHERE old.workspace_id=$1 AND old.map_id=$2 AND old.ordinal>$5 AND old.ordinal<=$5+$8::int`,
   results: `INSERT INTO signal_mass_labeling_results(workspace_id,map_id,root_id,run_id,call_id,status,probabilities,error_code,created_at${column})
         SELECT result.workspace_id,$3,result.root_id,result.run_id,result.call_id,result.status,result.probabilities,result.error_code,result.created_at${marker}
-        FROM signal_map_items_v1 old
-        JOIN signal_map_items_v1 kept ON kept.workspace_id=old.workspace_id AND kept.map_id=$3 AND kept.root_id=old.root_id AND kept.input_digest=old.input_digest
-        JOIN signal_map_results_v1 result ON result.map_id=old.map_id AND result.root_id=old.root_id AND result.status<>'error'
+        FROM ${items} old
+        JOIN signal_mass_labeling_items kept ON kept.workspace_id=old.workspace_id AND kept.map_id=$3 AND kept.root_id=old.root_id AND kept.input_digest=old.input_digest
+        JOIN ${results} result ON result.map_id=old.map_id AND result.root_id=old.root_id AND result.status<>'error'
         WHERE old.workspace_id=$1 AND old.map_id=$2 AND old.ordinal>$4 AND old.ordinal<=$4+$5::int`,
   interests: `INSERT INTO signal_mass_labeling_study_interest_results(workspace_id,map_id,interest_key,definition_digest,root_id,
           input_digest,probability,request_digest,response_digest,usage,created_by_user_id,created_at${column})
         SELECT stored.workspace_id,$3,stored.interest_key,stored.definition_digest,stored.root_id,stored.input_digest,stored.probability,
           stored.request_digest,stored.response_digest,stored.usage,stored.created_by_user_id,stored.created_at${marker}
-        FROM signal_map_items_v1 old
-        JOIN signal_map_items_v1 kept ON kept.workspace_id=old.workspace_id AND kept.map_id=$3 AND kept.root_id=old.root_id AND kept.input_digest=old.input_digest
+        FROM ${items} old
+        JOIN signal_mass_labeling_items kept ON kept.workspace_id=old.workspace_id AND kept.map_id=$3 AND kept.root_id=old.root_id AND kept.input_digest=old.input_digest
         JOIN signal_mass_labeling_study_interest_results stored ON stored.workspace_id=old.workspace_id AND stored.map_id=old.map_id AND stored.root_id=old.root_id
         WHERE old.workspace_id=$1 AND old.map_id=$2 AND old.ordinal>$4 AND old.ordinal<=$4+$5::int`
 } as const;
 }
 export const familyCopySqlV1=copyStatements(true);
+const layerCopy=copyStatements(true,true);
 const legacyCopy=copyStatements(false);

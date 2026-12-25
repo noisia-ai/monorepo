@@ -80,7 +80,7 @@ function placementDatabase(options: { already_decided?: number; out_of_attempts?
     if (sql.startsWith("SELECT topic_key,question_id::text FROM signal_listening_round_topics")) return [{ topic_key: "price", question_id: "11" }, { topic_key: "bitter", question_id: "12" },
       ...(options.fresh ? [{ topic_key: "fresh", question_id: "13" }] : [])];
     if (sql.startsWith("SELECT catalog FROM signal_listening_rounds")) return [{ catalog: options.fresh ? withFresh : catalog }];
-    if (sql.includes("FROM signal_mass_labeling_items item WHERE")) return pages++ ? [] : names.map((name, index) => ({ ordinal: index + 1, root_id: root(name), input_digest: `sha256:${sha(name)}` }));
+    if (sql.includes("FROM signal_map_items_v1 item WHERE")) return pages++ ? [] : names.map((name, index) => ({ ordinal: index + 1, root_id: root(name), input_digest: `sha256:${sha(name)}` }));
     if (sql.includes("signal_mass_labeling_category_matches")) return (params[2] as string[]).map(root_id => ({ root_id }));
     if (sql.includes("FROM signal_listening_round_topics topic JOIN signal_listening_answers")) return names.flatMap(name => ["price", "bitter"].map(topic_key => ({
       round_id: (params[3] as string[])[0], root_id: root(name), topic_key, input_sha: sha(name), probability: topic_key === "price" ? 0.6 : 0.4, ok: false })));
