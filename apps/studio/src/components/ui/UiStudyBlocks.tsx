@@ -77,7 +77,15 @@ export function UiStudyBlocks(props: BlockProps) {
         ["red","network"].includes(table.columns[j]!.name) ? <span key={j}><SignalSourceIcon platform={value} size={12}/> {value}</span> : value)}))}/>;
   }
   if (id === "chapter_dashboard") {
-    const tables=Object.values(block.tables);
+    // estudio.motivos carries direction counts and cuota alongside volume.
+    // The resolved, suppressed rows are safe to use. A volume bar needs
+    // only motivo and mentions, never an unplotted percentage or its base.
+    const tables=Object.values(block.tables).map(table=>{
+      if(!table.columns.some(c=>c.name==="motivo") || !table.columns.some(c=>c.name==="mentions") ||
+        table.columns.some(c=>c.type==="month" || c.type==="date"))return table;
+      return {...table,columns:table.columns.filter(c=>c.name==="motivo" || c.name==="mentions"),
+        rows:table.rows.map(({motivo,mentions})=>({motivo:motivo??null,mentions:mentions??null}))};
+    });
     return <div style={{display:"grid",gap,height:"100%",gridTemplateRows:read ? undefined : "auto minmax(0,1fr) auto"}}>
       <UiMetrics>{Object.entries(values).map(([k,v]) => <UiMetric key={k} headline={v.text} footer={null}
         label={text[k] ?? table?.columns.find(c => c.name === k)?.label ?? text.label ?? (k==="total"?t("total"):k.replaceAll("_"," "))}/>)}</UiMetrics>
