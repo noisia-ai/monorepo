@@ -704,6 +704,22 @@ test("Maps keeps place country through replay, independently of the search locat
   assert.equal(old.rows[0]?.language, "es");
 });
 
+test("a deferred Maps place cannot repeat the other reviews", async () => {
+  const m = mock(
+    done({ places: [{ place_id: "a" }, { place_id: "b" }, { place_id: "c" }] }),
+    ...["b", "c", "a"].map(id => done({ reviews: [{ review_id: id, date, text: "Synthetic " + id }] })),
+  );
+  const opts = { ...input, project: "maps", filters: { location: "Synthetic" } };
+  const places = await m.adapter.fetch(opts);
+  const split = m.adapter.splitCursor!({ ...opts, cursor: places.cursor });
+  const second = await m.adapter.fetch({ ...opts, cursor: split.next });
+  const third = await m.adapter.fetch({ ...opts, cursor: second.cursor });
+  assert.equal(third.cursor, null);
+  const first = await m.adapter.fetch({ ...opts, cursor: split.deferred });
+  assert.equal(first.cursor, null);
+  assert.deepEqual(m.bodies().slice(1).map(b => b.input.body.place), ["b", "c", "a"]);
+});
+
 test("synthetic market mix: 4098 worldwide rows, actual query and returned labels by network", async () => {
   const { samplingLanguage } = await import("@noisia/db/source-market");
   const language = samplingLanguage("México", "en-US");
@@ -775,9 +791,9 @@ test("A12 free completed Maps 504 retries with delay, not by polling, then stops
   const opts = { ...input, project: "maps", filters: { location: "Synthetic" } };
   const first = await m.adapter.fetch(opts);
   assert.equal(first.retryAfterSeconds, 20);
-  await assert.rejects(m.adapter.fetch({ ...opts, cursor: first.cursor }), { kind: "rejected", microUsd: "0" });
+  await assert.rejects(m.adapter.fetch({ ...opts, cursor: first.cursor }), { kind: "exhausted", microUsd: "0" });
   assert.deepEqual(m.requests.map(r => r.init.method), ["POST", "POST"]);
-  await assert.rejects(mock(upstream(403)).run(opts), { kind: "rejected", microUsd: "0" });
+  await assert.rejects(mock(upstream(403)).run(opts), { kind: "service", microUsd: "0" });
   await assert.rejects(mock(upstream(504, 0.002)).run(opts), { microUsd: "2000" });
 });
 

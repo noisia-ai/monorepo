@@ -34,6 +34,7 @@ export type ConnectorPage = { usedBackup?:boolean; archive?:ConnectorArchive; ro
 export type ConnectorAdapter = {
   provider:string; format:string; adapter:string; syntax:string; days:number|null;
   leaseSeconds?:number; parallel:number; maxRows:number; maxBytes:number; count:false;
+  splitCursor?(input:ConnectorInput):{deferred:string;next:string|null};
   backupCursor?(input:ConnectorInput):string | null;
   requestKey?(input:ConnectorInput):string;
   reserveMicroUsd?(input:ConnectorInput):string;

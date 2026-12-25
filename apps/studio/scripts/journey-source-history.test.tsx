@@ -94,7 +94,7 @@ for (const locale of ["en-US", "es-MX"]) {
       tiktok: "recover", instagram: "empty", maps: "failed", x: "received",
       facebook: "partial", news: "backup", youtube: "retry",
     }).map(([network, progress]) => ({
-      network, progress, recipe: "private-provider", connected: true, pending: [],
+      network, progress, incomplete:progress==="partial"?{from:"2025-03-02",until:"2025-03-09"}:null, recipe: "private-provider", connected: true, pending: [],
       versions: [{ terms: ["Synthetic"], reason: "brief" }],
     }));
     const view = { channels, windows: [{ from: "2026-11-10", until: "2026-12-10" }],
@@ -112,6 +112,7 @@ for (const locale of ["en-US", "es-MX"]) {
       assert.match(text, locale === "es-MX" ? /12 menciones/ : /12 new mentions/);
       assert.doesNotMatch(text, /private-provider|USD|\$|micro_usd|runId/iu);
       for (const c of channels) assert.ok(text.includes(messages.SourceDiscovery.progress[c.progress]), c.network);
+      assert.match(text,/2025/,"the incomplete interval must be visible even for daily work");
     } finally {
       await act(async () => root.unmount());
     }

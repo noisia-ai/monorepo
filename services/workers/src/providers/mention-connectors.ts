@@ -30,7 +30,7 @@ type Request = {url:URL;init:RequestInit};
 type Send = (request:Request)=>Promise<Response>;
 export type CaptureFailureCode = "download" | "size" | "format" | "timeout" | "storage";
 export class ProviderFailure extends Error {
-  constructor(readonly kind:"rejected"|"rate"|"uncertain"|"server"|"missing_run", readonly resumeAt?:number, readonly microUsd?:string,
+  constructor(readonly kind:"service"|"exhausted"|"rejected"|"rate"|"uncertain"|"server"|"missing_run", readonly resumeAt?:number, readonly microUsd?:string,
     readonly code?:CaptureFailureCode, readonly terminal=false) {super(kind);}
 }
 

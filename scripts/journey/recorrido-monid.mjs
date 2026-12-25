@@ -15,11 +15,11 @@ function posts(input, windows, run) {
   const id = initial ? "brand" : term;
   return windows.flatMap(({ from, until }, month) => {
     const n =
-      term === "alba"
+      term === "grocerycerca"
         ? month
           ? 1
           : 5
-        : term === "faro"
+        : term === "groceryoferta"
           ? 4
           : initial
             ? month
@@ -34,10 +34,10 @@ function posts(input, windows, run) {
       const ref = [net, month, id, i].join("-");
       const positive = (i + month + (net === "x" ? 1 : 0)) % 2 === 0;
       const motive = month === 1 ? "price" : (i + month + (initial ? 1 : 0)) % 2 ? "delivery" : "service";
-      const tag = net === "tiktok" && !month ? (initial ? " #alba" : term === "grocery" ? " #faro" : "") : "";
+      const tag = net === "tiktok" && !month ? (initial ? " #grocerycerca" : term === "grocery" ? " #groceryoferta" : "") : "";
       return {
         id: ref,
-        language: "en",
+        language: "es",
         url: "https://posts.example.invalid/" + run + "/" + ref,
         text:
           "Demo " +
@@ -129,12 +129,14 @@ export async function history(db, scope, key, windows, dir, log, run, team, base
     NOISIA_CONNECTORS_ENABLED: "true",
     NOISIA_AGENT_SOURCES_ENABLED: "true",
   });
-  // Four networks, two approved keywords each, plus the discovered #alba
+  // Four networks, two approved keywords each, plus the discovered #grocerycerca
   // after the first review. Rejected co-occurrence probes are additional jobs.
   const channels = 4;
   const acceptedTerms = channels * 2 + 1;
-  const initialPosts = 22;
-  const expected = [initialPosts, initialPosts + acceptedTerms, initialPosts + 2 * acceptedTerms];
+  // No live suggestion may run before the first category projection. The five
+  // results of the adopted trial now enter the next incremental pass.
+  const initialPosts = 17;
+  const expected = [initialPosts, initialPosts + 5 + acceptedTerms, initialPosts + 5 + 2 * acceptedTerms];
   const version = await setSourceLimit(db, scope.actor, scope.organization, scope.organization, 1);
   assert.ok(version);
   for (const [month, window] of windows.entries()) {
@@ -171,7 +173,7 @@ export async function history(db, scope, key, windows, dir, log, run, team, base
           // Additional probes can finish in the next turn. They must not
           // delay the cut until the following month is already importing.
           return (
-            accepted.length === acceptedTerms && batch.filter((r) => r.step.probe !== "candidate").every(done)
+            accepted.length === (month ? acceptedTerms : channels*2) && batch.filter((r) => r.step.probe !== "candidate").every(done)
           );
         });
       },
@@ -179,22 +181,29 @@ export async function history(db, scope, key, windows, dir, log, run, team, base
     const n = await count(db, scope);
     assert.equal(n, expected[month]);
     const before = expected[month - 1] ?? 0;
-    if (!month) await classify(db, scope, n, dir, true);
-    else await extend(db, scope, before, n, { grow: month === 1 });
+    if (!month) {
+      assert.equal((await runs(db,scope)).some(r=>r.step.probe==="candidate"),false);
+      await classify(db, scope, n, dir, true);
+      // The simulated topic cycle does not run the category-focus provider.
+      // Supply its recorded labels only on this disposable first map.
+      const tagged=await db.query(`UPDATE signal_studio_roots SET category_focus='about'
+        WHERE workspace_id=$1 AND metrics AND evidence AND text_valid`,[scope.workspace]);
+      assert.equal(tagged.rowCount,n);
+    } else await extend(db, scope, before, n, { grow: month === 1, orphanCount:acceptedTerms });
     log("5 clasificación " + before + " → " + n);
   }
   const rows = await runs(db, scope);
   const probe = (term) => rows.find((r) => r.step.probe === "candidate" && r.step.term === term);
-  assert.equal(probe("#alba").summary.fresh, 5);
-  assert.equal(probe("#alba").status, "accepted");
-  assert.equal(probe("#faro").summary.fresh, 4);
-  assert.equal(probe("#faro").reason, "sample_rejected");
+  assert.equal(probe("#grocerycerca").summary.fresh, 5);
+  assert.equal(probe("#grocerycerca").status, "accepted");
+  assert.equal(probe("#groceryoferta").summary.fresh, 4);
+  assert.equal(probe("#groceryoferta").reason, "sample_rejected");
   const { state } = (
     await db.query("SELECT state FROM signal_source_plans WHERE workspace_id=$1", [scope.workspace])
   ).rows[0];
   const terms = state.channels.find((c) => c.network === "tiktok").versions.at(-1).terms;
-  assert.ok(terms.includes("#alba") && !terms.includes("#faro"));
-  assert.equal(rows.filter((r) => r.step.term === "#alba" && r.status === "accepted").length, 3);
+  assert.ok(terms.includes("#grocerycerca") && !terms.includes("#groceryoferta"));
+  assert.equal(rows.filter((r) => r.step.term === "#grocerycerca" && r.status === "accepted").length, 3);
 }
 
 export async function daily(db, scope, key, team, admin, base, run, log) {
@@ -248,7 +257,7 @@ export async function daily(db, scope, key, team, admin, base, run, log) {
       rows.filter((r) => r.daily_grant).every((r) => r.status === "accepted"),
     );
   });
-  assert.ok(terms.includes("#alba") && !terms.includes("#faro"));
+  assert.ok(terms.includes("#grocerycerca") && !terms.includes("#groceryoferta"));
   const received = (await runs(db, scope)).filter((r) => r.daily_grant);
   assert.equal(received.length, 4);
   assert.ok(received.every((r) => r.status === "accepted"));
