@@ -180,7 +180,7 @@ test("expired brand frames defer to each page, preserving its address through re
   assert.equal(pages.length, APP_BRAND_SECTIONS.length + Object.keys(BRAND_DETAIL_PAGES).length);
   const searchParams = Promise.resolve({ brief: "a+b & c", tag: ["a", "b"], blank: "" });
   for (const page of pages) {
-    const params = Object.fromEntries([...page.route.matchAll(/\[(\w+)\]/g)].map(([_, key]) =>
+    const params = Object.fromEntries([...page.route.matchAll(/\[(\w+)\]/g)].map(([, key]) =>
       [key, key === "slug" ? slug : key === "n" ? "1" : "00a00000-0000-4000-8000-000000000001"]));
     const path = page.route.replace(/\[(\w+)\]/g, (_, key) => params[key]!)+"?brief=a%2Bb+%26+c&tag=a&tag=b&blank=";
     const handler = load(page.source).default!;
