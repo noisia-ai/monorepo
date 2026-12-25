@@ -167,7 +167,7 @@ test("the list of studies says of each one whether it can go on, and why, and wh
   const rows = [{ id: "a", status: "failed", error_code: "study_cap_reached" }, { id: "b", status: "failed", error_code: "study_run_statement_timeout" },
     { id: "c", status: "failed", error_code: "study_failed" }, { id: "d", status: "running", error_code: null }, { id: "e", status: "queued", error_code: null },
     { id: "f", status: "completed", error_code: null }, { id: "g", status: "canceled", error_code: "study_canceled" }];
-  const { database } = fake(call => call.sql.includes("FROM signal_studies WHERE workspace_id=$1 AND ($2::uuid IS NULL OR id=$2)") ? rows : undefined);
+  const { database } = fake(call => call.sql.includes("FROM signal_studies WHERE workspace_id=$1 AND NOT receipt ? 'edition_of' AND ($2::uuid IS NULL OR id=$2)") ? rows : undefined);
   const read = await readSignalStudiesV1({ database, workspace_id, actor_user_id });
   assert.deepEqual(read.studies.map(study => [study.id, study.can_continue, study.can_cancel]),
     [["a", "ceiling", false], ["b", "retry", false], ["c", null, false], ["d", null, true], ["e", null, true], ["f", null, false], ["g", null, false]]);
@@ -203,7 +203,7 @@ test("a study set aside leaves the list, and the list says which studies can be"
   const rows = [{ id: "a", status: "failed", error_code: "study_run_statement_timeout", discarded: false }, { id: "b", status: "canceled", error_code: "study_canceled", discarded: false },
     { id: "c", status: "running", error_code: null, discarded: false }, { id: "d", status: "completed", error_code: null, discarded: false },
     { id: "e", status: "failed", error_code: "study_failed", discarded: true }];
-  const { calls, database } = fake(call => call.sql.includes("FROM signal_studies WHERE workspace_id=$1 AND ($2::uuid IS NULL OR id=$2)") ? rows : undefined);
+  const { calls, database } = fake(call => call.sql.includes("FROM signal_studies WHERE workspace_id=$1 AND NOT receipt ? 'edition_of' AND ($2::uuid IS NULL OR id=$2)") ? rows : undefined);
   const read = await readSignalStudiesV1({ database, workspace_id, actor_user_id });
   assert.deepEqual(read.studies.map(study => [study.id, study.can_discard]), [["a", true], ["b", true], ["c", false], ["d", false], ["e", false]]);
   // The list leaves out what was set aside; a study asked for by its id is read all the same.
@@ -211,7 +211,7 @@ test("a study set aside leaves the list, and the list says which studies can be"
   assert.ok(list.sql.includes("AND ($2::uuid IS NOT NULL OR NOT receipt ? 'discarded') ORDER BY created_at DESC LIMIT 50"));
   assert.ok(list.sql.includes("receipt ? 'discarded' discarded"));
   // What the brand's last finished study cost does not depend on it: only a failed or stopped study is ever set aside.
-  assert.ok(calls.some(call => call.sql.includes("status='completed' ORDER BY completed_at DESC LIMIT 1")));
+  assert.ok(calls.some(call => call.sql.includes("status='completed' AND NOT receipt ? 'edition_of' ORDER BY completed_at DESC LIMIT 1")));
 });
 
 test("an uncertain author dispatch needs an exact receipt before retry",async()=>{
