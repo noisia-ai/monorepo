@@ -1,3 +1,5 @@
+import { pointItems, pointAttributes } from "./signal-map-points";
+import { moveOverview, overviewZone } from "./signal-topic-bins";
 import { publishedMap, topicDelta } from "./signal-topic-delta";
 import { createHash } from "node:crypto";
 import type { PoolClient } from "pg";
@@ -11,7 +13,7 @@ import {
 
 type Client = Pick<PoolClient, "query">;
 type MapCut = NonNullable<Awaited<ReturnType<typeof edits.finalMap>>>;
-type Stamp = { shape: string; source: string; edits: string; current: boolean; touch: boolean };
+type Stamp = { zone?:string; shape: string; source: string; edits: string; current: boolean; touch: boolean };
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
 // Imported totals may be a JSON number, a decimal string, or a counter object.
@@ -49,11 +51,11 @@ export async function topicFactStamp(client: Client, workspace: string, map: Map
     (SELECT jsonb_build_array(sources_digest,extract(epoch FROM coalesce(changed_at,refreshed_at))::text)
       FROM signal_mass_labeling_attribute_states WHERE workspace_id=$1 AND map_id=$2) attributes,
     (SELECT jsonb_object_agg(topic_key,question_id::text) FROM signal_listening_round_topics WHERE round_id=$3) questions,
-    s.source_digest,s.edits_digest,s.served_at < now()-interval '1 hour' AS touch
+    to_jsonb(s)->'dependencies'->>'zone' zone,s.source_digest,s.edits_digest,s.served_at < now()-interval '1 hour' AS touch
     FROM (SELECT 1) seed LEFT JOIN signal_topic_fact_states s ON s.workspace_id=$1 AND ${publishedMap("s")}=$2`,
     [workspace, map.base_map_id, map.round_id],
   );
-  const { source_digest, edits_digest, touch, revisions, ...sources } = rows[0];
+  const { zone, source_digest, edits_digest, touch, revisions, ...sources } = rows[0];
   const source = hash([
     "topics-v1",
     workspace,
@@ -70,7 +72,7 @@ export async function topicFactStamp(client: Client, workspace: string, map: Map
   ]);
   const decisions = await editDigest(client, workspace);
   return {
-    shape: hash([map.cycle_id,map.round_id,map.policy,map.catalog.map(t=>t.topic_key),[...map.merged],
+    zone, shape: hash([map.cycle_id,map.round_id,map.policy,map.catalog.map(t=>t.topic_key),[...map.merged],
       sources.lexicon,sources.questions,sources.attributes?.[0]]),
     source,
     edits: decisions,
@@ -93,11 +95,17 @@ export async function rebuildTopicFacts(client: Client, workspace: string) {
   const anyMatch = (await client.query(`SELECT EXISTS(SELECT FROM signal_mass_labeling_category_matches
     WHERE workspace_id=$1 AND matched AND policy_revision=(SELECT max(revision) FROM signal_mass_labeling_study_policies
     WHERE workspace_id=$1)) present`, [workspace])).rows[0].present;
-  const delta = await topicDelta(client,workspace,map.base_map_id,hash([stamp.shape,anyMatch]),stamp.edits,SIGNAL_LISTENING_RIGHTS_SQL_V1);
+  const zone=await overviewZone(client,workspace);
+  const delta = await topicDelta(client,workspace,map.base_map_id,hash([stamp.shape,anyMatch,zone]),stamp.edits,SIGNAL_LISTENING_RIGHTS_SQL_V1);
   const roots=delta?.roots;
+  const slot=delta?.slot??map.base_map_id;
+  // A fresh cut checks every segment once. A delta can only add a
+  // prefix to a complete parent, and 0412 journals segment writes too.
+  let grouped=zone && delta && (!roots || ("previousZone" in delta && delta.previousZone===zone)) ? zone : undefined;
   await client.query("SET LOCAL jit=off");
   if (roots) {
     await client.query("SET LOCAL enable_nestloop=on");
+    if(grouped)await moveOverview(client,workspace,slot,grouped,roots,true);
     await client.query("DELETE FROM signal_topic_facts WHERE workspace_id=$1 AND map_id=$2 AND root_id=ANY($3::uuid[])",
       [workspace,delta.slot,roots]);
     await client.query(`UPDATE signal_topic_fact_states SET source_digest=$3,edits_digest=$4,changed_at=clock_timestamp(),
@@ -117,6 +125,16 @@ export async function rebuildTopicFacts(client: Client, workspace: string) {
       [workspace, map.base_map_id, stamp.source, stamp.edits, served],
     );
   }
+  if(grouped && delta) {
+    const verified=roots ? await client.query(`WITH ${pointItems("$3",true)} SELECT NOT EXISTS(
+      SELECT FROM signal_map_items_v1 i WHERE i.workspace_id=$1 AND i.map_id=$2 AND i.root_id=ANY($3::uuid[])
+      AND NOT EXISTS(SELECT FROM signal_map_segments_v1 s WHERE s.workspace_id=$1 AND s.map_id=$2 AND s.root_id=i.root_id)
+    ) complete`,[workspace,map.base_map_id,roots]) : await client.query(`SELECT root_count=(
+       SELECT count(*) FROM signal_map_segments_v1 WHERE workspace_id=$1 AND map_id=$2
+      ) complete FROM signal_mass_labeling_maps WHERE workspace_id=$1 AND id=$2`,[workspace,map.base_map_id]);
+    if(verified.rows[0]?.complete)delta.dependencies.zone=grouped;
+    else grouped=undefined;
+  }
   if(delta) await client.query(`UPDATE signal_topic_fact_states SET dependencies=$2::jsonb,fact_snapshot=pg_current_snapshot()
     WHERE workspace_id=$1`,[workspace,JSON.stringify(delta.dependencies)]);
   // Filter the inputs before the materialized CTEs. The attribution, policy
@@ -128,17 +146,19 @@ export async function rebuildTopicFacts(client: Client, workspace: string) {
   const named = signalMentionNamesCategoryJoinSqlV1({ workspace: "$1", root: "m.id" });
   // Keep empty memberships too. Moving the last label on a root is still a one-row change.
   await client.query(
-    `WITH ${effective}, ${rights},
+    `WITH ${roots ? pointItems("$8",!!grouped)+", "+pointAttributes("$8")+", " : ""}${effective}, ${rights},
     member AS (SELECT root_id,array_agg(DISTINCT topic_key ORDER BY topic_key) keys
       FROM effective WHERE topic_key=ANY($7::text[]) GROUP BY root_id)
     INSERT INTO signal_topic_facts(workspace_id,map_id,root_id,topic_keys,metrics,evidence,published_at,
-      platform,country,lang,author,amount,category_focus,names_category)
+      platform,country,lang,author,amount,category_focus,names_category${grouped?",conversation":""})
     SELECT $1,${roots ? "$9" : "$2"},m.id,coalesce(member.keys,'{}'::text[]),coalesce(rights.metrics,false),
       coalesce(rights.evidence,false),m.published_at,
       COALESCE(NULLIF(btrim(m.resolved_platform),''),NULLIF(btrim(m.platform),''),'Web'),
       kept.country,trim(m.language::text),CASE WHEN rights.evidence THEN m.source_author_label END,
       (${topicAmountSql})::bigint,COALESCE(kept.category_focus,'undetermined'),${named.names}
+      ${grouped?",segment.conversation_segment='conversation'":""}
     FROM signal_map_items_v1 item
+    ${grouped?"JOIN signal_map_segments_v1 segment ON segment.workspace_id=$1 AND segment.map_id=$2 AND segment.root_id=item.root_id":""}
     JOIN mentions m ON m.workspace_id=$1 AND m.id=item.root_id AND m.canonical_mention_id=m.id AND m.inclusion_status='included'
     LEFT JOIN member ON member.root_id=m.id
     LEFT JOIN root_rights rights ON rights.root_id=m.id
@@ -155,6 +175,7 @@ export async function rebuildTopicFacts(client: Client, workspace: string) {
       ...(roots ? [roots,delta.slot] : []),
     ],
   );
+  if(grouped)await moveOverview(client,workspace,slot,grouped,roots??null,false);
   return "built";
 }
 
@@ -184,7 +205,9 @@ export async function correctTopicFact(
     [workspace, map.base_map_id, prior.source, prior.edits, await editDigest(client, workspace)],
   );
   if (!updated.rows.length) return requestTopicFacts(client, workspace);
-  if (change)
+  if (change) {
+    const slot=updated.rows[0].map_id;
+    if(prior.zone)await moveOverview(client,workspace,slot,prior.zone,[change.root],true);
     await client.query(
       `UPDATE signal_topic_facts f SET topic_keys=ARRAY(
       SELECT DISTINCT key FROM unnest(array_append(f.topic_keys,$5::text)) key
@@ -192,4 +215,6 @@ export async function correctTopicFact(
     WHERE workspace_id=$1 AND map_id=$2 AND root_id=$3`,
       [workspace, updated.rows[0].map_id, change.root, change.remove, change.add ?? null],
     );
+    if(prior.zone)await moveOverview(client,workspace,slot,prior.zone,[change.root],false);
+  }
 }

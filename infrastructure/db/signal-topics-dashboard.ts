@@ -1,3 +1,4 @@
+import { dayBins } from "./signal-topic-bins";
 import { publishedTopicFacts, publishedMap } from "./signal-topic-delta";
 import { studyReadLimits } from "./study-read-limits";
 import {mapStatusAfterAccess} from "./signal-map-status";
@@ -198,7 +199,7 @@ function safeLink(url: string | null) {
 
 // One row per canonical root before summing. Identical membership sets, day and network can
 // share a bucket. No texts cross the SQL boundary except the requested page with evidence rights.
-function topicCut(q: DashboardQuery, cached: boolean) {
+function topicCut(q: DashboardQuery, cached: boolean, grouped=false) {
   const named = signalMentionNamesCategoryJoinSqlV1({ workspace: "$1", root: "item.root_id" });
   const condition = signalMentionKeptConditionSqlV1(
     {
@@ -214,7 +215,14 @@ function topicCut(q: DashboardQuery, cached: boolean) {
   // The segment fence is identical for date bounds, facets and bins. Evaluate
   // it once even on a freshly refreshed map without usable planner statistics.
   // Keep the bind positions and the entire downstream query identical for both sources.
-  const visible = cached
+  const visible = grouped
+    ? `input_types AS (SELECT $3::uuid,$4::real,$5::text[],$6::text[],$7::text[]),
+   visible AS MATERIALIZED (
+     SELECT NULL::uuid root_id,topic_keys AS keys,false evidence,NULL::timestamptz published_at,day,
+       platform,country,lang,NULL::text author,amount,mentions
+     FROM ${dayBins} kept WHERE ${condition}
+   )`
+    : cached
     ? `input_types AS (SELECT $3::uuid,$4::real,$5::text[],$6::text[],$7::text[]),
    visible AS MATERIALIZED (
      SELECT kept.root_id,topic_keys AS keys,evidence,published_at,(published_at AT TIME ZONE $8)::date AS day,
@@ -261,11 +269,11 @@ function topicCut(q: DashboardQuery, cached: boolean) {
  )`;
 }
 
-function statement(q: DashboardQuery, cached: boolean) {
+function statement(q: DashboardQuery, cached: boolean, grouped=false) {
   const order = q.sort === "engagement" ? "amount DESC," : "";
-  return `${topicCut(q,cached)}, bins AS (
+  return `${topicCut(q,cached,grouped)}, bins AS (
    SELECT CASE WHEN $17::text IS NULL THEN keys WHEN $17=ANY(keys) THEN ARRAY[$17] ELSE '{}'::text[] END AS keys,
-     day::text AS day,platform,count(*)::int n,sum(amount)::text amount,current_period AS now,prior
+     day::text AS day,platform,${grouped?"sum(mentions)":"count(*)"}::int n,sum(amount)::text amount,current_period AS now,prior
    FROM filtered WHERE current_period OR prior GROUP BY 1,2,3,6,7
  ), page AS (
    SELECT root_id,platform,author,published_at,amount FROM filtered
@@ -330,14 +338,18 @@ export async function readTopicsDashboard(q: DashboardQuery, output?: {
     if (q.detail !== undefined && !selected) unavailable();
     // 0288 enforces one segment per (map, root) and a foreign key to the map items.
     // Compare before filtering by conversation, for both cached and live membership.
-    const complete = await client.query<{loops:string}>(`SELECT current_setting('enable_nestloop') AS loops
+    const stamp = await topicFactStamp(client, q.workspace_id, map);
+    const cached = stamp?.current === true;
+    // Completeness is certified in the same snapshot as the aggregate.
+    // Segment mutations enqueue an invalidation before they become visible.
+    const grouped=!!(cached && stamp.zone && stamp.zone===q.timezone && !q.author && !q.preview && !q.detail && !output);
+    const complete = grouped ? await client.query<{loops:string}>("SELECT current_setting('enable_nestloop') AS loops")
+      : await client.query<{loops:string}>(`SELECT current_setting('enable_nestloop') AS loops
       FROM signal_mass_labeling_maps m
       WHERE m.workspace_id=$1 AND m.id=$2 AND m.root_count=(
         SELECT count(*) FROM signal_map_segments_v1 WHERE workspace_id=$1 AND map_id=$2
       )`, [q.workspace_id, map.base_map_id]);
     if (!complete.rows.length) throw new SignalLabelingError("workspace_topics_materialization_incomplete", 503);
-    const stamp = await topicFactStamp(client, q.workspace_id, map);
-    const cached = stamp?.current === true;
     if (cached) {
       if (stamp.touch) touch = map.base_map_id;
     } else {
@@ -412,7 +424,7 @@ export async function readTopicsDashboard(q: DashboardQuery, output?: {
       return result;
     }
     const { rows } = await client.query<{ kind: Result["kind"]; payload: Omit<Result, "kind"> }>(
-      statement(q, cached),values,
+      statement(q, cached, grouped),values,
     );
     if (cached && complete.rows[0]?.loops === "on") await client.query("SET LOCAL enable_nestloop=on");
     const candidates = new Map<string, string[]>();

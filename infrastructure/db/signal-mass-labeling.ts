@@ -478,7 +478,9 @@ export async function selectMassLabelingTopicsV1(args: {
       fail("mass_labeling_selection_invalid", 422);
     const ready = (await client.query(`SELECT 1 FROM signal_mass_labeling_runs mass JOIN signal_labeling_runs run ON run.id=mass.run_id
       WHERE mass.map_id=$1 AND mass.workspace_id=$2 AND run.status='completed' AND mass.smoke_root_limit IS NULL
-        AND (SELECT count(*) FROM signal_map_results_v1 result WHERE result.map_id=mass.map_id)=$3
+        AND coalesce((SELECT head FROM signal_map_layers WHERE map_id=mass.map_id),$3::int)=(
+          SELECT count(*) FROM signal_mass_labeling_results result WHERE result.map_id=mass.map_id
+            AND (NOT result.inherited OR NOT EXISTS(SELECT FROM signal_map_layers WHERE map_id=mass.map_id)))
         AND NOT EXISTS(SELECT 1 FROM signal_labeling_calls call WHERE call.run_id=run.id
           AND (call.status IN('reserved','submitting','submitted','unknown') OR NOT call.results_applied))`,
       [args.map_id, args.workspace_id, map.root_count])).rows.length === 1;

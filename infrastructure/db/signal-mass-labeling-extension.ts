@@ -224,9 +224,10 @@ export async function extendMassLabelingMapV1(args: { target_revision?:string; d
     if (root_count < 1) fail("mass_labeling_extension_corpus_required");
     // What the mentions that are kept bring with them from the map it extends.
     const carry = fresh ? (await client.query<{results:number;interests:number}>(`SELECT
-      (SELECT count(*)::int FROM signal_mass_labeling_results r
+      CASE WHEN EXISTS(SELECT FROM signal_map_receipt_seals WHERE workspace_id=$1 AND map_id=$2) THEN m.root_count
+      ELSE (SELECT count(*)::int FROM signal_mass_labeling_results r
         WHERE r.workspace_id=$1 AND r.map_id=$2 AND r.status<>'error' AND (l.head IS NULL OR NOT r.inherited))
-        + CASE WHEN l.head IS NULL THEN 0 ELSE m.root_count-l.head END results,
+        + CASE WHEN l.head IS NULL THEN 0 ELSE m.root_count-l.head END END results,
       (SELECT count(*)::int FROM signal_mass_labeling_study_interest_results WHERE workspace_id=$1 AND map_id=$2) interests
       FROM signal_mass_labeling_maps m LEFT JOIN signal_map_layers l ON l.map_id=m.id
       WHERE m.workspace_id=$1 AND m.id=$2`,
@@ -273,10 +274,9 @@ export async function extendMassLabelingMapV1(args: { target_revision?:string; d
         JOIN signal_workspace_chunk_embeddings cache ON cache.workspace_id=item.workspace_id
           AND cache.config_digest=$3 AND cache.chunk_sha256=chunk.value->>'sha256'
         WHERE item.workspace_id=$1 AND item.run_id=$2 AND item.disposition='eligible'
-          ${fresh?"AND item.root_id=ANY($5::uuid[])":""}
-          AND NOT EXISTS(SELECT 1 FROM signal_map_items_v1 old WHERE old.workspace_id=$1 AND old.map_id=$4
-            AND old.root_id=item.root_id AND old.root_fingerprint=item.fingerprint)`,
-        [args.workspace_id, preparation.id, parent.embedding_config_digest, parent.id,...(fresh?[fresh]:[])]);
+          ${fresh?"AND item.root_id=ANY($4::uuid[])":`AND NOT EXISTS(SELECT 1 FROM signal_map_items_v1 old WHERE old.workspace_id=$1 AND old.map_id=$4
+            AND old.root_id=item.root_id AND old.root_fingerprint=item.fingerprint)`}`,
+        [args.workspace_id, preparation.id, parent.embedding_config_digest, fresh??parent.id]);
       await client.query("CREATE UNIQUE INDEX mass_chunks_root ON mass_chunks(root_id,chunk_index)");
       // Every chunk of every one of them has its vector, or the map is not extended: a mention without one would be
       // left out without anybody knowing.
@@ -285,9 +285,8 @@ export async function extendMassLabelingMapV1(args: { target_revision?:string; d
         JOIN signal_corpus_text_assets asset ON asset.workspace_id=item.workspace_id AND asset.text_sha256=item.asset_sha256
           AND asset.chunk_policy_version=item.chunk_policy_version
         WHERE item.workspace_id=$1 AND item.run_id=$2 AND item.disposition='eligible'
-          ${fresh?"AND item.root_id=ANY($4::uuid[])":""}
-          AND NOT EXISTS(SELECT 1 FROM signal_map_items_v1 old WHERE old.workspace_id=$1 AND old.map_id=$3
-            AND old.root_id=item.root_id AND old.root_fingerprint=item.fingerprint)`, [args.workspace_id, preparation.id, parent.id,...(fresh?[fresh]:[])])).rows[0]!.chunks;
+          ${fresh?"AND item.root_id=ANY($3::uuid[])":`AND NOT EXISTS(SELECT 1 FROM signal_map_items_v1 old WHERE old.workspace_id=$1 AND old.map_id=$3
+            AND old.root_id=item.root_id AND old.root_fingerprint=item.fingerprint)`}`, [args.workspace_id, preparation.id, fresh??parent.id])).rows[0]!.chunks;
       const held = (await client.query<{ chunks: number; roots: number }>("SELECT count(*)::int chunks,count(DISTINCT root_id)::int roots FROM mass_chunks")).rows[0]!;
       if (held.roots !== asked || held.chunks !== expected) fail("mass_labeling_vectors_incomplete");
       await client.query("ANALYZE mass_chunks");
@@ -334,9 +333,9 @@ export async function extendMassLabelingMapV1(args: { target_revision?:string; d
     await client.query(`INSERT INTO signal_mass_labeling_overrides(workspace_id,map_id,root_id,topic_key,belongs,actor_user_id,decided_via,created_at)
       SELECT correction.workspace_id,$3,correction.root_id,correction.topic_key,correction.belongs,correction.actor_user_id,correction.decided_via,correction.created_at
       FROM signal_mass_labeling_overrides correction
-      JOIN signal_map_items_v1 kept ON kept.workspace_id=correction.workspace_id AND kept.map_id=$3 AND kept.root_id=correction.root_id
-        AND kept.ordinal>$4
-      WHERE correction.workspace_id=$1 AND correction.map_id=$2 ORDER BY correction.created_at,correction.id`, [args.workspace_id, parent.id, map_id, asked]);
+      ${shared?"":`JOIN signal_map_items_v1 kept ON kept.workspace_id=correction.workspace_id AND kept.map_id=$3 AND kept.root_id=correction.root_id
+        AND kept.ordinal>$4`}
+      WHERE correction.workspace_id=$1 AND correction.map_id=$2 ORDER BY correction.created_at,correction.id`, [args.workspace_id, parent.id, map_id, ...(shared?[]:[asked])]);
     // The names of the topics in other languages are the catalog's, and the catalog is the same.
     await client.query(`INSERT INTO signal_mass_labeling_localizations(workspace_id,map_id,topic_key,localization,created_by_user_id,created_at)
       SELECT workspace_id,$3,topic_key,localization,created_by_user_id,created_at FROM signal_mass_labeling_localizations

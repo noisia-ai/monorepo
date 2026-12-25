@@ -1,3 +1,4 @@
+import {pointAttributes, sourceIds} from "./signal-map-points";
 import type {PoolClient} from "pg";
 import type {SignalMentionAttributeCountsV1} from "./signal-mention-attributes";
 
@@ -19,14 +20,13 @@ export async function attributeDelta(client:Client,workspace:string,map:string,d
     [workspace,map,digest])).rows[0];
   if (!baseline) return inheritAttributes(client,workspace,map,digest);
   const changes=await client.query<{root_id:string}>(`SELECT d.root_id FROM signal_root_changes d
-    JOIN signal_map_items_v1 i ON i.workspace_id=d.workspace_id AND i.map_id=$2 AND i.root_id=d.root_id
+    JOIN signal_mass_labeling_items i ON i.workspace_id=d.workspace_id AND i.map_id=ANY(${sourceIds("map")}) AND i.root_id=d.root_id
     WHERE d.workspace_id=$1 AND d.kind IN ('mention','input','answer')
       AND d.writing_xid>=pg_snapshot_xmin($3::pg_snapshot) AND NOT pg_visible_in_snapshot(d.writing_xid,$3::pg_snapshot)
     LIMIT 4097`,[workspace,map,baseline.snapshot]);
   if(changes.rows.length>4096) return;
   const roots=[...new Set(changes.rows.map(row=>row.root_id))];
-  const read=async()=> (await client.query<Row>(`SELECT country,country_source,category_focus FROM signal_map_attributes_v1
-    WHERE workspace_id=$1 AND map_id=$2 AND root_id=ANY($3::uuid[])`,[workspace,map,roots])).rows;
+  const read=async()=> (await client.query<Row>(`WITH ${pointAttributes("$3")} SELECT country,country_source,category_focus FROM signal_map_attributes_v1`,[workspace,map,roots])).rows;
   const previous=await read();
   if(previous.length!==roots.length)return;
   return {roots,inherited:false, async counts() {
@@ -64,15 +64,15 @@ async function inheritAttributes(client: Client,workspace:string,map:string,dige
         LIMIT 4097
     )
     SELECT root_id,ordinal FROM signal_mass_labeling_items WHERE workspace_id=$1 AND map_id=$2 AND ordinal<=$4
-    UNION SELECT i.root_id,i.ordinal FROM changed d JOIN signal_map_items_v1 i
-      ON i.workspace_id=$1 AND i.map_id=$2 AND i.root_id=d.root_id
+    UNION SELECT d.root_id,$4::int+1 FROM changed d
+      WHERE EXISTS(SELECT FROM signal_mass_labeling_items i WHERE i.workspace_id=$1
+        AND i.map_id=ANY(${sourceIds("map")}) AND i.root_id=d.root_id AND (i.map_id<>$2 OR i.ordinal>$4))
     UNION SELECT NULL::uuid,NULL::int WHERE (SELECT count(*) FROM changed)>4096`,
     [workspace,map,base.snapshot,parent.added])).rows;
   if(rows.some(r=>!r.root_id)||rows.length>4096||rows.filter(r=>r.ordinal<=parent.added).length!==parent.added)return;
   const roots=rows.map(r=>r.root_id);
   const read=async(id:string)=>(await client.query<Row>(`
-    SELECT country,country_source,category_focus FROM signal_map_attributes_v1
-    WHERE workspace_id=$1 AND map_id=$2 AND root_id=ANY($3::uuid[])`,[workspace,id,roots])).rows;
+    WITH ${pointAttributes("$3")} SELECT country,country_source,category_focus FROM signal_map_attributes_v1`,[workspace,id,roots])).rows;
   const previous=await read(parent.id);
   if(previous.length!==roots.length-parent.added)return;
   await client.query(`

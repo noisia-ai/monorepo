@@ -42,7 +42,7 @@ test("A15 | append publishes the same labels, metrics and permissions as a compl
       CREATE TEMP VIEW signal_map_items_v1 AS SELECT * FROM pg_temp.signal_mass_labeling_items;
       CREATE TEMP TABLE signal_listening_answers AS SELECT workspace_id,q question_id,id root_id,decode('aa','hex') input_sha,0.9::real probability FROM pg_temp.mentions,fixture WHERE n%3<>0;
       INSERT INTO pg_temp.signal_listening_human_edits SELECT gen_random_uuid(),workspace_id,id,'two','add_label','{}',now() FROM pg_temp.mentions WHERE n IN (1,4001);
-      CREATE TEMP TABLE signal_mass_labeling_root_attributes AS SELECT m map_id,id root_id,CASE WHEN n<=2000 THEN 'MX' ELSE 'CA' END country,
+      CREATE TEMP TABLE signal_mass_labeling_root_attributes AS SELECT workspace_id,m map_id,id root_id,CASE WHEN n<=2000 THEN 'MX' ELSE 'CA' END country,'provider'::text country_source,
         CASE WHEN n<=1000 THEN 'about' ELSE 'passing' END category_focus FROM pg_temp.mentions,fixture;
       -- Match the actual primary key in 0307. Otherwise the legacy lateral join scans a heap once per root.
       ALTER TABLE pg_temp.signal_mass_labeling_root_attributes ADD PRIMARY KEY(map_id,root_id);
@@ -112,7 +112,7 @@ test("A15 | append publishes the same labels, metrics and permissions as a compl
     assert.equal(shown.current.mentions,count+100);
     await assert.rejects(readTopicsDashboard({...request,actor_user_id:actors.foreignAdmin}),/forbidden/);
     await raw.query(`CREATE TEMP TABLE expected AS SELECT root_id,topic_keys,metrics,evidence,published_at,platform,country,
-      lang,author,amount,category_focus,names_category FROM pg_temp.signal_topic_facts;
+      lang,author,amount,category_focus,names_category,conversation FROM pg_temp.signal_topic_facts;
       SAVEPOINT warm; DELETE FROM pg_temp.signal_topic_fact_states`);
     const full=await build();
     console.log("A15 facts",JSON.stringify({count,cold,full,warm,retained:remaining}));

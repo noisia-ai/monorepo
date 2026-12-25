@@ -125,7 +125,7 @@ BEGIN
   FOR t,k IN SELECT * FROM (VALUES
     ('signal_provider_mention_observations','observation'),('mentions','mention'),('signal_mention_import_memberships','membership'),
     ('signal_mass_labeling_category_matches','input'),('signal_listening_answers','input'),
-    ('signal_listening_answer_overrides','fact'),('signal_mass_labeling_root_attributes','fact')
+    ('signal_mass_labeling_root_segments','fact'),('signal_listening_answer_overrides','fact'),('signal_mass_labeling_root_attributes','fact')
   ) AS sources(tab,kind) LOOP
     EXECUTE format('CREATE OR REPLACE TRIGGER root_change_insert AFTER INSERT ON public.%I
       REFERENCING NEW TABLE AS affected FOR EACH STATEMENT EXECUTE FUNCTION public.signal_record_root_changes_v1(%L)',
@@ -343,6 +343,49 @@ CREATE OR REPLACE VIEW public.signal_map_probabilities_v1 WITH(security_invoker=
  ON r.workspace_id=s.workspace_id AND r.map_id=s.source_id
  WHERE NOT EXISTS(SELECT FROM public.signal_map_pins_v1 pin WHERE pin.map_id=r.map_id AND pin.root_id=r.root_id);
 
+-- Selection checks the physical prefix once. A successful result cannot
+-- transition back to an error (0293), and the input and receipt are sealed.
+-- Pre-upgrade or unfinished maps still need a direct count on first use.
+CREATE TABLE IF NOT EXISTS public.signal_map_receipt_seals(
+ workspace_id uuid NOT NULL, map_id uuid PRIMARY KEY,
+ FOREIGN KEY(workspace_id,map_id) REFERENCES public.signal_mass_labeling_maps(workspace_id,id)
+);
+ALTER TABLE public.signal_map_receipt_seals ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.signal_map_receipt_seals FROM PUBLIC;
+CREATE OR REPLACE FUNCTION public.seal_map_receipts_v1() RETURNS trigger
+ LANGUAGE plpgsql SET search_path=pg_catalog,public,pg_temp AS $$
+DECLARE expected int;
+BEGIN
+ IF TG_OP<>'INSERT' AND TG_TABLE_NAME='signal_map_receipt_seals' THEN RAISE EXCEPTION 'signal_map_seal_immutable'; END IF;
+ IF TG_TABLE_NAME='signal_mass_labeling_selections' THEN
+   IF NOT EXISTS(SELECT FROM public.signal_map_receipt_seals WHERE map_id=NEW.map_id) THEN
+     INSERT INTO public.signal_map_receipt_seals VALUES(NEW.workspace_id,NEW.map_id) ON CONFLICT DO NOTHING;
+   END IF;
+   RETURN NEW;
+ END IF;
+ SELECT coalesce(l.head,m.root_count) INTO expected FROM public.signal_mass_labeling_maps m
+ LEFT JOIN public.signal_map_layers l ON l.map_id=m.id
+ WHERE m.workspace_id=NEW.workspace_id AND m.id=NEW.map_id;
+ IF expected IS NULL OR expected<>(SELECT count(*) FROM public.signal_mass_labeling_items i
+   JOIN public.signal_mass_labeling_results r ON r.map_id=i.map_id AND r.root_id=i.root_id AND r.workspace_id=i.workspace_id
+   WHERE i.workspace_id=NEW.workspace_id AND i.map_id=NEW.map_id AND i.ordinal<=expected AND r.status<>'error')
+ THEN RETURN NULL; END IF;
+ RETURN NEW;
+END $$;
+CREATE OR REPLACE TRIGGER validate_map_seal BEFORE INSERT OR UPDATE OR DELETE ON public.signal_map_receipt_seals
+ FOR EACH ROW EXECUTE FUNCTION public.seal_map_receipts_v1();
+CREATE OR REPLACE TRIGGER selection_map_seal AFTER INSERT OR UPDATE OF map_id ON public.signal_mass_labeling_selections
+ FOR EACH ROW EXECUTE FUNCTION public.seal_map_receipts_v1();
+REVOKE ALL ON FUNCTION public.seal_map_receipts_v1() FROM PUBLIC;
+DO $$ DECLARE r text; BEGIN
+ FOREACH r IN ARRAY ARRAY['anon','authenticated'] LOOP
+   IF EXISTS(SELECT FROM pg_roles WHERE rolname=r) THEN
+     EXECUTE format('REVOKE ALL ON TABLE public.signal_map_receipt_seals FROM %I',r);
+     EXECUTE format('REVOKE ALL ON FUNCTION public.seal_map_receipts_v1() FROM %I',r);
+   END IF;
+ END LOOP;
+END $$;
+
 -- This proof is checked again in the database, independently of the
 -- extension writer. Unsettled or changed parents require reconciliation.
 CREATE OR REPLACE FUNCTION public.guard_signal_map_layer_v1() RETURNS trigger
@@ -371,11 +414,12 @@ BEGIN
      FROM public.signal_mass_labeling_items i JOIN public.signal_mass_labeling_maps m ON m.id=i.map_id
      LEFT JOIN public.signal_corpus_preparation_items a ON a.workspace_id=m.workspace_id AND a.run_id=m.preparation_run_id AND a.root_id=i.root_id
      WHERE i.workspace_id=NEW.workspace_id AND i.map_id=NEW.map_id)
-    OR (SELECT count(*) FROM public.signal_mass_labeling_items i JOIN public.signal_mass_labeling_results r
+    OR (NOT EXISTS(SELECT FROM public.signal_map_receipt_seals WHERE workspace_id=NEW.workspace_id AND map_id=parent)
+      AND (SELECT count(*) FROM public.signal_mass_labeling_items i JOIN public.signal_mass_labeling_results r
       ON r.map_id=i.map_id AND r.workspace_id=i.workspace_id AND r.root_id=i.root_id AND r.status<>'error'
-      WHERE i.workspace_id=NEW.workspace_id AND i.map_id=parent AND i.ordinal<=expected)<>expected
-    OR EXISTS(SELECT FROM public.signal_mass_labeling_items n JOIN public.signal_map_items_v1 old
-      ON old.workspace_id=n.workspace_id AND old.map_id=parent AND old.root_id=n.root_id
+      WHERE i.workspace_id=NEW.workspace_id AND i.map_id=parent AND i.ordinal<=expected)<>expected)
+    OR EXISTS(SELECT FROM public.signal_mass_labeling_items n JOIN public.signal_map_items_v1 prior_item
+      ON prior_item.workspace_id=n.workspace_id AND prior_item.map_id=parent AND prior_item.root_id=n.root_id
       WHERE n.workspace_id=NEW.workspace_id AND n.map_id=NEW.map_id)
  THEN RAISE EXCEPTION 'signal_map_layer_invalid'; END IF;
  RETURN NEW;
@@ -438,4 +482,32 @@ BEGIN
   END IF;
  END LOOP;
 END $map$;
+-- The overview groups authorized metrics by local day. Excerpts and
+-- author filters continue to read the evidence-checked root facts.
+ALTER TABLE public.signal_topic_facts ADD COLUMN IF NOT EXISTS conversation boolean;
+CREATE TABLE IF NOT EXISTS public.signal_topic_day_bins (
+ workspace_id uuid NOT NULL, map_id uuid NOT NULL, cell jsonb NOT NULL,
+ mentions bigint NOT NULL CHECK(mentions>=0), amount numeric NOT NULL CHECK(amount>=0),
+ FOREIGN KEY(workspace_id,map_id) REFERENCES public.signal_topic_fact_states(workspace_id,map_id) ON DELETE CASCADE
+);
+CREATE UNIQUE INDEX IF NOT EXISTS topic_day_bin_key
+ ON public.signal_topic_day_bins(workspace_id,map_id,(md5(cell::text)));
+ALTER TABLE public.signal_topic_day_bins ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.signal_topic_day_bins FROM PUBLIC;
+DO $$ DECLARE r text; BEGIN
+ FOREACH r IN ARRAY ARRAY['anon','authenticated'] LOOP
+   IF EXISTS(SELECT FROM pg_roles WHERE rolname=r) THEN
+     EXECUTE format('REVOKE ALL ON TABLE public.signal_topic_day_bins FROM %I',r);
+   END IF;
+ END LOOP;
+END $$;
+-- A recovered classification can change the live segment even when the
+-- question and the map stay the same. Invalidate the aggregate in that
+-- same transaction, and capture the affected identities for the rebuild.
+CREATE OR REPLACE TRIGGER topic_facts_insert AFTER INSERT ON public.signal_mass_labeling_root_segments
+ REFERENCING NEW TABLE AS changed FOR EACH STATEMENT EXECUTE FUNCTION public.signal_dirty_topic_facts_v1();
+CREATE OR REPLACE TRIGGER topic_facts_update AFTER UPDATE ON public.signal_mass_labeling_root_segments
+ REFERENCING OLD TABLE AS prior NEW TABLE AS changed FOR EACH STATEMENT EXECUTE FUNCTION public.signal_dirty_topic_facts_v1();
+CREATE OR REPLACE TRIGGER topic_facts_delete AFTER DELETE ON public.signal_mass_labeling_root_segments
+ REFERENCING OLD TABLE AS changed FOR EACH STATEMENT EXECUTE FUNCTION public.signal_dirty_topic_facts_v1();
 RESET lock_timeout;

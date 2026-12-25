@@ -1,3 +1,4 @@
+import {pointItems} from "./signal-map-points";
 import { attributeCheckpointSql, attributeDelta } from "./signal-attribute-delta";
 import type { PoolClient } from "pg";
 import { signalWorkspaceEmbeddingDigestV1 as digest } from "@noisia/query-engine";
@@ -88,7 +89,7 @@ async function transaction<T>(database: LabelingDatabaseV1, work: (client: PoolC
 }
 
 /** Writes only what changed: a mention whose kept row already says the same is left alone. */
-const attributesWrite = (subset:boolean) => `WITH fresh AS MATERIALIZED (${signalMentionAttributesSqlV1()}${subset?" AND item.root_id=ANY($9::uuid[])":""}), preserved AS (
+const attributesWrite = (subset:boolean) => `WITH ${subset?pointItems("$9")+", ":""}fresh AS MATERIALIZED (${signalMentionAttributesSqlV1()}${subset?" AND item.root_id=ANY($9::uuid[])":""}), preserved AS (
     -- The parent lock also serializes creation of new direct children.
     -- Freeze only the value that would otherwise change under a child.
     INSERT INTO signal_mass_labeling_root_attributes(workspace_id,map_id,root_id,country,country_source,category_focus,category_focus_probability)

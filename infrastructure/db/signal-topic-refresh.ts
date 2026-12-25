@@ -104,6 +104,7 @@ export async function consumeTopicRefresh(client: Pick<PoolClient, "query">, wor
     );
     if (expired.rowCount) {
       await client.query("DELETE FROM signal_topic_facts WHERE workspace_id=$1", [workspace]);
+      await client.query("DELETE FROM signal_topic_day_bins WHERE workspace_id=$1", [workspace]);
       return "expired";
     }
     if (target || !(await client.query("SELECT 1 FROM signal_topic_fact_states WHERE workspace_id=$1 AND source_digest<>'evicted'",[workspace])).rowCount)

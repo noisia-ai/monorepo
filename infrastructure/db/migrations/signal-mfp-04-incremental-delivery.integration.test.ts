@@ -132,6 +132,8 @@ test("A15 | visibility from the new import to the authorized dashboard",{
       CREATE TEMP TABLE signal_listening_answer_overrides(cycle_id uuid,question_id bigint,root_id uuid,input_sha bytea,belongs boolean);
       CREATE TEMP TABLE signal_listening_human_edits(id uuid,workspace_id uuid,root_id uuid,topic_key text,operation text,payload jsonb,created_at timestamptz);
         CREATE TEMP TABLE signal_topic_fact_states(LIKE public.signal_topic_fact_states INCLUDING ALL);
+        CREATE TEMP TABLE signal_topic_day_bins(LIKE public.signal_topic_day_bins INCLUDING ALL);
+        ALTER TABLE pg_temp.signal_topic_day_bins ADD FOREIGN KEY(workspace_id,map_id) REFERENCES pg_temp.signal_topic_fact_states(workspace_id,map_id) ON DELETE CASCADE;
         CREATE TEMP TABLE signal_topic_facts(LIKE public.signal_topic_facts INCLUDING ALL);
         ALTER TABLE pg_temp.signal_topic_facts ADD FOREIGN KEY(workspace_id,map_id) REFERENCES pg_temp.signal_topic_fact_states(workspace_id,map_id) ON DELETE CASCADE;
         CREATE TEMP TABLE signal_map_refresh_queue(workspace_id uuid,reason text,revision bigint);
@@ -171,7 +173,7 @@ test("A15 | visibility from the new import to the authorized dashboard",{
             published_at,country,language,platform)
             SELECT md5(i::text)::uuid,'${w}',md5(i::text)::uuid,'included',
               CASE WHEN i<=${n} THEN 'synthetic observation' ELSE 'synthetic addition '||i END,
-              '2026-12-02 03:00Z','CA','en','Web' FROM generate_series(${offset+1},${offset+size}) i RETURNING id)
+              '2026-12-02 12:00Z','CA','en','Web' FROM generate_series(${offset+1},${offset+size}) i RETURNING id)
           INSERT INTO signal_mention_import_memberships SELECT '${w}','${id}','${w}',id FROM added;
           UPDATE signal_corpus_preparation_input_state SET input_revision=${offset?2:1},
             append_from=1,append_through=${offset?2:1};`);
@@ -220,6 +222,11 @@ test("A15 | visibility from the new import to the authorized dashboard",{
         INSERT INTO signal_listening_answers SELECT workspace_id,root_id,8,decode('${sha}','hex'),0.9,'about','{"about":0.9}'
           FROM signal_mass_labeling_items;
         ANALYZE pg_temp.signal_mass_labeling_items; ANALYZE pg_temp.signal_mass_labeling_results;`);
+      // A sealed, fully selected historical map. The isolated bulk fixture
+      // populates this derivative from its actual settled receipt count.
+      await q("CREATE TEMP TABLE signal_map_receipt_seals(LIKE public.signal_map_receipt_seals INCLUDING ALL)");
+      await q(`INSERT INTO signal_map_receipt_seals SELECT workspace_id,map_id FROM signal_mass_labeling_results
+        WHERE status<>'error' GROUP BY workspace_id,map_id HAVING count(*)=$1`,[n]);
       await acceptAnswers(parent,n);
       await q("ANALYZE pg_temp.signal_listening_answers; ANALYZE pg_temp.signal_mass_labeling_root_segments");
       await attributes(parent);
@@ -227,6 +234,7 @@ test("A15 | visibility from the new import to the authorized dashboard",{
       await publish();
       assert.equal((await q("SELECT count(*)::int n FROM pg_temp.signal_topic_facts")).rows[0].n,n);
       await q("ANALYZE pg_temp.signal_topic_facts");
+      const retained=await q("SELECT ctid FROM pg_temp.signal_topic_facts WHERE root_id=md5('9000')::uuid");
       const stages:Record<string,number>={};
       const start=performance.now();
       let last=start;
@@ -288,17 +296,43 @@ test("A15 | visibility from the new import to the authorized dashboard",{
       await q("INSERT INTO signal_map_refresh_queue VALUES($1,'membership',1)",[w]);
       await publish();
       mark("publication");
-      const args={database,workspace_id:w,actor_user_id:actors.firstAdmin,timezone:"UTC",passing:true,
+      const zone=(await q("SELECT timezone FROM signal_workspaces WHERE id=$1",[w])).rows[0].timezone;
+      const args={database,workspace_id:w,actor_user_id:actors.firstAdmin,timezone:zone,passing:true,
         range:{from:"2026-12-02",to:"2026-12-03"},compare:{from:"2026-12-01",to:"2026-12-01"}};
       const visible=await readTopicsDashboard(args);
       mark("dashboard");
       const total=Math.round(performance.now()-start);
       console.log("A15 delivery total",JSON.stringify({n,total,stages}));
       assert.equal(visible.current.mentions,n+100);
+      const still=await q("SELECT ctid FROM pg_temp.signal_topic_facts WHERE root_id=md5('9000')::uuid");
+      assert.deepEqual(still.rows,retained.rows,"publishing must preserve an unchanged physical fact");
+      const daily=await q("SELECT sum(mentions)::int seen,count(*)::int cells FROM pg_temp.signal_topic_day_bins");
+      assert.equal(daily.rows[0].seen,n+100);
+      console.log("A15 visible bins",n,daily.rows[0].cells);
+      assert.ok(daily.rows[0].cells<=4);
+      // Turn off the aggregate for a full root-level read of the same snapshot.
+      await q("SAVEPOINT detail_equivalence");
+      await q("UPDATE signal_topic_fact_states SET dependencies=dependencies-'zone'");
+      assert.deepEqual(await readTopicsDashboard(args),visible);
+      await q("ROLLBACK TO SAVEPOINT detail_equivalence");
       const refreshed=await q("SELECT count(*)::int n FROM pg_temp.signal_topic_facts WHERE lang='es' AND country='ES'");
       assert.equal(refreshed.rows[0].n,718);
       if(n===100000)assert.ok(total<300000);
       await assert.rejects(readTopicsDashboard({...args,actor_user_id:actors.foreignAdmin}),/forbidden/);
+      if(n===100000){
+        await q("SAVEPOINT revoked");
+        await q(`INSERT INTO signal_root_changes SELECT workspace_id,id,'mention','${await laterWriterXid()}'::xid8
+          FROM pg_temp.mentions WHERE id=md5('2')::uuid;
+          DELETE FROM pg_temp.mentions WHERE id=md5('2')::uuid;
+          INSERT INTO signal_map_refresh_queue SELECT w,'membership',1 FROM fixture`);
+        await publish();
+        assert.equal((await readTopicsDashboard(args)).current.mentions,n+99);
+        await q("UPDATE pg_temp.signal_licensing_policy_usages SET decision='denied'");
+        await publish();
+        assert.equal((await readTopicsDashboard(args)).current.mentions,0);
+        assert.equal((await q("SELECT FROM pg_temp.signal_topic_day_bins LIMIT 1")).rowCount,0);
+        await q("ROLLBACK TO SAVEPOINT revoked");
+      }
       await q("DELETE FROM pg_temp.signal_topic_fact_states");
       await publish();
       assert.deepEqual(await readTopicsDashboard(args),visible);

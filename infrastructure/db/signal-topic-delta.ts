@@ -1,7 +1,7 @@
 import type { PoolClient } from "pg";
 
 type Client = Pick<PoolClient, "query">;
-type Dependencies = { published: string; shape: string; imports: Record<string, unknown> };
+type Dependencies = { zone?:string; published: string; shape: string; imports: Record<string, unknown> };
 type Prior = { map_id: string; dependencies: Dependencies | null; snapshot: string | null;
   edits_digest: string; source_digest: string; parent: string | null; extension: {new:number;changed:number;retired:number;copied:number}|null; root_count:number };
 
@@ -57,5 +57,5 @@ export async function topicDelta(client: Client, workspace:string, map:string, s
       WHERE m.canonical_mention_id IS DISTINCT FROM m.id AND m.canonical_mention_id IS NOT NULL`,
     [workspace,map,cut.snapshot,prefix,added]);
   if(dirty.rows.length>8192) return full;
-  return {dependencies,slot:cut.map_id,roots:[...new Set(dirty.rows.map(r=>r.root_id))]};
+  return {dependencies,previousZone:old.zone,slot:cut.map_id,roots:[...new Set(dirty.rows.map(r=>r.root_id))]};
 }

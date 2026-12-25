@@ -1,3 +1,4 @@
+import {sourceIds} from "./signal-map-points";
 import type {PoolClient} from "pg";
 
 // Preparation already reconciled every fingerprint against its predecessor.
@@ -29,7 +30,7 @@ export async function provedAppend(client:Pick<PoolClient,"query">,workspace:str
   ) SELECT i.root_id FROM incoming n
     CROSS JOIN LATERAL (SELECT root_id FROM signal_corpus_preparation_items i
       WHERE i.workspace_id=$1 AND i.run_id=$3 AND i.root_id=n.root_id AND i.disposition='eligible' OFFSET 0) i
-    WHERE NOT EXISTS(SELECT FROM signal_map_items_v1 old WHERE old.workspace_id=$1 AND old.map_id=$2 AND old.root_id=n.root_id)
+    WHERE NOT EXISTS(SELECT FROM signal_mass_labeling_items old WHERE old.workspace_id=$1 AND old.map_id=ANY(${sourceIds("map")}) AND old.root_id=n.root_id)
     LIMIT 4097`,[workspace,parent,prepared,proof.imports])).rows.map(r=>r.root_id);
   if(roots.length!==proof.added)return;
   return roots;
