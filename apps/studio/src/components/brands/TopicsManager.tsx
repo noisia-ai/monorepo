@@ -977,6 +977,7 @@ function ScopedTopicsManager({ brandId, initial, workspaceId, actorId, initialCo
                       selected?.origin === "manual" &&
                       selected.lifecycle !== "archived" ? (
                         <DefinedInterestDecisionControls
+                          readOnly={!canExecute}
                           actorId={actorId}
                           workspaceId={workspaceId}
                           termKey={selected.term_key}

@@ -99,8 +99,8 @@ function errorCode(value: unknown): string {
 }
 
 export function DefinedInterestDecisionControls({ actorId, workspaceId, termKey, dirty,
-  disabled = false, onAccessDenied }: { actorId: string; workspaceId: string; termKey: string;
-  dirty: boolean; disabled?: boolean; onAccessDenied?: () => void }) {
+  disabled = false, readOnly = false, onAccessDenied }: { actorId: string; workspaceId: string; termKey: string;
+  dirty: boolean; disabled?: boolean; readOnly?: boolean; onAccessDenied?: () => void }) {
   const t = useTranslations("AdminWorkspace.topics.definedInterestDecision");
   const [status, setStatus] = useState<DefinedInterestDecisionStatusV1 | null>(null);
   const [intent, setIntent] = useState<Intent | null>(null);
@@ -194,6 +194,18 @@ export function DefinedInterestDecisionControls({ actorId, workspaceId, termKey,
       if (live.current && !controller.signal.aborted) setError(cause instanceof Error ? cause.message : "request");
     } finally { if (live.current) setBusy(false); }
   };
+  if (readOnly || status?.phase) {
+    return <section aria-busy={busy}>
+      <UiStack>
+        <strong>{t("title")}</strong>
+        {status && <p role="status">{t(`states.${view.phase}`)}</p>}
+        {error && <UiNotice tone="error">{t("errors.load")}</UiNotice>}
+        <UiButton variant="secondary" type="button" disabled={busy} onClick={() => void read()}>
+          {t("refresh")}
+        </UiButton>
+      </UiStack>
+    </section>;
+  }
   const knownError = error === "forbidden" ? "forbidden"
     : error === "interest_decision_analysis_required" ? "analysisRequired"
       : error === "interest_decision_model_authority_required" ? "authorityRequired"

@@ -17,6 +17,17 @@ for(const locale of ["en-US","es-MX"])test("shared catalog excludes team copy in
   assert.ok(body.BrandQuestions.examples && body.SignalV2.cards.volume.help.body && body.SignalV2.cards.attention.help.reading);
   assert.ok(body.TopicsV4 && body.Controls && body.App);
   assert.ok(body.App.nav.resultMentions);
+  const unclear = locale === "es-MX" ? "Sin señal clara" : "No clear signal";
+  assert.equal(body.SignalV2.sentiment.unclear, unclear);
+  assert.equal(body.SignalV2.monthlyInsights.chart.sentiment.unclear, unclear);
+  const { definedInterestDecision: decision, definedInterestSelection: selection } = body.AdminWorkspace.topics;
+  assert.ok(selection.readyPublic && decision.title && decision.refresh && decision.errors.load);
+  for (const phase of ["not_started", "open", "ready", "blocked", "materializing", "complete", "materializationFailed", "technicalFailed"]) {
+    assert.ok(decision.states[phase], phase);
+    assert.doesNotMatch(decision.states[phase], /[{}]/);
+  }
+  assert.equal(selection.ready, undefined);
+  assert.equal(decision.materialization, undefined);
   for (const key of ["allTopics", "fewer", "unspecified"]) assert.ok(body.Listening.metrics[key], key);
   for (const key of ["index","list","report","founders"]) assert.ok(body.StudyPage[key], "StudyPage."+key);
   assert.equal(body.StudyPage.tokens,undefined);

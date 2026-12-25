@@ -1,4 +1,40 @@
 {
+  "AdminWorkspace.topics.definedInterestDecision.title": {
+    "en-US": "Interest status",
+    "es-MX": "Estado del interés"
+  },
+  "AdminWorkspace.topics.definedInterestDecision.states.not_started": {
+    "en-US": "This interest is waiting for review.",
+    "es-MX": "Este interés está pendiente de revisión."
+  },
+  "AdminWorkspace.topics.definedInterestDecision.states.open": {
+    "en-US": "Review has started.",
+    "es-MX": "La revisión comenzó."
+  },
+  "AdminWorkspace.topics.definedInterestDecision.states.ready": {
+    "en-US": "Review is in progress.",
+    "es-MX": "La revisión está en curso."
+  },
+  "AdminWorkspace.topics.definedInterestDecision.states.materializing": {
+    "en-US": "Saving results.",
+    "es-MX": "Guardando resultados."
+  },
+  "AdminWorkspace.topics.definedInterestDecision.states.complete": {
+    "en-US": "Results are ready.",
+    "es-MX": "Los resultados están listos."
+  },
+  "AdminWorkspace.topics.definedInterestDecision.states.blocked": {
+    "en-US": "Review is paused.",
+    "es-MX": "La revisión está en pausa."
+  },
+  "AdminWorkspace.topics.definedInterestDecision.states.materializationFailed": {
+    "en-US": "We could not save the results.",
+    "es-MX": "No pudimos guardar los resultados."
+  },
+  "AdminWorkspace.topics.definedInterestDecision.states.technicalFailed": {
+    "en-US": "We could not finish the review.",
+    "es-MX": "No pudimos terminar la revisión."
+  },
   "BrandQuestions.examples": {
     "en-US": "What do people say about delivery?",
     "es-MX": "¿Qué dicen de la entrega?"
