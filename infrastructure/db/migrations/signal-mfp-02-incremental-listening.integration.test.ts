@@ -24,6 +24,8 @@ test("A15 | a completed all_roots_v1 pass carries unchanged answers and reopens 
     const text = "synthetic observation";
     const sha = signalCategoryFocusStateV1({ text, lexicon_terms: configuration.lexicon_terms }).input_digest.slice(7);
     const seen: number[] = [];
+    // The probe below deliberately replaces only the generated inputs. The
+    // migrated trigger itself is exercised by the separate transaction test.
     for (const count of [100_000,1_000_000]) {
       await q("BEGIN");
       await q(`CREATE TEMP TABLE signal_mass_labeling_items AS SELECT '${workspace}'::uuid workspace_id,'${map}'::uuid map_id,
@@ -64,7 +66,7 @@ test("A15 | a completed all_roots_v1 pass carries unchanged answers and reopens 
           if (!items.length) break;
           requests.push(...items);
         }
-        console.log("A15 listening", {count,incremental,read,asked:requests.length,ms:Math.round(performance.now()-start)});
+        console.log("A15 listening", JSON.stringify({count,incremental,read,asked:requests.length,ms:Math.round(performance.now()-start)}));
         return {requests,read};
       }
       const original = await read(false), next = await read(true);
@@ -84,4 +86,30 @@ test("A15 | a completed all_roots_v1 pass carries unchanged answers and reopens 
     }
     assert.deepEqual(seen,[100,100]);
   } finally { await client.end(); }
+});
+
+test("A15 | the real change journal distinguishes a country edit from a new reading", {skip:!ci}, async () => {
+  const { openDatabase } = await import(new URL("../../../scripts/dev-corpus/guard.mjs",import.meta.url).href);
+  const { createProcessingPolicyIdentitiesV1 } = await import("./signal-processing-policy.fixture");
+  const pool: pg.Pool = await openDatabase();
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const {first} = await createProcessingPolicyIdentitiesV1({database:pool,scoped:client});
+    await client.query(`CREATE TEMP TABLE mentions(id uuid,workspace_id uuid,canonical_mention_id uuid,country text,
+      text_clean text,text_raw text,content_type text,raw_metadata jsonb);
+      CREATE TRIGGER edits AFTER UPDATE ON pg_temp.mentions REFERENCING OLD TABLE AS previous NEW TABLE AS affected
+        FOR EACH STATEMENT EXECUTE FUNCTION public.signal_record_root_changes_v1('mention')`);
+    await client.query("INSERT INTO pg_temp.mentions VALUES ($1,$2,$1,'ES','synthetic')",[map,first.workspace_id]);
+    const kinds = async () => (await client.query(`SELECT kind FROM public.signal_root_changes
+      WHERE workspace_id=$1 AND root_id=$2 ORDER BY kind`,[first.workspace_id,map])).rows.map(r=>r.kind);
+    await client.query("UPDATE pg_temp.mentions SET country='CA'");
+    assert.deepEqual(await kinds(),["mention"]);
+    await client.query("UPDATE pg_temp.mentions SET text_clean='new synthetic'");
+    assert.deepEqual(await kinds(),["input","mention"]);
+  } finally {
+    await client.query("ROLLBACK");
+    client.release();
+    await pool.end();
+  }
 });
