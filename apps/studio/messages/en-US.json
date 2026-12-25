@@ -23,6 +23,7 @@
     "total": "{n, plural, one {# new mention} other {# new mentions}}",
     "query": "Current search",
     "progress": {
+      "formatFault": "This network is paused after repeated unreadable results. Check the provider response format.",
       "unavailable": "Search could not start. Check the connection for this period.",
       "collecting": "Collection is in progress. This count will update as mentions arrive.",
       "recover": "Retrying. We’ll retrieve the existing result before trying another search.",

@@ -23,6 +23,7 @@
     "total": "{n, plural, one {# mención nueva} other {# menciones nuevas}}",
     "query": "Búsqueda actual",
     "progress": {
+      "formatFault": "Pausamos esta red tras varios resultados ilegibles. Revisa el formato del proveedor.",
       "unavailable": "La búsqueda no pudo iniciar. Revisa la conexión para este periodo.",
       "collecting": "La captura está en curso. El conteo se actualizará al llegar las menciones.",
       "recover": "Reintentando. Recuperaremos el resultado existente antes de probar otra búsqueda.",

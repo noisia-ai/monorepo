@@ -23,7 +23,7 @@ type Authority={
   definition:string; zone:string; cadence:string; auto_actor:string|null; auto_until:Date|null;daily_grant:string|null;brief:string|null;
 };
 type DailyPlan={revision:string;version:number;terms:string[];backup:boolean;language:string};
-type Run={daily_plan:DailyPlan|null;daily_term:number;daily_grant:string|null;source_revision_id:string|null;source_step:SourceStep|null;recovery_cursor:string|null;quoted_at:Date;partial:boolean;reason:string|null;automatic:boolean;id:string;workspace_id:string;actor_id:string;query_id:string;authority_hash:string;connection_id:string;
+type Run={repair_of:string|null;daily_plan:DailyPlan|null;daily_term:number;daily_grant:string|null;source_revision_id:string|null;source_step:SourceStep|null;recovery_cursor:string|null;quoted_at:Date;partial:boolean;reason:string|null;automatic:boolean;id:string;workspace_id:string;actor_id:string;query_id:string;authority_hash:string;connection_id:string;
   mode:Mode;page:number;generation:string;tranche:number;ceiling:string;business_key:string;
   status:string;cursor_private:string|null;from_at:Date;until_at:Date;lease:string;failures:number};
 type Command={query:string;mode:Mode;quote:string;key:string;resume?:string};
@@ -131,13 +131,16 @@ async function authority(db:PoolClient,s:Scope,query:string,mode:Mode,write:bool
       lineage.ids lineage,
       (SELECT max(r.until_at) FROM signal_connector_runs r
         WHERE r.workspace_id=w.id AND r.connection_id=ANY(lineage.ids) AND r.mode=$3 AND r.source_revision_id IS NULL
-        AND r.status IN ('accepted','empty')) previous,
+        AND r.repair_of IS NULL AND (r.status IN ('accepted','empty') OR
+          (r.status='partial' AND r.reason IN ('incomplete','service_gap','format_fault')))) previous,
       (SELECT max(r.until_at) FROM signal_connector_runs r
         WHERE r.workspace_id=w.id AND r.connection_id=ANY(lineage.ids) AND r.daily_grant IS NOT NULL
-          AND r.status='failed' AND r.reason='authority_changed') interrupted,
+          AND r.repair_of IS NULL AND ((r.status='failed' AND r.reason='authority_changed')
+            OR r.status='partial')) interrupted,
       (SELECT max(h.until_at) FROM signal_connector_runs h WHERE h.workspace_id=w.id
         AND h.connection_id=ANY(lineage.ids) AND h.daily_grant IS NULL AND h.source_revision_id IS NOT DISTINCT FROM c.source_revision_id
-        AND h.status IN ('accepted','empty')) history,c.revision,b.definition_hash rights,
+        AND h.repair_of IS NULL AND (h.status IN ('accepted','empty') OR
+          (h.status='partial' AND h.reason IN ('incomplete','service_gap','format_fault')))) history,c.revision,b.definition_hash rights,
       least(c.expires_at,b.effective_to,t.retain_until,t.effective_to,l.effective_to,g.effective_to) expiry,
       a.tariff_revision tariff,a.page_micro_usd price,a.tranche_micro_usd tranche,
       a.cycle_start cycle,a.cycle_end reset,a.request_limit,a.delivery_limit,a.byte_limit,a.window_limit,a.parallelism,
@@ -242,20 +245,13 @@ async function dailySource(db:PoolClient,a:Authority):Promise<DailyPlan> {
   const plan=(await db.query<{state:SourcePlan}>(`SELECT state FROM signal_source_plans p
     WHERE workspace_id=$1 AND revision_id=$2 AND state->'targets'->$3::text->>'query'=$4::text
       AND jsonb_array_length(state->'windows')>0
-      AND NOT EXISTS (SELECT FROM signal_connector_runs gap
-        WHERE gap.workspace_id=p.workspace_id AND (gap.source_revision_id=p.revision_id OR
-            (gap.daily_plan->>'revision'=p.revision_id::text AND gap.daily_grant IS NOT NULL))
-          AND gap.connection_id=ANY($5::uuid[]) AND gap.status='partial' AND gap.reason='incomplete'
-          AND NOT EXISTS (SELECT FROM signal_connector_runs fixed
-            WHERE fixed.workspace_id=gap.workspace_id AND fixed.source_revision_id IS NOT DISTINCT FROM gap.source_revision_id
-              AND fixed.connection_id=ANY($5::uuid[]) AND fixed.status IN ('accepted','empty')
-              AND fixed.from_at=gap.from_at AND fixed.until_at=gap.until_at
-              AND fixed.source_step->>'term' IS NOT DISTINCT FROM gap.source_step->>'term'
-              AND fixed.daily_plan IS NOT DISTINCT FROM gap.daily_plan AND fixed.created_at>gap.created_at))
+      -- This is a scheduling frontier, not proof of complete coverage.
+      -- A separate recovery lane owns gaps in already attempted windows.
       AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(state->'windows') w
         WHERE NOT EXISTS (SELECT 1 FROM signal_connector_runs h
           WHERE h.workspace_id=p.workspace_id AND h.source_revision_id=p.revision_id
-          AND h.connection_id=ANY($5::uuid[]) AND h.status IN ('accepted','empty')
+          AND h.connection_id=ANY($5::uuid[]) AND h.repair_of IS NULL
+          AND (h.status IN ('accepted','empty') OR (h.status='partial' AND h.reason IN ('incomplete','service_gap','format_fault')))
           AND h.from_at=(w->>'from')::timestamptz AND h.until_at=(w->>'until')::timestamptz))`,
     [a.workspace,a.source_revision_id,a.project,a.query_id,a.lineage])).rows[0]?.state;
   const channel=plan?.channels.find(c=>c.network===a.project);
@@ -284,7 +280,7 @@ function dailyWindow(a:Authority,at:number) {
   const recent=end-48*3_600_000;
   // The ten-minute provider delay applies to the end only. Do not add
   // ten minutes of overlap to the last week of a catch-up chain.
-  const restart=a.previous && (+a.previous<=at-2*86400000 || (a.interrupted && a.interrupted>a.previous));
+  const restart=a.previous && (+a.previous<=at-2*86400000 || (a.interrupted && a.interrupted>=a.previous));
   const from=Math.max(+a.start,history ?? (a.previous?(restart?+a.previous:Math.min(+a.previous,recent)):recent));
   if(from>=end)return null;
   const until=Math.min(end,from+7*86400000);
@@ -292,7 +288,8 @@ function dailyWindow(a:Authority,at:number) {
     partial:false,overlap:!!a.previous && +a.previous>from};
 }
 function estimate(a:Authority,mode:Mode,at:number,paused?:Run,automatic=false) {
-  if(paused?.reason==="incomplete") return null;
+  if(paused?.status==="partial" && !repairInput(paused)) return null;
+  if(paused?.status==="failed" && ["provider_exhausted","format_fault","closed"].includes(paused.reason??""))return null;
   const period=paused?{from:paused.from_at.toISOString(),until:paused.until_at.toISOString(),partial:paused.partial,overlap:!!a.previous && paused.from_at<a.previous}:automatic && a.daily_grant && mode==="incremental"?dailyWindow(a,at):windowFor(a,mode,at);
   if (!period) return null;
   const replay=paused?.reason==="import_failed";
@@ -367,7 +364,7 @@ async function commandInTransaction(db:PoolClient,s:Scope,cmd:Command,automatic:
       const catchingUp=last>0 && last<Date.now()-2*86400000;
       if(catchingUp) await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",["daily:"+a.brand]);
       const recent=await db.query(`SELECT 1 FROM signal_connector_runs r
-        WHERE r.workspace_id=$1 AND ((r.connection_id=ANY($2::uuid[]) AND (r.status NOT IN ('accepted','empty','partial','failed')
+        WHERE r.workspace_id=$1 AND r.repair_of IS NULL AND ((r.connection_id=ANY($2::uuid[]) AND (r.status NOT IN ('accepted','empty','partial','failed')
           OR (${dailyCooldown}))) OR ($3 AND r.daily_grant IS NOT NULL AND r.status IN ('queued','sending','waiting','importing')))
         LIMIT 1`,[s.workspace,a.lineage,catchingUp]);
       requireFact(!recent.rowCount);
@@ -378,7 +375,7 @@ async function commandInTransaction(db:PoolClient,s:Scope,cmd:Command,automatic:
           AND newer.mode=$4 AND newer.created_at>signal_connector_runs.created_at)
       AND status IN ('paused_budget','failed','partial') AND connection_id=$5 FOR UPDATE`,
     [s.workspace,cmd.query,cmd.resume,cmd.mode,a.connection])).rows[0]:undefined;
-    requireFact(!cmd.resume || (paused && !paused.source_step && paused.reason!=="incomplete" && stillAuthorized(paused,a)));
+    requireFact(!cmd.resume || (paused && !paused.source_step && (paused.status!=="partial" || repairInput(paused)) && stillAuthorized(paused,a)));
     const now=clock();
     const match=[now,now-60_000,now-120_000].map(at=>({at,offer:estimate(a,cmd.mode,at,paused,automatic)}))
       .find(item=>item.offer?.quote===cmd.quote);
@@ -394,7 +391,10 @@ async function commandInTransaction(db:PoolClient,s:Scope,cmd:Command,automatic:
     const business=connectorDigest([a.workspace,a.query_id,a.connection,cmd.mode,a.filters,a.zone,offer.from,offer.until,
       ...(automatic && a.daily_grant?[a.daily_grant,a.source_revision_id]:[]),...(retired?[retired.id]:[])]);
     let id=paused?.id;
-    if(paused?.reason==="import_failed") {
+    if(paused?.status==="partial"){
+      id=await createRepair(db,paused,a,true);
+      requireFact(id);
+    } else if(paused?.reason==="import_failed") {
       // Failed imports are immutable. Reuse sealed storage under the CSV
       // recovery constraints. The connector run must be present at INSERT.
       const prior=(await db.query(`SELECT id,storage_content_hash FROM import_batches
@@ -524,11 +524,14 @@ export async function dueConnectors(pool:Pick<Pool,"connect"|"query">) {
     generation=generation+1 WHERE status='reconciliation_required'
     AND NOT EXISTS (SELECT 1 FROM signal_connector_connections c JOIN signal_connector_accounts a ON a.id=c.account_id
       WHERE c.id=signal_connector_runs.connection_id AND a.provider='monid')`);
+  await pool.query(`UPDATE signal_connector_runs r SET status='waiting',reason='service',due_at=now(),generation=generation+1
+    WHERE r.status='reconciliation_required' AND r.reason='service' AND r.recovery_cursor IS NULL
+      AND EXISTS (SELECT FROM signal_connector_receipts rc WHERE rc.attempt_id=r.lease AND rc.outcome='service' AND rc.micro_usd=0)`);
   await pool.query(`UPDATE signal_connector_runs r SET status=CASE WHEN b.status='failed' THEN 'failed'
-      WHEN r.reason='incomplete' THEN 'partial' ELSE 'accepted' END,
+      WHEN r.reason IN ('incomplete','service_gap','format_fault') THEN 'partial' ELSE 'accepted' END,
     source_input_revision=CASE WHEN b.status='completed' AND r.source_revision_id IS NOT NULL THEN
       (SELECT input_revision FROM signal_corpus_preparation_input_state i WHERE i.workspace_id=r.workspace_id) END,
-    reason=CASE WHEN b.status='failed' THEN 'import_failed' WHEN r.reason='incomplete' THEN r.reason END
+    reason=CASE WHEN b.status='failed' THEN 'import_failed' WHEN r.reason IN ('incomplete','service_gap','format_fault') THEN r.reason END
     FROM import_batches b WHERE b.connector_run_id=r.id AND b.workspace_id=r.workspace_id AND r.status='importing'
     AND b.status IN ('completed','failed')`);
   await pool.query(`UPDATE signal_connector_runs r SET recovery_cursor=NULL,
@@ -576,13 +579,14 @@ async function retireDailyPauses(pool:Pick<Pool,"connect"|"query">) {
 export async function scheduleConnectors(pool:Pick<Pool,"connect"|"query">) {
   await refreshIngestion(pool);
   await retireDailyPauses(pool);
+  await scheduleRepairs(pool);
   const standing=(await pool.query<Scope & {brand:string;query:string;daily_grant:string|null}>(`
     SELECT c.workspace_id workspace,c.brand_id brand,c.daily_grant,coalesce(g.actor_id,c.auto_actor) actor,q.id query FROM signal_connector_connections c
     LEFT JOIN signal_ingestion_changes g ON g.id=c.daily_grant AND g.workspace_id=c.workspace_id AND g.enabled
     JOIN signal_acquisition_query_versions q ON q.id=c.query_id AND q.workspace_id=c.workspace_id AND q.status='current'
     WHERE c.active AND coalesce(c.daily_until,c.auto_until)>now() AND c.coverage_verified
       AND (g.id IS NOT NULL OR (c.auto_actor IS NOT NULL AND q.cadence IN ('weekly','monthly')))
-      AND NOT EXISTS (SELECT 1 FROM signal_connector_runs r WHERE r.query_id=q.id AND
+      AND NOT EXISTS (SELECT 1 FROM signal_connector_runs r WHERE r.query_id=q.id AND (r.repair_of IS NULL OR c.daily_grant IS NULL) AND
         (r.status NOT IN ('accepted','empty','partial','failed')
           OR (c.daily_grant IS NOT NULL AND ${dailyCooldown})
           OR (c.daily_grant IS NULL AND r.commanded_at>now()-CASE
@@ -603,7 +607,7 @@ export async function scheduleConnectors(pool:Pick<Pool,"connect"|"query">) {
 }
 // Keep the work list private. Only the current adapter cursor crosses the
 // provider boundary. Ordinary runs retain their existing encoding.
-type Segment={term:number;cursor:string};
+type Segment={term:number;cursor:string;retryable?:boolean};
 type CaptureWork={current:string|null;pending:Segment[];gaps:Segment[];revisiting:boolean};
 const workPrefix="monid-work-v1:";
 function workOf(r:Run):CaptureWork {
@@ -629,6 +633,80 @@ function nextWork(r:Run,work:CaptureWork,next:string|null) {
   return {more:!!next,cursor:saveWork(work,next),term,delay};
 }
 
+export async function openConnectorGaps(db:PoolClient,workspace:string,revision:string){
+  const result=await db.query<Run & {network:string;query:string}>(`SELECT r.cursor_private,r.reason,r.source_step,r.daily_term,
+      r.daily_plan,r.from_at,r.until_at,c.project_ref network,q.query_text_private query
+    FROM signal_connector_runs r JOIN signal_connector_connections c ON c.id=r.connection_id AND c.workspace_id=r.workspace_id
+    JOIN signal_acquisition_query_versions q ON q.id=r.query_id AND q.workspace_id=r.workspace_id
+    WHERE r.workspace_id=$1 AND (r.source_revision_id=$2 OR (c.source_revision_id=$2 AND r.daily_plan IS NOT NULL))
+      AND r.repair_of IS NULL AND r.status='partial' AND r.reason IN ('incomplete','service_gap','format_fault')
+      AND NOT EXISTS(SELECT FROM signal_connector_runs done WHERE done.repair_of=r.id AND done.status IN ('accepted','empty'))
+    ORDER BY r.until_at DESC`,[workspace,revision]);
+  return result.rows.flatMap(r=>{
+    const work=workOf(r);
+    const terms=new Set([...work.pending,...work.gaps].map(g=>g.term));
+    if(!terms.size || r.reason!=="incomplete")terms.add(r.daily_term);
+    return [...terms].map(i=>({network:r.network,term:r.source_step?.term??r.daily_plan?.terms[i]??r.query,
+      from:r.from_at.toISOString(),until:r.until_at.toISOString()}));
+  });
+}
+
+// A sealed batch owns its pages permanently. Only unresolved, uncharged
+// cursors move to the continuation. Never run the whole window as a repair.
+function repairInput(r:Run) {
+  if(r.repair_of || r.status!=="partial") return null;
+  const work=workOf(r);
+  if(r.reason==="service_gap") return {cursor:r.cursor_private,term:r.daily_term};
+  if(r.reason!=="incomplete")return null;
+  const [first,...pending]=work.gaps.filter(g=>g.retryable===true);
+  if(!first)return null;
+  const gaps=work.gaps.filter(g=>!g.retryable);
+  return {cursor:saveWork({current:null,revisiting:true,pending,gaps},first.cursor),term:first.term};
+}
+
+async function createRepair(db:PoolClient,r:Run,a:Authority,manual=false) {
+  const part=repairInput(r);
+  requireFact(part && a.provider==="monid" && stillAuthorized(r,a) && !a.superseded);
+  if(r.source_step) {
+    const current=await db.query(`SELECT FROM signal_source_plans p, jsonb_array_elements(p.state->'channels') ch
+      WHERE p.workspace_id=$1 AND p.revision_id=$2 AND NOT p.state?'cancelled'
+      AND ch->>'network'=$3 AND ((ch->'versions'->-1->'terms') ? $4 OR EXISTS (
+        SELECT FROM jsonb_array_elements(ch->'pending') item WHERE item->>'term'=$4))`,
+      [r.workspace_id,r.source_revision_id,r.source_step.network,r.source_step.term]);
+    requireFact(current.rowCount);
+  }
+  const result=await db.query<{id:string}>(`INSERT INTO signal_connector_runs
+    (workspace_id,connection_id,query_id,actor_id,business_key,authority_hash,mode,from_at,until_at,partial,ceiling,
+     automatic,quoted_at,daily_grant,daily_plan,daily_term,source_revision_id,source_step,source_expiry,cursor_private,repair_of,reason)
+    SELECT workspace_id,connection_id,query_id,actor_id,$2,authority_hash,mode,from_at,until_at,partial,
+      CASE WHEN $5 THEN $6::bigint ELSE greatest(0,ceiling-coalesce((SELECT sum(coalesce(rc.micro_usd,att.micro_usd))
+        FROM signal_connector_attempts att LEFT JOIN signal_connector_receipts rc ON rc.attempt_id=att.id WHERE att.run_id=r.id),0)) END,
+      automatic,quoted_at,daily_grant,daily_plan,$3,source_revision_id,source_step,source_expiry,$4,id,
+      CASE WHEN reason='service_gap' THEN 'service' ELSE 'resume_segment' END
+    FROM signal_connector_runs r WHERE id=$1 AND repair_of IS NULL AND status='partial'
+    ON CONFLICT DO NOTHING RETURNING id`,[r.id,connectorDigest(["repair",r.id]),part.term,part.cursor,manual,a.tranche]);
+  return result.rows[0]?.id;
+}
+
+async function scheduleRepairs(pool:Pick<Pool,"connect"|"query">) {
+  const candidates=await pool.query<{id:string}>(`SELECT r.id FROM signal_connector_runs r
+    WHERE r.status='partial' AND r.repair_of IS NULL AND r.due_at<=now()
+      AND (r.reason='service_gap' OR (r.reason='incomplete' AND (r.automatic OR r.source_revision_id IS NOT NULL)))
+      AND NOT EXISTS (SELECT FROM signal_connector_runs child WHERE child.repair_of=r.id)
+    ORDER BY r.due_at LIMIT 30`);
+  for(const {id} of candidates.rows) {
+    await transaction(pool,async db=>{
+      const r=(await db.query<Run>(`UPDATE signal_connector_runs SET due_at=now()+interval '1 hour'
+        WHERE id=$1 AND status='partial' AND due_at<=now() RETURNING *`,[id])).rows[0];
+      if(!r || !repairInput(r)) return;
+      try {
+        const a=await authority(db,{workspace:r.workspace_id,actor:r.actor_id},r.query_id,r.mode,true,r.automatic,r.source_revision_id);
+        if(await businessFeature(db,"connectors",a.organization)) await createRepair(db,r,a);
+      } catch(error) { if(!(error instanceof ConnectorUnavailable))throw error; }
+    });
+  }
+}
+
 function inputOf(a:Authority,r:Run):ConnectorInput {
   const step=r.source_step;
   const language=a.provider==="monid" ? samplingLanguage(a.markets,step?.language??r.daily_plan?.language??"") : "";
@@ -645,6 +723,19 @@ function inputOf(a:Authority,r:Run):ConnectorInput {
     fingerprint:a.fingerprint,enterprise:a.enterprise,axis:a.provider!=="monid" && a.enterprise && r.mode==="incremental"?"collectedAt":"publishedAt",
     cursor:workOf(r).current,from:r.from_at.toISOString(),until:r.until_at.toISOString(),publishedFrom:r.daily_grant?r.from_at.toISOString():a.start.toISOString(),
     publishedUntil:r.daily_grant?r.until_at.toISOString():new Date(Math.min(+r.until_at,+a.end)).toISOString()};
+}
+
+// Look only at consecutive paid responses on this account, workspace and network.
+async function formatBlocked(db:PoolClient,r:Run) {
+  return (await db.query(`SELECT FROM (
+    SELECT rc.outcome FROM signal_connector_connections own
+    JOIN signal_connector_connections c ON c.workspace_id=own.workspace_id AND c.account_id=own.account_id AND c.project_ref=own.project_ref
+    JOIN signal_connector_runs runs ON runs.connection_id=c.id AND runs.workspace_id=c.workspace_id
+    JOIN signal_connector_attempts a ON a.run_id=runs.id
+    JOIN signal_connector_receipts rc ON rc.attempt_id=a.id
+    WHERE own.workspace_id=$1 AND own.id=$2 AND rc.micro_usd>0 AND rc.received_at>now()-interval '1 day'
+    ORDER BY a.sent_at DESC LIMIT 2
+  ) last HAVING count(*)=2 AND bool_and(outcome='format_fault')`,[r.workspace_id,r.connection_id])).rowCount===1;
 }
 
 export async function reserveConnector(pool:Pick<Pool,"connect"|"query">,job:ConnectorJob,adapters:ConnectorRegistry) {
@@ -754,6 +845,7 @@ export async function reserveConnector(pool:Pick<Pool,"connect"|"query">,job:Con
       input.recoveryExhausted=r.failures>=recoveryLimit;
       return dispatch(r.lease,previous.micro_usd);
     }
+    if(a.provider==="monid" && await formatBlocked(db,r)) return stop("waiting","format_fault",3600);
     const price=adapter.reserveMicroUsd?.(input)??a.price;
     if(a.provider==="monid" && BigInt(price)<=0) return stop("failed","tariff");
     if(Number(used.recent)>=(a.provider==="monid"?a.window_limit:Math.min(a.window_limit,a.enterprise?20:100))) return stop("waiting","rate",900);
@@ -787,6 +879,16 @@ export async function settleConnector(pool:Pick<Pool,"connect"|"query">,held:Res
       await db.query(`UPDATE signal_connector_runs SET status=$2,reason=$3,failures=$5,
         due_at=now()+$4*interval '1 second',generation=generation+1 WHERE id=$1`,[r.id,status,reason,seconds,failures]);
     };
+    const closeWithGap=async(reason:string)=>{
+      if(!r.page)return stop("failed",reason==="incomplete"?"provider_exhausted":reason);
+      let current:Authority;
+      try{current=await authority(db,scope,r.query_id,r.mode,true,r.automatic,r.source_revision_id,r);}
+      catch(error){if(error instanceof ConnectorUnavailable)return stop("failed","authority");throw error;}
+      if(!stillAuthorized(r,current))return stop("failed","authority");
+      await db.query(`UPDATE signal_connector_runs SET status='importing',reason=$2,lease=NULL,lease_until=NULL,
+        generation=generation+1,due_at=now() WHERE id=$1`,[r.id,reason]);
+      await finishCapture(db,{...r,page:r.page-1,reason},current,adapter.adapter);
+    };
     const work=workOf(r);
     const unavailable=adapter.provider==="monid" && "error" in result &&
       (result.error==="missing_run" || result.error==="uncertain" && (r.recovery_cursor!==null || result.terminal));
@@ -812,7 +914,8 @@ export async function settleConnector(pool:Pick<Pool,"connect"|"query">,held:Res
     if(adapter.provider==="monid" && (actual===undefined || !/^\d+$/.test(actual)))
       return stop("reconciliation_required","missing_cost");
     const charged=actual??(page?held.price:"0");
-    const outcome=connectorReceiptOutcome("error" in result?result.error:page?.outcome??"received",charged,held.price);
+    const malformed="error" in result && result.error==="uncertain" && result.terminal && charged!=="0";
+    const outcome=connectorReceiptOutcome(malformed?"format_fault":"error" in result?result.error:page?.outcome??"received",charged,held.price);
     const over=outcome==="over_reservation";
     if(unpriced) await db.query(`INSERT INTO signal_connector_receipts(attempt_id,outcome,requests,deliveries,bytes,micro_usd)
       SELECT id,'reserved_maximum',requests,deliveries,bytes,micro_usd FROM signal_connector_attempts WHERE id=$1`,[token]);
@@ -820,10 +923,16 @@ export async function settleConnector(pool:Pick<Pool,"connect"|"query">,held:Res
       VALUES($1,$2,$3,$4,$5,$6,$7)`,[token,held.input.replay?"reused_page":outcome,rate||localRejection||held.input.replay?0:1,held.input.replay?0:page?.delivered??0,page?.bytes??0,charged,page?.skipped??0]);
     if(r.recovery_cursor) await db.query("UPDATE signal_connector_runs SET recovery_cursor=NULL WHERE id=$1",[r.id]);
     if(!page && over) return stop("reconciliation_required","over_reservation");
+    if(malformed && await formatBlocked(db,r)) return closeWithGap("format_fault");
     if ("error" in result && result.error==="service" && adapter.provider==="monid") {
       // Only a confirmed free authorization failure can be sent again. A
       // failed credential is not evidence against a candidate search.
-      if (charged!=="0" || r.failures>=3) return stop("reconciliation_required","service");
+      if(charged!=="0") return closeWithGap("incomplete");
+      if(r.failures>=3){
+        if(!r.repair_of && !r.source_step?.probe && !r.page)return stop("partial","service_gap");
+        if(r.page && !r.repair_of) return closeWithGap("service_gap");
+        return stop("waiting","service",3600,3);
+      }
       return stop("waiting","service",[60,300,1800][r.failures]);
     }
     if(unavailable || (!page && adapter.provider==="monid" && "error" in result && (result.error==="exhausted" || result.error==="rejected") && !localRejection)) {
@@ -840,7 +949,7 @@ export async function settleConnector(pool:Pick<Pool,"connect"|"query">,held:Res
       }
       if(!current.superseded && adapter.splitCursor) {
         const split=adapter.splitCursor(held.input);
-        const segment={term:r.daily_term,cursor:split.deferred};
+        const segment={term:r.daily_term,cursor:split.deferred,retryable:"error" in result && result.error==="exhausted" && charged==="0"};
         const siblings=split.next || (r.daily_plan && r.daily_term+1<r.daily_plan.terms.length);
         // Defer only a confirmed free failure. Even when all later requests
         // succeed, an unresolved or charged failure keeps the window partial.
@@ -853,7 +962,7 @@ export async function settleConnector(pool:Pick<Pool,"connect"|"query">,held:Res
         if(next.more) return stop("waiting",next.delay?"resume_segment":"next_segment",next.delay,0);
       }
       if(!r.page) return stop("failed","provider_exhausted");
-      await db.query(`UPDATE signal_connector_runs SET status='importing',reason='incomplete',
+      await db.query(`UPDATE signal_connector_runs SET status='importing',reason='incomplete',due_at=now(),
         lease=NULL,lease_until=NULL,generation=generation+1 WHERE id=$1`,[r.id]);
       await finishCapture(db,{...r,page:r.page-1,reason:"incomplete"},current,adapter.adapter);
       return;
@@ -892,13 +1001,13 @@ export async function settleConnector(pool:Pick<Pool,"connect"|"query">,held:Res
       await db.query(`UPDATE signal_connector_pages SET source_request=$2,source_archive=$3
         WHERE attempt_id=$1 AND workspace_id=$4`,[token,request,page.archive,scope.workspace]);
     }
-    const {more,cursor,term,delay}=a.superseded ? {more:false,cursor:null,term:r.daily_term,delay:0} : nextWork(r,work,next);
-    const reason=delay?"resume_segment":!more && work.gaps.length?"incomplete":null;
+    const {more,cursor,term,delay}=a.superseded ? {more:false,cursor:saveWork(work,page.cursor),term:r.daily_term,delay:0} : nextWork(r,work,next);
+    const reason=delay?"resume_segment":!more && (work.gaps.length || work.pending.length || (a.superseded && work.revisiting && page.cursor))?"incomplete":null;
     await db.query(`UPDATE signal_connector_runs SET page=page+1,daily_term=$4,cursor_private=$2,lease=NULL,lease_until=NULL,reason=$5,
       failures=0,generation=generation+1,due_at=now()+$6*interval '1 second',status=$3 WHERE id=$1`,
       [r.id,cursor,more?(delay?"waiting":"queued"):"importing",term,reason,delay]);
     if(over && more) return stop("paused_budget","over_reservation");
-    if(!a.superseded && reason!=="incomplete" && r.source_step?.probe && (r.page===0 || (a.project==="maps" && r.page===1))){
+    if(!r.repair_of && !a.superseded && reason!=="incomplete" && r.source_step?.probe && (r.page===0 || (a.project==="maps" && r.page===1))){
       // Places are parents, so take the first page of reviews as the sample.
       if(a.project==="maps" && !r.page && next)return;
       const summary=await probeSummary(db,r,page.rows);
@@ -917,7 +1026,7 @@ async function finishCapture(db:PoolClient,r:Run,a:Authority,adapter:string) {
     WHERE workspace_id=$1 AND run_id=$2 AND expires_at>now() ORDER BY page`,[r.workspace_id,r.id])).rows;
   requireFact(pages.length===r.page+1 && pages.every((p,i)=>p.page===i && p.size!==null));
   if(!pages.some(p=>p.row_count>0)) {
-    await db.query("UPDATE signal_connector_runs SET status=$2 WHERE id=$1",[r.id,r.reason==="incomplete"?"partial":"empty"]);
+    await db.query("UPDATE signal_connector_runs SET status=$2 WHERE id=$1",[r.id,r.reason==="incomplete" || r.reason==="service_gap" || r.reason==="format_fault"?"partial":"empty"]);
     return;
   }
   const size=pages.reduce((n,p)=>n+p.size,0);

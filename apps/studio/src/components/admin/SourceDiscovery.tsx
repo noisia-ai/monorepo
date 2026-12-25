@@ -162,6 +162,9 @@ export function SourceDiscovery({ workspace, timezone }: { workspace: string; ti
                   </UiProperty>
                 ))}
               </UiProperties>
+              {view.gaps?.filter(g=>g.network===c.network).map((g,i)=>(
+                <UiMessage key={i}>{t("incomplete")+" · "+g.term+" · "+date.format(new Date(g.from))+" – "+date.format(new Date(g.until))}</UiMessage>
+              ))}
               {counts.length ? (
                 <UiDisclosure title={t("daily")}>
                   <UiProperties>

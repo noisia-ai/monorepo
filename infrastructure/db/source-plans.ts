@@ -5,7 +5,7 @@ import type { Pool, PoolClient } from "pg";
 import { approvedSourceContext, recordSourcePreparation } from "./agent-sources";
 import { businessFeature } from "./noisia-features";
 import { defaultEnabled } from "./feature-keys";
-import { ConnectorUnavailable, queueSourceStep, releaseSourceProbe } from "./signal-connectors";
+import { ConnectorUnavailable, openConnectorGaps, queueSourceStep, releaseSourceProbe } from "./signal-connectors";
 import {
   catalog,
   collection,
@@ -634,6 +634,7 @@ function networkProgress(connected:boolean, count:number, current?:Activity) {
   if(!current) return "collecting";
   const {status,reason,retry,duplicates}=current;
   if(status==="reconciliation_required") return "review";
+  if(reason==="format_fault") return "formatFault";
   if(reason==="recover") return "recover";
   if(status==="paused_budget") return "paused";
   if(status==="partial" || reason==="incomplete") return "partial";
@@ -750,6 +751,7 @@ export async function sourcePanel(pool: Database, workspace: string, actor: stri
           return {network,connected,versions,comments,pending,progress,incomplete};
         }),
         windows: state.windows,
+        gaps: await openConnectorGaps(db,workspace,row.revision_id),
         daily,
         runs,
       },

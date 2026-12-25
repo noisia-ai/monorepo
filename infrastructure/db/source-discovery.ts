@@ -273,6 +273,7 @@ export function nextSteps(plan: Plan, runs: Capture[]) {
       (prior.step.probe === "candidate" && (prior.step.version !== c.versions.length ||
         !c.pending.some(item => item.term === prior.step.term))) ||
       (prior.step.retry ?? 0) >= 3 ||
+      prior.reason === "format_fault" ||
       prior.reason === "provider_exhausted" ||
       prior.reason === "authority" ||
       prior.reason === "closed" ||

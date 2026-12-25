@@ -24,3 +24,19 @@ El primer periodo del recorrido descubría etiquetas antes de clasificar la prim
 ## Resultado y retrospectiva
 
 Para reproducir, ejecutar las suites de CI de conectores y continuidad en la base sintética, las pruebas de source-discovery, monid y journey-source-history, y el recorrido de Chromium y WebKit con scripts/journey/run.sh. Verificar que la página pagada se importa una vez, el primer término se retoma después de los otros dos, Facebook retoma sólo la semana omitida y el candidato rechazado por idioma o foco no genera reserva. La evidencia por ejecución y los límites observados quedan en la entrega local de A.16.
+
+## Revisión A.17 de #961
+
+### Progreso y comprobación
+
+Los seis escenarios fallaron antes de la corrección en PostgreSQL 17. Repetir la suite sintética de conectores con los escenarios cadence, authLong, weeklyGap, manualGap, inFlight y circuit. Los seis pasan, incluida la coexistencia de la ventana diaria y la recuperación de un término anterior. Continuidad y conectores suman 77 pruebas. Una búsqueda incompleta se sigue mostrando con fechas aunque la red ya esté trabajando.
+
+### Descubrimientos y decisiones
+
+La fecha hasta la que se intentó capturar permite programar lo nuevo. No demuestra cobertura. Un lote ya sellado tampoco admite agregar páginas. La migración 0413 conserva la exclusión entre corridas normales y permite una recuperación independiente por consulta y modo. Cada original admite una única continuación con vínculo dentro del mismo espacio y sin reabrir el lote. La solicitud manual usa la misma recuperación con una nueva autorización del equipo. La automática hereda los límites restantes.
+
+Se reintenta el servicio sin repetir una página cobrada. Dos respuestas consecutivas de formato inválido cobradas en la misma red, cuenta y espacio frenan nuevas compras durante 24 horas. Las lecturas de recibos existentes quedan disponibles. El reemplazo del plan conserva las páginas pagadas y marca el pendiente como incompleto.
+
+### Resultado y límites
+
+No se reconstruye un cursor ausente o sin evidencia de que se puede volver a pedir. Sólo se ensayó el esquema en PostgreSQL local desechable. La renovación de la licencia, los recibos perdidos y el desglose por término continúan en la rama siguiente de A.17.
