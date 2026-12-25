@@ -217,6 +217,15 @@ test("A15 | visibility from the new import to the authorized dashboard",{
       }
       const batch=randomUUID();
       await load(batch,n,100);
+      // A metadata refresh can finish between two daily imports. It must
+      // update the manifest and the facts, without reopening old text.
+      const edited=await q(`WITH touched AS (
+        UPDATE pg_temp.mentions SET language='es',country='ES'
+        WHERE id IN (SELECT md5(i::text)::uuid FROM generate_series(1,718) i)
+        RETURNING workspace_id,id
+      ) INSERT INTO pg_temp.signal_root_changes
+        SELECT workspace_id,id,'mention',$1::xid8 FROM touched`,[await laterWriterXid()]);
+      assert.equal(edited.rowCount,718);
       await q("INSERT INTO signal_root_changes SELECT workspace_id,mention_id,'mention',$2::xid8 FROM signal_mention_import_memberships WHERE import_batch_id=$1",[batch,await laterWriterXid()]);
       mark("import");
       const resolved=await snapshot(prep);
@@ -267,6 +276,8 @@ test("A15 | visibility from the new import to the authorized dashboard",{
       const total=Math.round(performance.now()-start);
       console.log("A15 delivery total",JSON.stringify({n,total,stages}));
       assert.equal(visible.current.mentions,n+100);
+      const refreshed=await q("SELECT count(*)::int n FROM pg_temp.signal_topic_facts WHERE lang='es' AND country='ES'");
+      assert.equal(refreshed.rows[0].n,718);
       if(n===100000)assert.ok(total<300000);
       await assert.rejects(readTopicsDashboard({...args,actor_user_id:actors.foreignAdmin}),/forbidden/);
       await q("DELETE FROM pg_temp.signal_topic_fact_states");
