@@ -133,6 +133,10 @@ export const SIGNAL_AUTOMATIC_PROCESSING_CANDIDATES_SQL_V1 = `SELECT selection.w
       AND ${appendCovers("head","chosen.input_revision")}
       AND EXISTS(SELECT FROM signal_automatic_processing_steps e WHERE e.workspace_id=head.workspace_id
         AND e.step='extension' AND e.target=chosen.input_revision::text AND e.outcome='requested')
+      -- Discovery can have finished the selected map via a cycle instead
+      -- of a standalone pass. Do not pin that revision forever.
+      AND NOT EXISTS(SELECT FROM signal_listening_cycles cycle WHERE cycle.workspace_id=head.workspace_id
+        AND cycle.base_map_id=chosen.id AND cycle.status='completed')
       AND NOT EXISTS(SELECT FROM signal_listening_runs l WHERE l.workspace_id=head.workspace_id
         AND l.kind='listening' AND l.plan->>'map_id'=chosen.id::text)
       AND NOT EXISTS(SELECT FROM signal_automatic_processing_steps l WHERE l.workspace_id=head.workspace_id

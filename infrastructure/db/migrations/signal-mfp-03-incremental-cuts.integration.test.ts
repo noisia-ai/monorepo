@@ -28,6 +28,7 @@ test("A15 | continuous loads finish the sealed revision, publish its listening, 
         NULL::timestamptz policy_valid_until,now() completed_at FROM ids;
       CREATE TEMP TABLE signal_workspace_features AS SELECT w workspace_id,'mass_labeling' feature FROM ids;
       CREATE TEMP TABLE signal_mass_labeling_extension_requests(workspace_id uuid,input_revision bigint,status text);
+      CREATE TEMP TABLE signal_listening_cycles(workspace_id uuid,base_map_id uuid,status text);
       CREATE TEMP TABLE signal_listening_runs(workspace_id uuid,kind text,plan jsonb);
     `);
     const next=async()=> (await q(candidates,[4])).rows.map(r=>[r.input_revision,r.load_waits]);
@@ -41,6 +42,9 @@ test("A15 | continuous loads finish the sealed revision, publish its listening, 
       UPDATE signal_mass_labeling_selections SET map_id=(SELECT child FROM ids);
       INSERT INTO signal_automatic_processing_steps SELECT w,'extension','2',gen_random_uuid(),'requested',gen_random_uuid() FROM ids`);
     assert.deepEqual(await next(),[["2",false]],"finish listening for the selected child");
+    await q("INSERT INTO signal_listening_cycles SELECT w,child,'completed' FROM ids");
+    assert.deepEqual(await next(),[["9",true]],"a completed cycle also finishes the selected child");
+    await q("DELETE FROM pg_temp.signal_listening_cycles");
     await q("INSERT INTO signal_listening_runs SELECT w,'listening',jsonb_build_object('map_id',child) FROM ids");
     assert.deepEqual(await next(),[["9",true]]);
     await q("UPDATE signal_corpus_preparation_runs SET policy_valid_until=now()-interval '1 day'");

@@ -174,8 +174,8 @@ test("A15 | visibility from the new import to the authorized dashboard",{
         await q(`INSERT INTO signal_listening_answers
           SELECT workspace_id,root_id,10,decode(substr(input_digest,8),'hex'),0.9,NULL,NULL
           FROM signal_mass_labeling_items WHERE map_id='${map}' AND ordinal<=${limit};
-          INSERT INTO signal_mass_labeling_root_segments(workspace_id,map_id,root_id,hashtag_only)
-            SELECT workspace_id,map_id,root_id,false FROM signal_mass_labeling_items WHERE map_id='${map}';`);
+          INSERT INTO signal_mass_labeling_root_segments(workspace_id,map_id,root_id,hashtag_only,candidate_count)
+            SELECT workspace_id,map_id,root_id,false,jsonb_array_length(candidates) FROM signal_mass_labeling_items WHERE map_id='${map}';`);
       };
       const attributes=(map_id:string)=>refreshSignalMentionAttributesV1({database,workspace_id:w,map_id,
         parts:{sources:async()=>({workspace_id:w,map_id,market:null,pages:{},pages_study_id:null,
