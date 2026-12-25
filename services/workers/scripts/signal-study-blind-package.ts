@@ -96,8 +96,8 @@ try {
   // Outside the cut by what the study kept as its scope (its own lexicon, or the brand's widened with the topics of the
   // category), or by the brand's lexicon when it kept none. A post already drawn is not drawn again.
   const ownLexicon = signalStudyCutIsScopedV1(study.cut);
-  const outside = (await pool.query<{ root_id: string; text: string }>(`SELECT item.root_id,item.text FROM signal_mass_labeling_items item
-    JOIN signal_mass_labeling_root_segments segment ON segment.map_id=item.map_id AND segment.root_id=item.root_id AND NOT segment.hashtag_only
+  const outside = (await pool.query<{ root_id: string; text: string }>(`SELECT item.root_id,item.text FROM signal_map_items_v1 item
+    JOIN signal_map_segments_v1 segment ON segment.map_id=item.map_id AND segment.root_id=item.root_id AND NOT segment.hashtag_only
     JOIN signal_listening_answers voice ON voice.question_id=$3::bigint AND voice.root_id=item.root_id AND voice.workspace_id=item.workspace_id
       AND voice.choice=$5 AND voice.input_sha=decode(substr(item.input_digest,8),'hex')
     JOIN signal_listening_answers promotion ON promotion.question_id=$4::bigint AND promotion.root_id=item.root_id AND promotion.workspace_id=item.workspace_id

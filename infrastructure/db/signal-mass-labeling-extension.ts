@@ -1,3 +1,5 @@
+import { appendCovers } from "./signal-append-cut";
+import { provedAppend } from "./signal-extension-append";
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import { signalWorkspaceEmbeddingDigestV1 as digest } from "@noisia/query-engine";
@@ -89,19 +91,19 @@ export async function latestMassLabelingFamilyMapIdV1(client: Client, args: { wo
 }
 /** What the corpus holds today ($2, its preparation) against what a map holds ($3): kept as they are, changed, gone, new. */
 const COUNTS = `WITH now AS (
-    SELECT root_id,fingerprint FROM signal_corpus_preparation_items WHERE workspace_id=$1 AND run_id=$2 AND disposition='eligible'),
-  old AS (SELECT root_id,root_fingerprint FROM signal_mass_labeling_items WHERE workspace_id=$1 AND map_id=$3)
+    SELECT root_id,fingerprint FROM signal_corpus_manifest_v1 WHERE workspace_id=$1 AND run_id=$2 AND disposition='eligible'),
+  old AS (SELECT root_id,root_fingerprint FROM signal_map_items_v1 WHERE workspace_id=$1 AND map_id=$3)
   SELECT (count(*) FILTER (WHERE old.root_id IS NOT NULL AND now.root_id IS NOT NULL AND now.fingerprint=old.root_fingerprint))::int copied,
     (count(*) FILTER (WHERE old.root_id IS NOT NULL AND now.root_id IS NOT NULL AND now.fingerprint<>old.root_fingerprint))::int changed,
     (count(*) FILTER (WHERE now.root_id IS NULL))::int retired,(count(*) FILTER (WHERE old.root_id IS NULL))::int fresh
   FROM now FULL JOIN old USING(root_id)`;
 /** What the mentions that are kept bring with them from that map: results that did not end in an error, and answers about an interest. */
 const CARRY = `WITH kept AS (
-    SELECT old.root_id FROM signal_mass_labeling_items old
-    JOIN signal_corpus_preparation_items now ON now.workspace_id=old.workspace_id AND now.run_id=$2 AND now.root_id=old.root_id
+    SELECT old.root_id FROM signal_map_items_v1 old
+    JOIN signal_corpus_manifest_v1 now ON now.workspace_id=old.workspace_id AND now.run_id=$2 AND now.root_id=old.root_id
       AND now.disposition='eligible' AND now.fingerprint=old.root_fingerprint
     WHERE old.workspace_id=$1 AND old.map_id=$3)
-  SELECT (SELECT count(*) FROM kept JOIN signal_mass_labeling_results result ON result.map_id=$3 AND result.root_id=kept.root_id
+  SELECT (SELECT count(*) FROM kept JOIN signal_map_results_v1 result ON result.map_id=$3 AND result.root_id=kept.root_id
       AND result.status<>'error')::int results,
     (SELECT count(*) FROM kept JOIN signal_mass_labeling_study_interest_results stored ON stored.workspace_id=$1 AND stored.map_id=$3
       AND stored.root_id=kept.root_id)::int interests`;
@@ -143,7 +145,7 @@ export async function previewMassLabelingExtensionV1(client: Client, args: { wor
   const counts = (await client.query<{ copied: number; changed: number; retired: number; fresh: number }>(COUNTS, [args.workspace_id, row.preparation_id, args.map_id])).rows[0]!;
   const carry = (await client.query<{ results: number }>(CARRY, [args.workspace_id, row.preparation_id, args.map_id])).rows[0]!;
   const size = (await client.query<{ average: number | null }>(`SELECT avg(length(text)+length(candidates::text))::float8 average FROM (
-      SELECT text,candidates FROM signal_mass_labeling_items WHERE workspace_id=$1 AND map_id=$2 ORDER BY ordinal LIMIT 2000) sample`, [args.workspace_id, args.map_id])).rows[0]?.average ?? 0;
+      SELECT text,candidates FROM signal_map_items_v1 WHERE workspace_id=$1 AND map_id=$2 ORDER BY ordinal LIMIT 2000) sample`, [args.workspace_id, args.map_id])).rows[0]?.average ?? 0;
   const pending = counts.fresh + counts.changed + (counts.copied - carry.results);
   return { input_revision: row.input_revision, prepared: true, copied: counts.copied, new: counts.fresh, changed: counts.changed, retired: counts.retired,
     pending, pending_characters: Math.ceil(pending * size) };
@@ -153,7 +155,7 @@ export async function previewMassLabelingExtensionV1(client: Client, args: { wor
  * Extends the brand's map (the last one of the family of the map it listens on) to the revision its corpus has today.
  * Asking again for the same revision finds the extension already made. Refused while a pass or a loop of the listening is asking: they read the map they began on.
  */
-export async function extendMassLabelingMapV1(args: { database: LabelingDatabaseV1; workspace_id: string; actor_user_id: string; copy_page?: number;
+export async function extendMassLabelingMapV1(args: { target_revision?:string; database: LabelingDatabaseV1; workspace_id: string; actor_user_id: string; copy_page?: number;
   /** The parts that read the brand's context and that give each new mention its closest topics. They are the first
    * map's own; a test passes others in their place. */
   parts?: { context?: (client: Client, workspace_id: string) => Promise<{ digest: string }>;
@@ -188,6 +190,12 @@ export async function extendMassLabelingMapV1(args: { database: LabelingDatabase
     const state = (await client.query<{ input_revision: string }>("SELECT input_revision::text FROM signal_corpus_preparation_input_state WHERE workspace_id=$1",
       [args.workspace_id])).rows[0];
     if (!state) fail("mass_labeling_extension_corpus_required");
+    if(args.target_revision && state.input_revision!==args.target_revision){
+      const valid=await client.query(`SELECT FROM signal_corpus_preparation_input_state s WHERE workspace_id=$1
+        AND ${appendCovers("s","$2::bigint")}`, [args.workspace_id,args.target_revision]);
+      if(!valid.rows.length)fail("mass_labeling_extension_preparation_required");
+      state.input_revision=args.target_revision;
+    }
     const family_map_id = parent.family_map_id ?? parent.id;
     // Asked again for a load that already has its extension (and the brand is not on it yet): that one is the answer.
     if (parent.id !== chosen.id && parent.extends_map_id && parent.extension && BigInt(parent.input_revision) === BigInt(state.input_revision))
@@ -208,11 +216,23 @@ export async function extendMassLabelingMapV1(args: { database: LabelingDatabase
       : (await client.query<MapRow>(`SELECT ${MAP} FROM signal_mass_labeling_maps WHERE workspace_id=$1 AND id=$2`, [args.workspace_id, family_map_id])).rows[0];
     if (!family) fail("mass_labeling_extension_family_invalid");
     // What the corpus holds today against what the map it extends holds.
-    const counts = (await client.query<{ copied: number; changed: number; retired: number; fresh: number }>(COUNTS, [args.workspace_id, preparation.id, parent.id])).rows[0]!;
+    const layered=(await client.query("SELECT 1 FROM signal_map_layers WHERE workspace_id=$1 AND map_id=$2",
+      [args.workspace_id,parent.id])).rows.length>0;
+    const fresh=await provedAppend(client,args.workspace_id,parent.id,preparation.id);
+    const counts = fresh ? {copied:parent.root_count,changed:0,retired:0,fresh:fresh.length} : (await client.query<{ copied: number; changed: number; retired: number; fresh: number }>(COUNTS, [args.workspace_id, preparation.id, parent.id])).rows[0]!;
     const asked = counts.fresh + counts.changed, root_count = counts.copied + asked;
     if (root_count < 1) fail("mass_labeling_extension_corpus_required");
     // What the mentions that are kept bring with them from the map it extends.
-    const carry = (await client.query<{ results: number; interests: number }>(CARRY, [args.workspace_id, preparation.id, parent.id])).rows[0]!;
+    const carry = fresh ? (await client.query<{results:number;interests:number}>(`SELECT
+      CASE WHEN EXISTS(SELECT FROM signal_map_receipt_seals WHERE workspace_id=$1 AND map_id=$2) THEN m.root_count
+      ELSE (SELECT count(*)::int FROM signal_mass_labeling_results r
+        WHERE r.workspace_id=$1 AND r.map_id=$2 AND r.status<>'error' AND (l.head IS NULL OR NOT r.inherited))
+        + CASE WHEN l.head IS NULL THEN 0 ELSE m.root_count-l.head END END results,
+      (SELECT count(*)::int FROM signal_mass_labeling_study_interest_results WHERE workspace_id=$1 AND map_id=$2) interests
+      FROM signal_mass_labeling_maps m LEFT JOIN signal_map_layers l ON l.map_id=m.id
+      WHERE m.workspace_id=$1 AND m.id=$2`,
+      [args.workspace_id,parent.id])).rows[0]! :
+      (await client.query<{ results: number; interests: number }>(CARRY, [args.workspace_id, preparation.id, parent.id])).rows[0]!;
     // What the brand says of itself and of the others it is told apart from (names, aliases, how to tell them apart) is
     // what its mentions were classified under. A map made under other words is not the map of today, and its
     // classification is not carried as if it were: the map is made again, as it is without a new load.
@@ -237,6 +257,9 @@ export async function extendMassLabelingMapV1(args: { database: LabelingDatabase
       SELECT workspace_id,$3,topic_key,definition_digest,group_ids,centroid FROM signal_mass_labeling_topics WHERE workspace_id=$1 AND map_id=$2`,
       [args.workspace_id, parent.id, map_id]);
     if (asked > 0) {
+      // provedAppend enumerated these exact physical additions. Only a
+      // reconciliation after a correction needs to expand prior manifests.
+      const inputs=fresh?"signal_corpus_preparation_items":"signal_corpus_manifest_v1";
       // The mentions the load brought, and the ones whose text changed: each chunk with its vector, as the first map
       // read them, and the same statements that gave every mention of the first map its closest topics.
       await client.query("DROP TABLE IF EXISTS pg_temp.mass_chunks,pg_temp.mass_assignments,pg_temp.mass_scores,pg_temp.mass_topic_vectors,pg_temp.mass_map_items,pg_temp.mass_map_roots,pg_temp.mass_batch_chunks,pg_temp.mass_root_vectors,pg_temp.mass_candidate_catalog");
@@ -244,26 +267,26 @@ export async function extendMassLabelingMapV1(args: { database: LabelingDatabase
         SELECT item.root_id,item.fingerprint,asset.full_text,(chunk.ordinality-1)::int chunk_index,
           chunk.value->>'sha256' chunk_sha256,(chunk.value->>'start')::int start_offset,(chunk.value->>'end')::int end_offset,
           cache.embedding
-        FROM signal_corpus_preparation_items item
+        FROM ${inputs} item
         JOIN signal_corpus_text_assets asset ON asset.workspace_id=item.workspace_id AND asset.text_sha256=item.asset_sha256
           AND asset.chunk_policy_version=item.chunk_policy_version
         CROSS JOIN LATERAL jsonb_array_elements(asset.chunks->'chunks') WITH ORDINALITY chunk
         JOIN signal_workspace_chunk_embeddings cache ON cache.workspace_id=item.workspace_id
           AND cache.config_digest=$3 AND cache.chunk_sha256=chunk.value->>'sha256'
         WHERE item.workspace_id=$1 AND item.run_id=$2 AND item.disposition='eligible'
-          AND NOT EXISTS(SELECT 1 FROM signal_mass_labeling_items old WHERE old.workspace_id=$1 AND old.map_id=$4
-            AND old.root_id=item.root_id AND old.root_fingerprint=item.fingerprint)`,
-        [args.workspace_id, preparation.id, parent.embedding_config_digest, parent.id]);
+          ${fresh?"AND item.root_id=ANY($4::uuid[])":`AND NOT EXISTS(SELECT 1 FROM signal_map_items_v1 old WHERE old.workspace_id=$1 AND old.map_id=$4
+            AND old.root_id=item.root_id AND old.root_fingerprint=item.fingerprint)`}`,
+        [args.workspace_id, preparation.id, parent.embedding_config_digest, fresh??parent.id]);
       await client.query("CREATE UNIQUE INDEX mass_chunks_root ON mass_chunks(root_id,chunk_index)");
       // Every chunk of every one of them has its vector, or the map is not extended: a mention without one would be
       // left out without anybody knowing.
       const expected = (await client.query<{ chunks: number }>(`SELECT COALESCE(sum(jsonb_array_length(asset.chunks->'chunks')),0)::int chunks
-        FROM signal_corpus_preparation_items item
+        FROM ${inputs} item
         JOIN signal_corpus_text_assets asset ON asset.workspace_id=item.workspace_id AND asset.text_sha256=item.asset_sha256
           AND asset.chunk_policy_version=item.chunk_policy_version
         WHERE item.workspace_id=$1 AND item.run_id=$2 AND item.disposition='eligible'
-          AND NOT EXISTS(SELECT 1 FROM signal_mass_labeling_items old WHERE old.workspace_id=$1 AND old.map_id=$3
-            AND old.root_id=item.root_id AND old.root_fingerprint=item.fingerprint)`, [args.workspace_id, preparation.id, parent.id])).rows[0]!.chunks;
+          ${fresh?"AND item.root_id=ANY($3::uuid[])":`AND NOT EXISTS(SELECT 1 FROM signal_map_items_v1 old WHERE old.workspace_id=$1 AND old.map_id=$3
+            AND old.root_id=item.root_id AND old.root_fingerprint=item.fingerprint)`}`, [args.workspace_id, preparation.id, fresh??parent.id])).rows[0]!.chunks;
       const held = (await client.query<{ chunks: number; roots: number }>("SELECT count(*)::int chunks,count(DISTINCT root_id)::int roots FROM mass_chunks")).rows[0]!;
       if (held.roots !== asked || held.chunks !== expected) fail("mass_labeling_vectors_incomplete");
       await client.query("ANALYZE mass_chunks");
@@ -271,32 +294,53 @@ export async function extendMassLabelingMapV1(args: { database: LabelingDatabase
       // They take the first places of the map, and their digest carries the family's: the next extension keeps it.
       await write(client, { workspace_id: args.workspace_id, map_id, catalog: parent.catalog, map_digest: family.map_digest, expected_roots: asked });
     }
+    // Only an exact additive manifest over a fully settled predecessor
+    // can share responses. Partial runs, interest receipts, changed roots
+    // and withdrawals take the reconciler with all original row checks.
+    const shared=fresh && carry.results===parent.root_count && carry.interests===0 &&
+      (await client.query(`INSERT INTO signal_map_layers(workspace_id,map_id,head,sources)
+        SELECT m.workspace_id,m.id,$4::int,array_prepend(m.extends_map_id,coalesce(l.sources,'{}'::uuid[]))
+        FROM signal_mass_labeling_maps m
+        JOIN signal_corpus_preparation_runs a ON a.workspace_id=m.workspace_id AND a.id=m.preparation_run_id
+        JOIN signal_mass_labeling_maps p ON p.workspace_id=m.workspace_id AND p.id=m.extends_map_id
+        LEFT JOIN signal_map_layers l ON l.map_id=p.id AND l.workspace_id=p.workspace_id
+        WHERE m.workspace_id=$1 AND m.id=$2 AND m.extends_map_id=$3 AND a.manifest_sources[1]=p.preparation_run_id`,
+        [args.workspace_id,map_id,parent.id,asked])).rowCount===1;
     // The mentions the family already held, as they are, after them. In pages: the rows they bring with them (their
     // topics to be, their segment) are written by the table itself, statement by statement.
-    const last = (await client.query<{ last: number | null }>("SELECT max(ordinal)::int last FROM signal_mass_labeling_items WHERE workspace_id=$1 AND map_id=$2",
+    const reconcile=layered?layerCopy:familyCopySqlV1;
+    const last = shared ? 0 : (await client.query<{ last: number | null }>("SELECT max(ordinal)::int last FROM signal_map_items_v1 WHERE workspace_id=$1 AND map_id=$2",
       [args.workspace_id, parent.id])).rows[0]?.last ?? 0;
-    let copied = 0;
+    let copied = shared ? counts.copied : 0;
     for (let at = 0; at < last; at += page) {
-      copied += (await client.query(familyCopySqlV1.items,
-        [args.workspace_id, parent.id, map_id, preparation.id, at, asked, copied, page])).rowCount ?? 0;
+      // Preserve 0271's physical keys for overrides, receipts and historical
+      // readers. A proved append preserves the predecessor's exact ordering.
+      const batch=fresh ? await client.query(`INSERT INTO signal_mass_labeling_items(${ITEM_COLUMNS})
+        SELECT workspace_id,$3,root_id,ordinal+$5::int,input_digest,root_fingerprint,chunk_index,chunk_sha256,text,candidates
+        FROM signal_map_items_v1 WHERE workspace_id=$1 AND map_id=$2 AND ordinal>$4::int AND ordinal<=$4::int+$6::int`,
+        [args.workspace_id,parent.id,map_id,at,asked,page]) :
+        await client.query(reconcile.items,[args.workspace_id,parent.id,map_id,preparation.id,at,asked,copied,page]);
+      copied+=batch.rowCount??0;
     }
     if (copied !== counts.copied) fail("mass_labeling_extension_incomplete");
     await client.query("SET LOCAL lock_timeout='5s'");
-    await client.query("ANALYZE signal_mass_labeling_items (workspace_id,map_id,root_id,ordinal)");
+    if(!shared)await client.query("ANALYZE signal_mass_labeling_items (workspace_id,map_id,root_id,ordinal)");
     const written = (await client.query<{ items: number; last: number }>("SELECT count(*)::int items,COALESCE(max(ordinal),0)::int last FROM signal_mass_labeling_items WHERE workspace_id=$1 AND map_id=$2",
       [args.workspace_id, map_id])).rows[0]!;
-    if (written.items !== root_count || written.last !== root_count) fail("mass_labeling_extension_incomplete");
+    const expectedPhysical=shared?asked:root_count;
+    if (written.items !== expectedPhysical || written.last !== expectedPhysical) fail("mass_labeling_extension_incomplete");
     // What people corrected on a mention of the map goes with the mention.
     await client.query(`INSERT INTO signal_mass_labeling_overrides(workspace_id,map_id,root_id,topic_key,belongs,actor_user_id,decided_via,created_at)
       SELECT correction.workspace_id,$3,correction.root_id,correction.topic_key,correction.belongs,correction.actor_user_id,correction.decided_via,correction.created_at
       FROM signal_mass_labeling_overrides correction
-      JOIN signal_mass_labeling_items kept ON kept.workspace_id=correction.workspace_id AND kept.map_id=$3 AND kept.root_id=correction.root_id
-        AND kept.ordinal>$4
-      WHERE correction.workspace_id=$1 AND correction.map_id=$2 ORDER BY correction.created_at,correction.id`, [args.workspace_id, parent.id, map_id, asked]);
+      ${shared?"":`JOIN signal_map_items_v1 kept ON kept.workspace_id=correction.workspace_id AND kept.map_id=$3 AND kept.root_id=correction.root_id
+        AND kept.ordinal>$4`}
+      WHERE correction.workspace_id=$1 AND correction.map_id=$2 ORDER BY correction.created_at,correction.id`, [args.workspace_id, parent.id, map_id, ...(shared?[]:[asked])]);
     // The names of the topics in other languages are the catalog's, and the catalog is the same.
     await client.query(`INSERT INTO signal_mass_labeling_localizations(workspace_id,map_id,topic_key,localization,created_by_user_id,created_at)
       SELECT workspace_id,$3,topic_key,localization,created_by_user_id,created_at FROM signal_mass_labeling_localizations
       WHERE workspace_id=$1 AND map_id=$2`, [args.workspace_id, parent.id, map_id]);
+    if(shared)return { map_id, extends_map_id: parent.id, family_map_id, root_count, replayed: false, extension };
     // The classification of a copied mention goes with it: the result of the call that was paid for it, under the same
     // call and the same pass, and its answers about each interest of the study. Both tables check every row they take
     // (the call holds this result for this mention and this digest; the interest is one the study has), so a carried
@@ -308,12 +352,33 @@ export async function extendMassLabelingMapV1(args: { database: LabelingDatabase
       WHERE a.attname='inherited' AND NOT a.attisdropped AND (
         a.attrelid='public.signal_mass_labeling_results'::regclass AND g.tgname='mass_labeling_inherited_result_check'
         OR a.attrelid='public.signal_mass_labeling_study_interest_results'::regclass AND g.tgname='mass_labeling_inherited_interest_check')`)).rows[0]?.ready;
-    const copy=deployed?familyCopySqlV1:legacyCopy;
+    const copy=deployed?reconcile:legacyCopy;
     let carried = 0, interests = 0;
-    for (let at = 0; at < last; at += page) {
+    // For an exact append every settled result has a matching child item.
+    // Walk the result PK directly. The migrated statement guard still checks
+    // both items and the original receipt for every row. Return one cursor
+    // per page, never the old responses. Keep the join for reconciliations.
+    const direct=fresh && deployed;
+    if(direct) {
+      let cursor:string|null=null;
+      while(carried<carry.results) {
+        const moved:{n:number;last:string|null}=(await client.query(`WITH inherited_rows AS (
+          INSERT INTO signal_mass_labeling_results(workspace_id,map_id,root_id,run_id,call_id,status,probabilities,error_code,created_at,inherited)
+          SELECT workspace_id,$3,root_id,run_id,call_id,result.status,result.probabilities,error_code,created_at,true
+          FROM signal_map_results_v1 result WHERE workspace_id=$1 AND map_id=$2 AND status<>'error'
+            AND ($4::uuid IS NULL OR root_id>$4::uuid)
+          ORDER BY root_id LIMIT $5 RETURNING root_id
+        ) SELECT count(*)::int n,max(root_id::text COLLATE "C") last FROM inherited_rows`,
+          [args.workspace_id,parent.id,map_id,cursor,page])).rows[0]!;
+        if(!moved.n||!moved.last)fail("mass_labeling_extension_incomplete");
+        cursor=moved.last;
+        carried+=moved.n;
+      }
+    }
+    for (let at = 0; at < last && (!direct || carry.interests>0); at += page) {
       const range = [args.workspace_id, parent.id, map_id, at, page];
-      carried += (await client.query(copy.results, range)).rowCount ?? 0;
-      interests += (await client.query(copy.interests, range)).rowCount ?? 0;
+      if(!direct)carried += (await client.query(copy.results, range)).rowCount ?? 0;
+      if(carry.interests)interests += (await client.query(copy.interests, range)).rowCount ?? 0;
     }
     if (carried !== carry.results || interests !== carry.interests) fail("mass_labeling_extension_incomplete");
     await analyzeExtensionV1(client);
@@ -357,7 +422,7 @@ export async function stageFamilyPageV1(client: Client, input: FamilyPageV1) {
       WHERE workspace_id=$1 AND id=$2 AND root_count>$5
     ), kept AS (
       SELECT i.ordinal,i.root_id,CASE WHEN r.root_id IS NULL THEN $4::uuid ELSE i.source_id END source_id FROM signal_family_items_v1 i
-      JOIN signal_corpus_preparation_items a ON a.workspace_id=i.workspace_id AND a.run_id=$3
+      JOIN signal_corpus_manifest_v1 a ON a.workspace_id=i.workspace_id AND a.run_id=$3
         AND a.root_id=i.root_id AND a.disposition='eligible' AND a.fingerprint=i.root_fingerprint
       LEFT JOIN signal_mass_labeling_results r ON r.workspace_id=i.workspace_id AND r.map_id=i.source_id
         AND r.root_id=i.root_id AND r.status<>'error'
@@ -432,30 +497,33 @@ export async function sweepFamilyPagesV1(client: Client, workspace: string, resu
 }
 
 // Shared by the compatibility writer and its migrated-schema scale test.
-function copyStatements(inherited:boolean){
+function copyStatements(inherited:boolean,layered=false){
+  const items=layered?"signal_map_items_v1":"signal_mass_labeling_items";
+  const results=layered?"signal_map_results_v1":"signal_mass_labeling_results";
   const column=inherited?",inherited":"",marker=inherited?",true":"";
   return {
   items: `INSERT INTO signal_mass_labeling_items(${ITEM_COLUMNS})
         SELECT old.workspace_id,$3,old.root_id,$6::int+$7::int+(row_number() OVER (ORDER BY old.ordinal))::int,old.input_digest,old.root_fingerprint,old.chunk_index,old.chunk_sha256,old.text,old.candidates
-        FROM signal_mass_labeling_items old
-        JOIN signal_corpus_preparation_items now ON now.workspace_id=old.workspace_id AND now.run_id=$4 AND now.root_id=old.root_id
+        FROM ${items} old
+        JOIN signal_corpus_manifest_v1 now ON now.workspace_id=old.workspace_id AND now.run_id=$4 AND now.root_id=old.root_id
           AND now.disposition='eligible' AND now.fingerprint=old.root_fingerprint
         WHERE old.workspace_id=$1 AND old.map_id=$2 AND old.ordinal>$5 AND old.ordinal<=$5+$8::int`,
   results: `INSERT INTO signal_mass_labeling_results(workspace_id,map_id,root_id,run_id,call_id,status,probabilities,error_code,created_at${column})
         SELECT result.workspace_id,$3,result.root_id,result.run_id,result.call_id,result.status,result.probabilities,result.error_code,result.created_at${marker}
-        FROM signal_mass_labeling_items old
+        FROM ${items} old
         JOIN signal_mass_labeling_items kept ON kept.workspace_id=old.workspace_id AND kept.map_id=$3 AND kept.root_id=old.root_id AND kept.input_digest=old.input_digest
-        JOIN signal_mass_labeling_results result ON result.map_id=old.map_id AND result.root_id=old.root_id AND result.status<>'error'
+        JOIN ${results} result ON result.map_id=old.map_id AND result.root_id=old.root_id AND result.status<>'error'
         WHERE old.workspace_id=$1 AND old.map_id=$2 AND old.ordinal>$4 AND old.ordinal<=$4+$5::int`,
   interests: `INSERT INTO signal_mass_labeling_study_interest_results(workspace_id,map_id,interest_key,definition_digest,root_id,
           input_digest,probability,request_digest,response_digest,usage,created_by_user_id,created_at${column})
         SELECT stored.workspace_id,$3,stored.interest_key,stored.definition_digest,stored.root_id,stored.input_digest,stored.probability,
           stored.request_digest,stored.response_digest,stored.usage,stored.created_by_user_id,stored.created_at${marker}
-        FROM signal_mass_labeling_items old
+        FROM ${items} old
         JOIN signal_mass_labeling_items kept ON kept.workspace_id=old.workspace_id AND kept.map_id=$3 AND kept.root_id=old.root_id AND kept.input_digest=old.input_digest
         JOIN signal_mass_labeling_study_interest_results stored ON stored.workspace_id=old.workspace_id AND stored.map_id=old.map_id AND stored.root_id=old.root_id
         WHERE old.workspace_id=$1 AND old.map_id=$2 AND old.ordinal>$4 AND old.ordinal<=$4+$5::int`
 } as const;
 }
 export const familyCopySqlV1=copyStatements(true);
+const layerCopy=copyStatements(true,true);
 const legacyCopy=copyStatements(false);

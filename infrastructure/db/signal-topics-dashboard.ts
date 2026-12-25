@@ -1,3 +1,5 @@
+import { dayBins } from "./signal-topic-bins";
+import { publishedTopicFacts, publishedMap } from "./signal-topic-delta";
 import { studyReadLimits } from "./study-read-limits";
 import {mapStatusAfterAccess} from "./signal-map-status";
 import { topicAmountSql as amount, topicFactStamp, requestTopicFacts } from "./signal-topic-facts";
@@ -197,7 +199,7 @@ function safeLink(url: string | null) {
 
 // One row per canonical root before summing. Identical membership sets, day and network can
 // share a bucket. No texts cross the SQL boundary except the requested page with evidence rights.
-function topicCut(q: DashboardQuery, cached: boolean) {
+function topicCut(q: DashboardQuery, cached: boolean, grouped=false) {
   const named = signalMentionNamesCategoryJoinSqlV1({ workspace: "$1", root: "item.root_id" });
   const condition = signalMentionKeptConditionSqlV1(
     {
@@ -213,12 +215,19 @@ function topicCut(q: DashboardQuery, cached: boolean) {
   // The segment fence is identical for date bounds, facets and bins. Evaluate
   // it once even on a freshly refreshed map without usable planner statistics.
   // Keep the bind positions and the entire downstream query identical for both sources.
-  const visible = cached
+  const visible = grouped
+    ? `input_types AS (SELECT $3::uuid,$4::real,$5::text[],$6::text[],$7::text[]),
+   visible AS MATERIALIZED (
+     SELECT NULL::uuid root_id,topic_keys AS keys,false evidence,NULL::timestamptz published_at,day,
+       platform,country,lang,NULL::text author,amount,mentions
+     FROM ${dayBins} kept WHERE ${condition}
+   )`
+    : cached
     ? `input_types AS (SELECT $3::uuid,$4::real,$5::text[],$6::text[],$7::text[]),
    visible AS MATERIALIZED (
      SELECT kept.root_id,topic_keys AS keys,evidence,published_at,(published_at AT TIME ZONE $8)::date AS day,
        platform,country,lang,author,amount
-     FROM signal_topic_facts kept
+     FROM ${publishedTopicFacts} kept
      ${listeningSegmentJoin("kept.root_id")}
      WHERE kept.workspace_id=$1 AND kept.map_id=$2 AND metrics AND published_at IS NOT NULL
        AND ${condition}
@@ -233,12 +242,12 @@ function topicCut(q: DashboardQuery, cached: boolean) {
      COALESCE(NULLIF(btrim(m.resolved_platform),''),NULLIF(btrim(m.platform),''),'Web') platform,
      kept.country,trim(m.language::text) lang,CASE WHEN rights.evidence THEN m.source_author_label END AS author,
      ${amount} amount
-   FROM signal_mass_labeling_items item
+   FROM signal_map_items_v1 item
    ${listeningSegmentJoin("item.root_id")}
    LEFT JOIN member ON member.root_id=item.root_id
    JOIN root_rights rights ON rights.root_id=item.root_id AND rights.metrics
    JOIN mentions m ON m.workspace_id=$1 AND m.id=item.root_id AND m.canonical_mention_id=m.id AND m.inclusion_status='included'
-   LEFT JOIN signal_mass_labeling_root_attributes kept ON kept.map_id=$2 AND kept.root_id=item.root_id
+   LEFT JOIN signal_map_attributes_v1 kept ON kept.map_id=$2 AND kept.root_id=item.root_id
    ${named.join}
    WHERE item.workspace_id=$1 AND item.map_id=$2 AND ${condition} AND m.published_at IS NOT NULL
  )`;
@@ -260,11 +269,11 @@ function topicCut(q: DashboardQuery, cached: boolean) {
  )`;
 }
 
-function statement(q: DashboardQuery, cached: boolean) {
+function statement(q: DashboardQuery, cached: boolean, grouped=false) {
   const order = q.sort === "engagement" ? "amount DESC," : "";
-  return `${topicCut(q,cached)}, bins AS (
+  return `${topicCut(q,cached,grouped)}, bins AS (
    SELECT CASE WHEN $17::text IS NULL THEN keys WHEN $17=ANY(keys) THEN ARRAY[$17] ELSE '{}'::text[] END AS keys,
-     day::text AS day,platform,count(*)::int n,sum(amount)::text amount,current_period AS now,prior
+     day::text AS day,platform,${grouped?"sum(mentions)":"count(*)"}::int n,sum(amount)::text amount,current_period AS now,prior
    FROM filtered WHERE current_period OR prior GROUP BY 1,2,3,6,7
  ), page AS (
    SELECT root_id,platform,author,published_at,amount FROM filtered
@@ -274,7 +283,7 @@ function statement(q: DashboardQuery, cached: boolean) {
    SELECT p.root_id,left(item.text,600) AS text,p.platform,p.author,p.published_at AS published,p.amount,m.url,${views} AS views,
      row_number() OVER (ORDER BY ${order} p.published_at DESC,p.root_id) AS position
    FROM page p
-   JOIN LATERAL (SELECT text FROM signal_mass_labeling_items
+   JOIN LATERAL (SELECT text FROM signal_map_items_v1
      WHERE workspace_id=$1 AND map_id=$2 AND root_id=p.root_id OFFSET 0) item ON true
    JOIN LATERAL (SELECT * FROM mentions WHERE workspace_id=$1 AND id=p.root_id OFFSET 0) m ON true
  )
@@ -329,14 +338,18 @@ export async function readTopicsDashboard(q: DashboardQuery, output?: {
     if (q.detail !== undefined && !selected) unavailable();
     // 0288 enforces one segment per (map, root) and a foreign key to the map items.
     // Compare before filtering by conversation, for both cached and live membership.
-    const complete = await client.query<{loops:string}>(`SELECT current_setting('enable_nestloop') AS loops
-      FROM signal_mass_labeling_maps m
-      WHERE m.workspace_id=$1 AND m.id=$2 AND m.root_count=(
-        SELECT count(*) FROM signal_mass_labeling_root_segments WHERE workspace_id=$1 AND map_id=$2
-      )`, [q.workspace_id, map.base_map_id]);
-    if (!complete.rows.length) throw new SignalLabelingError("workspace_topics_materialization_incomplete", 503);
     const stamp = await topicFactStamp(client, q.workspace_id, map);
     const cached = stamp?.current === true;
+    // Completeness is certified in the same snapshot as the aggregate.
+    // Segment mutations enqueue an invalidation before they become visible.
+    const grouped=!!(cached && stamp.zone && stamp.zone===q.timezone && !q.author && !q.preview && !q.detail && !output);
+    const complete = grouped ? await client.query<{loops:string}>("SELECT current_setting('enable_nestloop') AS loops")
+      : await client.query<{loops:string}>(`SELECT current_setting('enable_nestloop') AS loops
+      FROM signal_mass_labeling_maps m
+      WHERE m.workspace_id=$1 AND m.id=$2 AND m.root_count=(
+        SELECT count(*) FROM signal_map_segments_v1 WHERE workspace_id=$1 AND map_id=$2
+      )`, [q.workspace_id, map.base_map_id]);
+    if (!complete.rows.length) throw new SignalLabelingError("workspace_topics_materialization_incomplete", 503);
     if (cached) {
       if (stamp.touch) touch = map.base_map_id;
     } else {
@@ -404,14 +417,14 @@ export async function readTopicsDashboard(q: DashboardQuery, output?: {
       await output.sink(client,map.base_map_id,`${topicCut(q,cached)}
         SELECT f.root_id,f.published_at,f.platform,i.text AS body,f.country,a.category_focus AS focus
         FROM filtered f
-        JOIN signal_mass_labeling_items i ON i.workspace_id=$1 AND i.map_id=$2 AND i.root_id=f.root_id
-        LEFT JOIN signal_mass_labeling_root_attributes a ON a.map_id=$2 AND a.root_id=f.root_id
+        JOIN signal_map_items_v1 i ON i.workspace_id=$1 AND i.map_id=$2 AND i.root_id=f.root_id
+        LEFT JOIN signal_map_attributes_v1 a ON a.map_id=$2 AND a.root_id=f.root_id
         WHERE f.current_period AND f.evidence AND ($17::text[] IS NULL OR f.keys && $17)
         ORDER BY f.published_at DESC,f.root_id`,[...values.slice(0,16),group||selected?chosen:null]);
       return result;
     }
     const { rows } = await client.query<{ kind: Result["kind"]; payload: Omit<Result, "kind"> }>(
-      statement(q, cached),values,
+      statement(q, cached, grouped),values,
     );
     if (cached && complete.rows[0]?.loops === "on") await client.query("SET LOCAL enable_nestloop=on");
     const candidates = new Map<string, string[]>();
@@ -504,7 +517,7 @@ export async function readTopicsDashboard(q: DashboardQuery, output?: {
             'platform',COALESCE(NULLIF(btrim(m.resolved_platform),''),NULLIF(btrim(m.platform),''),'Web'),
             'author',m.source_author_label,'published',m.published_at,'amount',${amount},'url',m.url,'views',${views}) AS payload
           FROM unnest($3::uuid[]) WITH ORDINALITY p(root_id,position)
-          JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=p.root_id
+          JOIN signal_map_items_v1 item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=p.root_id
           JOIN mentions m ON m.workspace_id=$1 AND m.id=p.root_id ORDER BY p.position`,
           [q.workspace_id, map.base_map_id, ids],
         );
@@ -528,7 +541,7 @@ export async function readTopicsDashboard(q: DashboardQuery, output?: {
       else
         await q.database.query(
           `UPDATE signal_topic_fact_states SET served_at=clock_timestamp()
-        WHERE workspace_id=$1 AND map_id=$2 AND served_at<now()-interval '1 hour'`,
+        WHERE workspace_id=$1 AND ${publishedMap("signal_topic_fact_states")}=$2 AND served_at<now()-interval '1 hour'`,
           [q.workspace_id, touch],
         );
     } catch {

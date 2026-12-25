@@ -25,7 +25,7 @@ monitoring_roots AS MATERIALIZED (
   FROM population root
   JOIN mass_mentions m ON m.workspace_id=$1::uuid AND m.id=root.root_id
   LEFT JOIN signal_mass_labeling_maps map ON map.workspace_id=$1::uuid AND map.id=$2::uuid
-  LEFT JOIN signal_corpus_preparation_items prepared ON prepared.workspace_id=$1::uuid
+  LEFT JOIN signal_corpus_manifest_v1 prepared ON prepared.workspace_id=$1::uuid
     AND prepared.run_id=map.preparation_run_id AND prepared.root_id=root.root_id
   WHERE root.metrics
 ), monitoring_observations AS MATERIALIZED (

@@ -33,7 +33,7 @@ export async function captureQuote(database: Database, s: StudyScope, id: string
       JOIN mentions m ON m.workspace_id=q.workspace_id AND m.id=(q.internal->$4::text->>'root')::uuid
         AND m.canonical_mention_id=m.id
       JOIN signal_studio_roots r ON r.workspace_id=m.workspace_id AND r.root_id=m.id
-      JOIN signal_mass_labeling_items item ON item.workspace_id=m.workspace_id AND item.map_id=$5 AND item.root_id=m.id
+      JOIN signal_map_items_v1 item ON item.workspace_id=m.workspace_id AND item.map_id=$5 AND item.root_id=m.id
       WHERE q.workspace_id=$1 AND q.brand_id=$2 AND q.study_id=$3 AND q.scope='study' AND q.ref_id=$4
         AND q.kind='cita' AND q.tool='citas.candidatas' AND q.snapshot->>'id'=$4
         AND q.snapshot->'verified'='true'::jsonb AND m.url=q.snapshot->>'url'

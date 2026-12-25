@@ -44,7 +44,7 @@ test("the brand's active questions are read for the posts of the cut from the an
     { root_id: "00000000-0000-4000-8000-0000000000a1", question_key: "where", choice: "home" }, { root_id: "00000000-0000-4000-8000-0000000000a1", question_key: "who_speaks", choice: "citizen" },
     { root_id: "00000000-0000-4000-8000-0000000000a2", question_key: "who_speaks", choice: "outlet" }]);
   const call = read(calls)!;
-  assert.match(call.sql, /FROM \(SELECT .*\) included JOIN signal_mass_labeling_items item ON item\.workspace_id=\$1 AND item\.map_id=\$2 AND item\.root_id=included\.root_id/su);
+  assert.match(call.sql, /FROM \(SELECT .*\) included JOIN signal_map_items_v1 item ON item\.workspace_id=\$1 AND item\.map_id=\$2 AND item\.root_id=included\.root_id/su);
   assert.match(call.sql, /answer\.input_sha=decode\(substr\(item\.input_digest,8\),'hex'\)/u, "only an answer given for the text the post has today");
   assert.deepEqual(call.params.at(-1), [41, 42]);
   assert.equal(calls.some(call => /INSERT|UPDATE|DELETE/u.test(call.sql)), false, "nothing is written and nothing is asked");
@@ -54,7 +54,7 @@ test("for an export, the answers of every post of the study's map are read, not 
   const { calls, database } = fake(withQuestions, digests, []);
   await readSignalStudyBrandAnswersV1(database, study(), { whole_map: true });
   const call = read(calls)!;
-  assert.ok(call.sql.includes("FROM (SELECT root_id FROM signal_mass_labeling_items WHERE workspace_id=$1 AND map_id=$2) included"));
+  assert.ok(call.sql.includes("FROM (SELECT root_id FROM signal_map_items_v1 WHERE workspace_id=$1 AND map_id=$2) included"));
   assert.deepEqual(call.params, ["00000000-0000-4000-8000-000000000002", "00000000-0000-4000-8000-000000000003", [41, 42]]);
 });
 

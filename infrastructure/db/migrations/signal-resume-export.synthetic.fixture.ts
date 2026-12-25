@@ -17,7 +17,7 @@ export async function measureResumeExport(pool: Pool, lease: engine.SignalWorksp
     await client.query(`CREATE TEMP TABLE signal_corpus_preparation_items ON COMMIT DROP AS
       WITH seed AS MATERIALIZED (
         SELECT item.*,row_number() OVER(ORDER BY item.root_id) AS n
-        FROM public.signal_corpus_preparation_items item
+        FROM public.signal_corpus_manifest_v1 item
         JOIN public.signal_corpus_text_assets asset ON asset.workspace_id=item.workspace_id
           AND asset.text_sha256=item.asset_sha256 AND asset.chunk_policy_version=item.chunk_policy_version
         WHERE item.workspace_id=$1 AND item.run_id=$2 AND item.disposition='eligible'
@@ -26,6 +26,7 @@ export async function measureResumeExport(pool: Pool, lease: engine.SignalWorksp
       SELECT run_id,workspace_id,gen_random_uuid() root_id,disposition,fingerprint,asset_sha256,chunk_policy_version
       FROM generate_series(1,$3::int) AS series(i) JOIN seed ON seed.n=1+(series.i-1)%(SELECT count(*) FROM seed)`,
       [s.workspace_id,s.preparation_run_id,roots]);
+    await client.query("CREATE TEMP VIEW signal_corpus_manifest_v1 AS SELECT * FROM pg_temp.signal_corpus_preparation_items");
     await client.query("CREATE UNIQUE INDEX ON pg_temp.signal_corpus_preparation_items(run_id,root_id)");
     await client.query("ANALYZE pg_temp.signal_corpus_preparation_items");
     let pageMs=0, readerMs=0, guideMs=0, pages=0, wireBytes=0;

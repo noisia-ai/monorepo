@@ -112,7 +112,7 @@ export async function detail(pool: Database, s: Grant, timezone: string, f: Sear
       SELECT left(hit.body,2000) AS text,(m.published_at AT TIME ZONE ${bind(timezone)})::date::text AS date,
         hit.platform network ${s.team ? ",m.source_author_label AS author" : ""}
       FROM visible hit JOIN mentions m ON m.workspace_id=$1 AND m.id=hit.root_id AND m.id=m.canonical_mention_id
-      JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=${bind(map)} AND item.root_id=hit.root_id
+      JOIN signal_map_items_v1 item ON item.workspace_id=$1 AND item.map_id=${bind(map)} AND item.root_id=hit.root_id
       JOIN signal_studio_roots r ON r.workspace_id=$1 AND r.root_id=item.root_id
       ${voice.join} ${study?.joins ?? ""}
       WHERE r.metrics AND r.llm AND r.evidence AND r.text_valid AND item.text=m.text_clean AND m.published_at IS NOT NULL

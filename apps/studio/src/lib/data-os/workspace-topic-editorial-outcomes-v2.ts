@@ -186,7 +186,7 @@ export async function loadWorkspaceTopicEditorialOutcomesPageV2(args: Scope) {
       LEFT JOIN signal_topic_consolidation_runs run ON run.id=numeric.run_id AND run.workspace_id=$1::uuid
       LEFT JOIN signal_topic_catalog_executions execution ON execution.id=run.source_engine_execution_id
         AND execution.workspace_id=run.workspace_id
-      LEFT JOIN signal_corpus_preparation_items item ON item.run_id=execution.preparation_run_id
+      LEFT JOIN signal_corpus_manifest_v1 item ON item.run_id=execution.preparation_run_id
         AND item.workspace_id=$1::uuid AND item.root_id=evidence.canonical_root_id AND item.disposition='eligible'
       LEFT JOIN signal_corpus_text_assets asset ON asset.workspace_id=item.workspace_id
         AND asset.text_sha256=item.asset_sha256 AND asset.chunk_policy_version=item.chunk_policy_version

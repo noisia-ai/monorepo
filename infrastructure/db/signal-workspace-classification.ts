@@ -310,7 +310,7 @@ export async function claimSignalWorkspaceClassificationV1(args: {database: Sign
 
 async function roots(client: PoolClient, run: Run, limit: number, rootId?: string): Promise<SignalWorkspaceClassificationRootV1[]> {
   const rows = (await client.query<SignalWorkspaceClassificationRootV1>(`WITH selected AS MATERIALIZED (
-   SELECT item.root_id,item.asset_sha256,item.fingerprint,item.chunk_policy_version FROM signal_corpus_preparation_items item
+   SELECT item.root_id,item.asset_sha256,item.fingerprint,item.chunk_policy_version FROM signal_corpus_manifest_v1 item
    WHERE item.run_id=$1::uuid AND item.workspace_id=$2::uuid AND item.disposition='eligible'
     AND ($3::uuid IS NULL OR item.root_id>$3::uuid) AND ($4::uuid IS NULL OR item.root_id=$4::uuid) ORDER BY item.root_id LIMIT $5)
    SELECT selected.root_id,selected.asset_sha256,selected.fingerprint,jsonb_array_length(asset.chunks->'chunks') expected_chunks,
@@ -439,7 +439,7 @@ export async function readSignalWorkspaceClassificationChunksPageV1(args: {datab
      SELECT item.root_id,item.asset_sha256,jsonb_array_length(asset.chunks->'chunks') expected_chunks,
       (chunk.ordinality-1)::int chunk_index,(chunk.value->>'start')::int start,(chunk.value->>'end')::int "end",
       chunk.value->>'sha256' chunk_sha256,signal_topic_utf16_fragment_v1(asset.full_text,(chunk.value->>'start')::int,(chunk.value->>'end')::int) text
-     FROM signal_corpus_preparation_items item JOIN signal_corpus_text_assets asset ON asset.workspace_id=item.workspace_id
+     FROM signal_corpus_manifest_v1 item JOIN signal_corpus_text_assets asset ON asset.workspace_id=item.workspace_id
       AND asset.text_sha256=item.asset_sha256 AND asset.chunk_policy_version=item.chunk_policy_version
      CROSS JOIN LATERAL jsonb_array_elements(asset.chunks->'chunks') WITH ORDINALITY chunk
      WHERE item.run_id=$1::uuid AND item.workspace_id=$2::uuid AND item.disposition='eligible' AND item.root_id=ANY($3::uuid[])
@@ -462,7 +462,7 @@ export async function readSignalWorkspaceClassificationChunkPageV1(args: {databa
     const items=(await client.query<SignalWorkspaceClassificationChunkPageV1["items"][number]>(`SELECT (chunk.ordinality-1)::int chunk_index,
      (chunk.value->>'start')::int start,(chunk.value->>'end')::int "end",chunk.value->>'sha256' chunk_sha256,
      signal_topic_utf16_fragment_v1(asset.full_text,(chunk.value->>'start')::int,(chunk.value->>'end')::int) text
-     FROM signal_corpus_preparation_items item JOIN signal_corpus_text_assets asset ON asset.workspace_id=item.workspace_id
+     FROM signal_corpus_manifest_v1 item JOIN signal_corpus_text_assets asset ON asset.workspace_id=item.workspace_id
       AND asset.text_sha256=item.asset_sha256 AND asset.chunk_policy_version=item.chunk_policy_version
      CROSS JOIN LATERAL jsonb_array_elements(asset.chunks->'chunks') WITH ORDINALITY chunk
      WHERE item.run_id=$1::uuid AND item.root_id=$2::uuid AND item.workspace_id=$3::uuid

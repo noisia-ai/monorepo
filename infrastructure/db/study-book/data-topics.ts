@@ -1,3 +1,4 @@
+import { publishedTopicFacts } from "../signal-topic-delta";
 import type { Pool, PoolClient } from "pg";
 import { readTopicsDashboard } from "../signal-topics-dashboard";
 import { signalListeningEditsInternalsV1 as edits } from "../signal-listening-edits";
@@ -42,7 +43,7 @@ export async function readTopics(database:Pick<Pool,"connect"|"query">,s:StudySc
     // Facts are replaced on extension. Reconstruct the same effective memberships
     // from the reviewed round and the original item digests, including human edits.
     const conversation=conversationCut(historical);
-    let facts="(SELECT * FROM signal_topic_facts WHERE metrics)";
+    let facts=`(SELECT * FROM ${publishedTopicFacts} AS published WHERE metrics)`;
     if (historical) {
       await client.query(SIGNAL_LISTENING_VALID_JOIN_SETTING_V1);
       params.push(map.round_id,map.policy.approval,...edits.pairs(map.merged));
@@ -52,9 +53,9 @@ export async function readTopics(database:Pick<Pool,"connect"|"query">,s:StudySc
         SELECT i.workspace_id,i.map_id,i.root_id,coalesce(member.keys,'{}'::text[]) topic_keys,
           m.published_at,coalesce(nullif(btrim(m.resolved_platform),''),nullif(btrim(m.platform),''),'Web') platform,
           trim(m.language::text) lang,a.country,coalesce(a.category_focus,'undetermined') category_focus
-        FROM signal_mass_labeling_items i JOIN mentions m ON m.workspace_id=i.workspace_id
+        FROM signal_map_items_v1 i JOIN mentions m ON m.workspace_id=i.workspace_id
           AND m.id=i.root_id AND m.canonical_mention_id=m.id AND m.inclusion_status='included'
-        LEFT JOIN signal_mass_labeling_root_attributes a ON a.map_id=i.map_id AND a.root_id=i.root_id
+        LEFT JOIN signal_map_attributes_v1 a ON a.map_id=i.map_id AND a.root_id=i.root_id
         LEFT JOIN member ON member.root_id=i.root_id WHERE i.workspace_id=$1 AND i.map_id=$2)`;
     }
     const voice=await voiceCut(client,s,map.base_map_id,f.voz,v=>"$"+params.push(v));
@@ -63,7 +64,7 @@ export async function readTopics(database:Pick<Pool,"connect"|"query">,s:StudySc
     const result=await client.query<{key:string|null;day:string;network:string;n:number;current_period:boolean}>(`WITH population AS (
       SELECT f.topic_keys,(f.published_at AT TIME ZONE $3)::date AS day,f.platform
       FROM ${facts} f JOIN signal_studio_roots r USING(workspace_id,root_id)
-      JOIN signal_mass_labeling_items item USING(workspace_id,map_id,root_id)
+      JOIN signal_map_items_v1 item USING(workspace_id,map_id,root_id)
       ${conversation.join} ${voice.join}
       WHERE f.workspace_id=$1 AND f.map_id=$2 AND r.metrics AND r.llm
         AND ${conversation.where} AND ${voice.where} AND ${focus ?? "true"}

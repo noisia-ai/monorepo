@@ -50,7 +50,7 @@ async function material(db:PoolClient,s:PublicationScope,study:string){
   // to client metrics. Check evidence, processing and source text separately.
   const collected=(await db.query<{total:number;allowed:number}>(`SELECT count(*)::int total,
     count(*) FILTER(WHERE r.metrics AND r.llm)::int allowed
-    FROM signal_mass_labeling_items i LEFT JOIN signal_studio_roots r USING(workspace_id,root_id)
+    FROM signal_map_items_v1 i LEFT JOIN signal_studio_roots r USING(workspace_id,root_id)
     WHERE i.workspace_id=$1 AND i.map_id=$2`,[s.workspace,row.base_map_id])).rows[0];
   if(!collected?.total || collected.allowed!==collected.total)return null;
   const originals=(await db.query<Original>(`WITH links AS (
@@ -59,7 +59,7 @@ async function material(db:PoolClient,s:PublicationScope,study:string){
       WHERE s.workspace_id=$1 AND s.id=$2
     ) SELECT m.url,m.text_clean AS text,m.platform,m.published_at::text
       FROM mentions m JOIN links l ON m.url=l.url
-      JOIN signal_mass_labeling_items i ON i.workspace_id=m.workspace_id AND i.root_id=m.id AND i.map_id=$3
+      JOIN signal_map_items_v1 i ON i.workspace_id=m.workspace_id AND i.root_id=m.id AND i.map_id=$3
       JOIN signal_studio_roots r ON r.workspace_id=i.workspace_id AND r.root_id=i.root_id
       WHERE m.workspace_id=$1 AND r.metrics AND r.evidence AND r.llm AND r.text_valid
         AND m.text_clean IS NOT NULL AND m.platform IS NOT NULL AND m.published_at IS NOT NULL
@@ -73,7 +73,7 @@ async function material(db:PoolClient,s:PublicationScope,study:string){
     FROM signal_studies s
     CROSS JOIN LATERAL jsonb_to_recordset(s.state->'layer_sources') x(motive text,layer text,proof text,root_id uuid)
     JOIN mentions m ON m.workspace_id=s.workspace_id AND m.id=x.root_id
-    JOIN signal_mass_labeling_items i ON i.workspace_id=s.workspace_id AND i.map_id=s.base_map_id AND i.root_id=x.root_id
+    JOIN signal_map_items_v1 i ON i.workspace_id=s.workspace_id AND i.map_id=s.base_map_id AND i.root_id=x.root_id
     JOIN signal_studio_roots r ON r.workspace_id=s.workspace_id AND r.root_id=x.root_id
     WHERE s.workspace_id=$1 AND s.id=$2 AND r.metrics AND r.evidence AND r.llm AND r.text_valid
       AND m.id=m.canonical_mention_id AND strpos(m.text_clean,x.proof)>0 AND strpos(i.text,x.proof)>0

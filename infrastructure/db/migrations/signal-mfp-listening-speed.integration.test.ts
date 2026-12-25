@@ -44,8 +44,10 @@ test("P7 | same synthetic pages, topic revisions and classified sections", { ski
         n ordinal,md5(n::text)::uuid root_id,'sha256:'||repeat('a',64) input_digest,repeat('sample ',48) AS text,
         jsonb_build_array(jsonb_build_object('topic_key',(n%70+1)::text,'similarity',0.9)) candidates
         FROM generate_series(1,100000) AS seed(n);
+      CREATE TEMP VIEW signal_map_items_v1 AS SELECT * FROM pg_temp.signal_mass_labeling_items;
       CREATE UNIQUE INDEX ON signal_mass_labeling_items(map_id,ordinal);
       CREATE TEMP TABLE signal_mass_labeling_root_segments AS SELECT map_id,root_id,false hashtag_only FROM signal_mass_labeling_items;
+      CREATE TEMP VIEW signal_map_segments_v1 AS SELECT * FROM pg_temp.signal_mass_labeling_root_segments;
       CREATE UNIQUE INDEX ON signal_mass_labeling_root_segments(map_id,root_id);
       CREATE TEMP TABLE signal_mass_labeling_category_matches AS SELECT workspace_id,1 policy_revision,root_id,true matched FROM signal_mass_labeling_items;
       CREATE UNIQUE INDEX ON signal_mass_labeling_category_matches(workspace_id,policy_revision,root_id);

@@ -42,7 +42,7 @@ try {
     FROM signal_listening_round_topics topic
     LEFT JOIN unnest($5::text[],$6::text[]) merged(source,target) ON merged.source=topic.topic_key
     JOIN signal_listening_answers answer ON answer.question_id=topic.question_id AND answer.workspace_id=$1
-    JOIN signal_mass_labeling_items item ON item.map_id=$2 AND item.workspace_id=$1 AND item.root_id=answer.root_id
+    JOIN signal_map_items_v1 item ON item.map_id=$2 AND item.workspace_id=$1 AND item.root_id=answer.root_id
       AND answer.input_sha=decode(substr(item.input_digest,8),'hex')
     LEFT JOIN signal_listening_answer_overrides decided ON decided.cycle_id=(SELECT scoped.cycle_id FROM signal_listening_rounds scoped WHERE scoped.id=$3) AND decided.question_id=topic.question_id AND decided.root_id=answer.root_id AND decided.input_sha=answer.input_sha
     WHERE topic.round_id=$3 AND COALESCE(decided.belongs,answer.probability>=$4::real) GROUP BY 1 ORDER BY 2 DESC,1`,
@@ -57,7 +57,7 @@ try {
       SELECT DISTINCT ON (item.root_id) item.root_id,item.text,answer.probability::float8 probability
       FROM signal_listening_round_topics topic
       JOIN signal_listening_answers answer ON answer.question_id=topic.question_id AND answer.workspace_id=$1
-      JOIN signal_mass_labeling_items item ON item.map_id=$2 AND item.workspace_id=$1 AND item.root_id=answer.root_id
+      JOIN signal_map_items_v1 item ON item.map_id=$2 AND item.workspace_id=$1 AND item.root_id=answer.root_id
         AND answer.input_sha=decode(substr(item.input_digest,8),'hex')
       LEFT JOIN signal_listening_answer_overrides decided ON decided.cycle_id=(SELECT scoped.cycle_id FROM signal_listening_rounds scoped WHERE scoped.id=$3) AND decided.question_id=topic.question_id AND decided.root_id=answer.root_id AND decided.input_sha=answer.input_sha
       WHERE topic.round_id=$3 AND topic.topic_key=ANY($5::text[]) AND COALESCE(decided.belongs,answer.probability>=$4::real) AND item.root_id<>ALL($8::uuid[])

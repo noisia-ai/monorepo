@@ -142,7 +142,7 @@ async function insertReceipts(client: PoolClient, table: string, rows: Array<Rec
   const cte = `WITH incoming AS (SELECT * FROM jsonb_to_recordset($1::jsonb)
     r(workspace_id uuid,map_id uuid,${definition},created_by_user_id uuid))`;
   if (fields.includes('input_digest')) {
-    const invalid = await client.query(`${cte} SELECT 1 FROM incoming r LEFT JOIN signal_mass_labeling_items item
+    const invalid = await client.query(`${cte} SELECT 1 FROM incoming r LEFT JOIN signal_map_items_v1 item
       ON item.workspace_id=r.workspace_id AND item.map_id=r.map_id AND item.root_id=r.root_id
       WHERE item.root_id IS NULL OR item.input_digest<>r.input_digest LIMIT 1`,[input]);
     if (invalid.rowCount) fail('r13_input_changed');

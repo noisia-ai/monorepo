@@ -1,3 +1,5 @@
+import {pointItems,pointAttributes} from "./signal-map-points";
+import { attributeCheckpointSql, attributeDelta } from "./signal-attribute-delta";
 import type { PoolClient } from "pg";
 import { signalWorkspaceEmbeddingDigestV1 as digest } from "@noisia/query-engine";
 import type { LabelingDatabaseV1 } from "./signal-mention-facets";
@@ -51,6 +53,7 @@ export const signalMentionAttributeSourcesDigestV1 = (sources: SignalMentionAttr
  * that says whether they are up to date: one definition.
  */
 export const signalMentionAttributesBehindSqlV1 = (workspace: string) => `(state.map_id IS NULL
+  OR state.refreshed_at<(to_jsonb(state)->>'country_changed_at')::timestamptz AND to_jsonb(state)->>'country_changed_at' IS NOT NULL
   OR state.refreshed_at<COALESCE((SELECT max(run.completed_at) FROM signal_listening_runs run WHERE run.workspace_id=${workspace} AND run.kind='listening'),'-infinity')
   OR state.refreshed_at<COALESCE((SELECT max(configuration.created_at) FROM signal_listening_configurations configuration WHERE configuration.workspace_id=${workspace}),'-infinity')
   OR state.pages_study_id IS DISTINCT FROM (SELECT study.id FROM signal_studies study WHERE study.workspace_id=${workspace}
@@ -86,7 +89,28 @@ async function transaction<T>(database: LabelingDatabaseV1, work: (client: PoolC
 }
 
 /** Writes only what changed: a mention whose kept row already says the same is left alone. */
-export const SIGNAL_MENTION_ATTRIBUTES_WRITE_SQL_V1 = `WITH fresh AS MATERIALIZED (${signalMentionAttributesSqlV1()}), written AS (
+const attributeInputs = `${pointItems("$9")}, ${pointAttributes("$9",true)},
+  signal_listening_answers AS MATERIALIZED (
+    SELECT a.* FROM signal_map_items_v1 item
+    CROSS JOIN (SELECT DISTINCT unnest(array_prepend($3::bigint,$7::bigint[])) question_id) wanted
+    CROSS JOIN LATERAL (
+      SELECT workspace_id,root_id,question_id,choice,probabilities,input_sha FROM signal_listening_answers
+      WHERE workspace_id=$1 AND root_id=item.root_id AND question_id=wanted.question_id OFFSET 0
+    ) a
+  ), `;
+
+const attributesWrite = (subset:boolean) => `WITH ${subset?attributeInputs:""}fresh AS MATERIALIZED (${signalMentionAttributesSqlV1()}${subset?" AND item.root_id=ANY($9::uuid[])":""}), preserved AS (
+    -- The parent lock also serializes creation of new direct children.
+    -- Freeze only the value that would otherwise change under a child.
+    INSERT INTO signal_mass_labeling_root_attributes(workspace_id,map_id,root_id,country,country_source,category_focus,category_focus_probability)
+    SELECT l.workspace_id,l.map_id,v.root_id,v.country,v.country_source,v.category_focus,v.category_focus_probability
+    FROM signal_attribute_layers l JOIN signal_map_attributes_v1 v ON v.workspace_id=l.workspace_id AND v.map_id=l.sources[1]
+    JOIN fresh f ON f.root_id=v.root_id
+    WHERE l.workspace_id=$1 AND l.sources[1]=$2
+      AND (v.country,v.country_source,v.category_focus,v.category_focus_probability)
+        IS DISTINCT FROM (f.country,f.country_source,f.category_focus,f.category_focus_probability)
+    ON CONFLICT (map_id,root_id) DO NOTHING
+  ), written AS (
     INSERT INTO signal_mass_labeling_root_attributes AS stored (workspace_id,map_id,root_id,country,country_source,category_focus,category_focus_probability)
     SELECT $1::uuid,$2::uuid,root_id,country,country_source,category_focus,category_focus_probability FROM fresh
     ON CONFLICT (map_id,root_id) DO UPDATE SET country=EXCLUDED.country,country_source=EXCLUDED.country_source,
@@ -95,6 +119,7 @@ export const SIGNAL_MENTION_ATTRIBUTES_WRITE_SQL_V1 = `WITH fresh AS MATERIALIZE
       IS DISTINCT FROM (EXCLUDED.country,EXCLUDED.country_source,EXCLUDED.category_focus,EXCLUDED.category_focus_probability)
     RETURNING 1)
   SELECT (SELECT count(*)::int FROM fresh) mentions,(SELECT count(*)::int FROM written) written`;
+export const SIGNAL_MENTION_ATTRIBUTES_WRITE_SQL_V1 = attributesWrite(false);
 
 /**
  * Reads the country and the label of every mention of the map, as the reader would say them now, and keeps them.
@@ -109,11 +134,17 @@ export async function refreshSignalMentionAttributesV1(args: { database: Labelin
     await client.query("SELECT pg_advisory_xact_lock(hashtextextended('mfp-mention-attributes:'||$1,0))", [args.map_id]);
     if (!(await client.query("SELECT 1 FROM signal_mass_labeling_maps WHERE workspace_id=$1 AND id=$2", [args.workspace_id, args.map_id])).rows.length) throw new Error("mention_attributes_map_unavailable");
     // The moment the read began (the transaction's own): whatever changes after it leaves these behind again.
+    const checkpoint=(await client.query<{ready:boolean;snapshot:string}>(attributeCheckpointSql)).rows[0];
     const sources = await (args.parts?.sources ?? resolveSignalMentionAttributeSourcesV1)(client, { workspace_id: args.workspace_id, map_id: args.map_id });
-    const done = (await client.query<{ mentions: number; written: number }>(SIGNAL_MENTION_ATTRIBUTES_WRITE_SQL_V1, signalMentionAttributeParamsV1(sources))).rows[0]!;
-    const counts = summarizeSignalMentionAttributesV1((await client.query<Parameters<typeof summarizeSignalMentionAttributesV1>[0][number]>(
-      `SELECT country,country_source,category_focus,count(*)::int mentions FROM signal_mass_labeling_root_attributes WHERE map_id=$1 GROUP BY 1,2,3`, [args.map_id])).rows);
     const sources_digest = signalMentionAttributeSourcesDigestV1(sources);
+    const delta=checkpoint?.ready ? await attributeDelta(client,args.workspace_id,args.map_id,sources_digest) : undefined;
+    const params=signalMentionAttributeParamsV1(sources);
+    if(delta)params.push(delta.roots);
+    const done = (await client.query<{mentions:number;written:number}>(attributesWrite(!!delta),params)).rows[0]!;
+    if(delta && done.mentions!==delta.roots.length)throw new Error("mention_attributes_incomplete");
+    const counts = delta ? await delta.counts() : summarizeSignalMentionAttributesV1((await client.query<Parameters<typeof summarizeSignalMentionAttributesV1>[0][number]>(
+      `SELECT country,country_source,category_focus,count(*)::int mentions FROM signal_map_attributes_v1 WHERE map_id=$1 GROUP BY 1,2,3`, [args.map_id])).rows);
+
     const before = (await client.query<{ sources_digest: string; refreshed_at: string }>(
       "SELECT sources_digest,refreshed_at::text refreshed_at FROM signal_mass_labeling_attribute_states WHERE map_id=$1", [args.map_id])).rows[0] ?? null;
     const changed = done.written > 0 || before?.sources_digest !== sources_digest;
@@ -137,7 +168,9 @@ export async function refreshSignalMentionAttributesV1(args: { database: Labelin
           inputs_digest: sources.focus_base.inputs_digest, lines: sources.focus_lines })]);
       }
     }
-    return { map_id: args.map_id, mentions: done.mentions, written: done.written, sources_digest, refreshed_at, changed };
+    if(checkpoint?.ready)await client.query(`UPDATE signal_mass_labeling_attribute_states SET attribute_snapshot=$3::pg_snapshot
+      WHERE workspace_id=$1 AND map_id=$2`,[args.workspace_id,args.map_id,checkpoint.snapshot]);
+    return { map_id: args.map_id, mentions: counts.mentions, written: done.written, sources_digest, refreshed_at, changed };
   });
 }
 export const SIGNAL_MENTION_FOCUS_BASE_WRITE_SQL_V1 = `UPDATE signal_mass_labeling_attribute_states
@@ -238,14 +271,14 @@ export function signalMentionKeptFilterJoinSqlV1(p: { map: string; root: string 
     names_category: signalMentionNamesCategorySqlV1({ workspace: `(SELECT named_map.workspace_id FROM signal_mass_labeling_maps named_map WHERE named_map.id=${p.map})`, root: p.root }) },
     { ...filters, category_focus: filters.category_focus ?? [...SIGNAL_MENTION_CATEGORY_FOCUS_SHOWN_V1] });
   if (!condition) return "";
-  return `JOIN LATERAL (SELECT 1 FROM (SELECT 1) one LEFT JOIN signal_mass_labeling_root_attributes kept ON kept.map_id=${p.map} AND kept.root_id=${p.root}
+  return `JOIN LATERAL (SELECT 1 FROM (SELECT 1) one LEFT JOIN signal_map_attributes_v1 kept ON kept.map_id=${p.map} AND kept.root_id=${p.root}
     WHERE ${condition}) kept_filter ON true`;
 }
 
 /** Both dashboard sources and the answer ledger use the same map cut. */
 export function listeningSegmentJoin(root: string, segment = "conversation") {
   if (!["all", "conversation", "advertising", "hashtags"].includes(segment)) throw new Error("invalid_segment");
-  return `JOIN signal_mass_labeling_root_segments lens ON lens.workspace_id=$1 AND lens.map_id=$2
+  return `JOIN signal_map_segments_v1 lens ON lens.workspace_id=$1 AND lens.map_id=$2
     AND lens.root_id=${root}${segment === "all" ? "" : ` AND lens.conversation_segment='${segment}'`}`;
 }
 

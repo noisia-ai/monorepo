@@ -39,19 +39,24 @@ type AggregateRow = Record<string, string | number>;
 export async function loadSignalWorkspaceCorpusReadinessStoreV1(args: {
   queryable: SignalWorkspaceCorpusReadinessQueryableV1;
   workspace_id: string;
+  /** Only for the snapshot writer after proving that all prior paths remain sealed. */
+  appended_batches?: string[];
 }): Promise<SignalWorkspaceCorpusReadinessV1> {
+  const delta = args.appended_batches;
   const result = await args.queryable.query<AggregateRow>(`
     WITH accepted AS MATERIALIZED (
       SELECT batch.id,batch.data_source_id,batch.record_count,batch.included_count,
         batch.excluded_count,batch.duplicate_count,batch.provider_observation_projection_state,
         batch.provider_observation_count
       FROM import_batches batch
-      WHERE batch.workspace_id=$1::uuid AND batch.status='completed'
+      WHERE batch.workspace_id=$1::uuid AND batch.status='completed' ${delta ? 'AND batch.id=ANY($2::uuid[])' : ''}
     ), workspace_roots AS MATERIALIZED (
       -- A whole-corpus receipt needs each workspace root once. Resolving it per
       -- import membership forces random heap reads and revisits overlapping roots.
       SELECT id,inclusion_status,NULLIF(btrim(text_clean),'') IS NOT NULL has_text
       FROM mentions WHERE workspace_id=$1::uuid AND canonical_mention_id=id
+        ${delta ? `AND id IN (SELECT mention_id FROM signal_mention_import_memberships
+          WHERE workspace_id=$1 AND import_batch_id=ANY($2::uuid[]))` : ""}
     ), links AS MATERIALIZED (
       SELECT membership.import_batch_id,membership.data_source_id,membership.mention_id,
         root.id root_id,root.inclusion_status root_inclusion_status,root.has_text root_has_text
@@ -59,7 +64,7 @@ export async function loadSignalWorkspaceCorpusReadinessStoreV1(args: {
       JOIN accepted batch ON batch.id=membership.import_batch_id
         AND batch.data_source_id=membership.data_source_id
       LEFT JOIN workspace_roots root ON root.id=membership.mention_id
-      WHERE membership.workspace_id=$1::uuid
+      WHERE membership.workspace_id=$1::uuid ${delta ? "AND membership.import_batch_id=ANY($2::uuid[])" : ""}
     ), roots AS MATERIALIZED (
       SELECT DISTINCT root_id id,root_inclusion_status inclusion_status,root_has_text has_text
       FROM links WHERE root_id IS NOT NULL
@@ -68,7 +73,7 @@ export async function loadSignalWorkspaceCorpusReadinessStoreV1(args: {
       FROM signal_provider_mention_observations observation
       JOIN accepted batch ON batch.id=observation.import_batch_id
         AND batch.data_source_id=observation.data_source_id
-      WHERE observation.workspace_id=$1::uuid
+      WHERE observation.workspace_id=$1::uuid ${delta ? "AND observation.import_batch_id=ANY($2::uuid[])" : ""}
     ), authorized_imports AS MATERIALIZED (
       -- Reuse governed-data policy precedence: an effective import binding overrides
       -- the source binding. A complete allowed path is required; do not mix policies.
@@ -117,6 +122,7 @@ export async function loadSignalWorkspaceCorpusReadinessStoreV1(args: {
         FROM signal_mention_attributions
         WHERE workspace_id=$1::uuid AND attribution_basis='mention_semantic' AND is_current=true
           AND review_status='approved' AND eligibility_status='eligible'
+          ${delta ? "AND import_batch_id=ANY($2::uuid[])" : ""}
       ) evidence
       GROUP BY root_id,import_batch_id,data_source_id
     ), eligible AS MATERIALIZED (
@@ -158,7 +164,7 @@ export async function loadSignalWorkspaceCorpusReadinessStoreV1(args: {
           WHERE observations.import_batch_id=batch.id)) observation_count_mismatches,
       (SELECT count(*) FROM roots WHERE inclusion_status='included' AND NOT has_text) missing_included_text,
       (SELECT count(*) FROM roots WHERE inclusion_status NOT IN ('included','excluded')) pending_inclusion
-  `, [args.workspace_id]);
+  `, delta ? [args.workspace_id,delta] : [args.workspace_id]);
   const row = result.rows[0];
   if (!row) throw new Error("workspace_corpus_readiness_unavailable");
   const observedAt = row.observed_at;

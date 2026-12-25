@@ -22,7 +22,7 @@ export type MassLabelingExtensionRequestV2 = { contract_version: "mass-labeling-
    * there and goes on with one click. Null when nothing is classified, or when it had been asked before. */
   estimated_micro_usd: number | null; cap_micro_usd: number | null };
 
-export async function requestMassLabelingExtensionV2(args: { database: LabelingDatabaseV1; workspace_id: string; actor_user_id: string;
+export async function requestMassLabelingExtensionV2(args: { target_revision?:string; database: LabelingDatabaseV1; workspace_id: string; actor_user_id: string;
   /** The key of this attempt, as for any classification. */
   idempotency_key: string; provider_available: boolean;
   /** A ceiling of the caller's. Without it the server sets its own from the estimate. */
@@ -33,7 +33,7 @@ export async function requestMassLabelingExtensionV2(args: { database: LabelingD
   const extend = args.parts?.extend ?? extendMassLabelingMapV1, status = args.parts?.status ?? loadMassLabelingProductStatusV2,
     enable = args.parts?.enable ?? enableMassLabelingProductV2, request = args.parts?.request ?? requestMassLabelingProductV2;
   const access = { database: args.database, workspace_id: args.workspace_id, actor_user_id: args.actor_user_id };
-  const made = await extend(access);
+  const made = await extend({...access,target_revision:args.target_revision});
   const base = { contract_version: "mass-labeling-extension-request-v2" as const, map_id: made.map_id, extends_map_id: made.extends_map_id,
     family_map_id: made.family_map_id, root_count: made.root_count, extension: made.extension };
   if (made.extension.classification.pending < 1) return { ...base, classification: "nothing_to_classify", estimated_micro_usd: null, cap_micro_usd: null };

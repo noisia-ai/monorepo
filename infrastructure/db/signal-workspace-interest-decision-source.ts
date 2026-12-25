@@ -271,7 +271,7 @@ export async function readSignalWorkspaceInterestDecisionSourcePageV1(args: {
         suggestion.term_key suggestion_term_key,suggestion.taxonomy_term_id::text suggestion_taxonomy_term_id,
         suggestion.semantic_score::text,suggestion.negative_semantic_score::text,
         suggestion.evidence_digest,suggestion.computation_evidence suggestion_evidence
-      FROM page LEFT JOIN signal_corpus_preparation_items prepared ON prepared.run_id=$3::uuid
+      FROM page LEFT JOIN signal_corpus_manifest_v1 prepared ON prepared.run_id=$3::uuid
         AND prepared.workspace_id=$1::uuid AND prepared.root_id=page.root_id AND prepared.disposition='eligible'
       LEFT JOIN signal_corpus_text_assets asset ON asset.workspace_id=prepared.workspace_id
         AND asset.text_sha256=prepared.asset_sha256 AND asset.chunk_policy_version=prepared.chunk_policy_version

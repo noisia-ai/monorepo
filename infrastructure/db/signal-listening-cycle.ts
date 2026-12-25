@@ -373,7 +373,7 @@ const VALID = `valid AS MATERIALIZED (
     answer.probability>=$4::real own
   FROM signal_listening_round_topics topic
   JOIN signal_listening_answers answer ON answer.question_id=topic.question_id AND answer.workspace_id=$1
-  JOIN signal_mass_labeling_items item ON item.map_id=$2 AND item.workspace_id=$1 AND item.root_id=answer.root_id
+  JOIN signal_map_items_v1 item ON item.map_id=$2 AND item.workspace_id=$1 AND item.root_id=answer.root_id
     AND answer.input_sha=decode(substr(item.input_digest,8),'hex')
   LEFT JOIN signal_listening_answer_overrides decided ON decided.cycle_id=(SELECT scoped.cycle_id FROM signal_listening_rounds scoped WHERE scoped.id=$3) AND decided.question_id=topic.question_id AND decided.root_id=answer.root_id AND decided.input_sha=answer.input_sha
   WHERE topic.round_id=$3)`;
@@ -403,7 +403,7 @@ const PAIR_SHARED = `pair AS (SELECT * FROM unnest($2::bigint[],$3::bigint[],$4:
   shared AS MATERIALIZED (
     SELECT pair.question_id pair_question,pair.left_id,pair.right_id,answer.root_id,answer.choice,answer.input_sha
     FROM pair JOIN signal_listening_answers answer ON answer.question_id=pair.question_id AND answer.workspace_id=$1 AND answer.choice IN('left','right','both','neither')
-    JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$5 AND item.root_id=answer.root_id AND answer.input_sha=decode(substr(item.input_digest,8),'hex')
+    JOIN signal_map_items_v1 item ON item.workspace_id=$1 AND item.map_id=$5 AND item.root_id=answer.root_id AND answer.input_sha=decode(substr(item.input_digest,8),'hex')
     JOIN signal_listening_answers on_left ON on_left.question_id=pair.left_id AND on_left.root_id=answer.root_id AND on_left.workspace_id=$1
       AND on_left.input_sha=answer.input_sha AND on_left.probability>=$6::real
     JOIN signal_listening_answers on_right ON on_right.question_id=pair.right_id AND on_right.root_id=answer.root_id AND on_right.workspace_id=$1
@@ -456,7 +456,7 @@ export async function settleSignalListeningPairChoicesV1(database: Database, cyc
   });
 }
 const CATEGORY = `category AS MATERIALIZED (
-  SELECT item.root_id FROM signal_mass_labeling_items item
+  SELECT item.root_id FROM signal_map_items_v1 item
   JOIN signal_mass_labeling_category_matches lexical ON lexical.workspace_id=item.workspace_id AND lexical.policy_revision=$5::int
     AND lexical.root_id=item.root_id AND lexical.matched
   WHERE item.workspace_id=$1 AND item.map_id=$2)`;
@@ -501,7 +501,7 @@ export async function measureSignalListeningRoundV1(database: Database, cycle: S
     await client.query("BEGIN"); await client.query("SET TRANSACTION READ ONLY");
     await client.query(SIGNAL_LISTENING_VALID_JOIN_SETTING_V1);
     const population =(await client.query<{ roots: number; category_roots: number; orphan_roots: number; orphan_roots_probable: number }>(`WITH ${VALID}, ${CATEGORY}
-      SELECT (SELECT count(*)::int FROM signal_mass_labeling_items WHERE workspace_id=$1 AND map_id=$2) roots,
+      SELECT (SELECT count(*)::int FROM signal_map_items_v1 WHERE workspace_id=$1 AND map_id=$2) roots,
         (SELECT count(*)::int FROM category) category_roots,
         (SELECT count(*)::int FROM category WHERE NOT EXISTS(SELECT 1 FROM valid WHERE valid.root_id=category.root_id AND valid.ok)) orphan_roots,
         (SELECT count(*)::int FROM category WHERE NOT EXISTS(SELECT 1 FROM valid WHERE valid.root_id=category.root_id AND valid.probability>=$6::real)) orphan_roots_probable`,
@@ -512,7 +512,7 @@ export async function measureSignalListeningRoundV1(database: Database, cycle: S
     const examples = (await client.query<{ topic_key: string; ok: boolean; excerpt: string }>(`WITH ${VALID}, ranked AS (
         SELECT valid.topic_key,valid.ok,valid.root_id,row_number() OVER (PARTITION BY valid.topic_key,valid.ok ORDER BY md5(valid.root_id::text||valid.topic_key)) position FROM valid)
       SELECT ranked.topic_key,ranked.ok,left(item.text,$5::int) excerpt FROM ranked
-      JOIN signal_mass_labeling_items item ON item.map_id=$2 AND item.root_id=ranked.root_id WHERE ranked.position<=$6::int ORDER BY 1,2,ranked.position`,
+      JOIN signal_map_items_v1 item ON item.map_id=$2 AND item.root_id=ranked.root_id WHERE ranked.position<=$6::int ORDER BY 1,2,ranked.position`,
       [...base, policy.excerpt_chars, policy.examples_per_stratum])).rows;
     const pairs = (await client.query<{ left_key: string; right_key: string; jointly_asked: number; jointly_approved: number; left_approved: number; right_approved: number }>(
       `WITH ${VALID}, per AS (SELECT topic_key,count(*) FILTER (WHERE ok)::int approved FROM valid GROUP BY 1),
@@ -537,7 +537,7 @@ export async function measureSignalListeningRoundV1(database: Database, cycle: S
         FROM unnest($6::text[],$7::text[]) pair(left_key,right_key)
         JOIN valid a ON a.topic_key=pair.left_key AND a.ok JOIN valid b ON b.topic_key=pair.right_key AND b.ok AND b.root_id=a.root_id)
       SELECT accepted_by_both.left_key,accepted_by_both.right_key,left(item.text,$5::int) excerpt FROM accepted_by_both
-      JOIN signal_mass_labeling_items item ON item.map_id=$2 AND item.root_id=accepted_by_both.root_id WHERE accepted_by_both.position<=3`, [...base, policy.excerpt_chars, lefts, rights])).rows : [];
+      JOIN signal_map_items_v1 item ON item.map_id=$2 AND item.root_id=accepted_by_both.root_id WHERE accepted_by_both.position<=3`, [...base, policy.excerpt_chars, lefts, rights])).rows : [];
     // Where the roots about the category sit by domain. The literal measure leaves out of the category the roots whose only
     // topics are outside topics a review sent figurative use or another subject to; the orphan rate above keeps them.
     const catalog = round.catalog ?? [], keysOf = (test: (topic: SignalListeningCatalogTopicV1) => boolean) => catalog.filter(test).map(topic => topic.topic_key);
@@ -572,7 +572,7 @@ export async function measureSignalListeningRoundV1(database: Database, cycle: S
     // then. A later round may ask a first-round topic of posts it had not been asked about; those answers came after.
     const startedSql = (id: number, at: number) => `started AS MATERIALIZED (SELECT answer.root_id,topic.topic_key FROM signal_listening_round_topics topic
         JOIN signal_listening_answers answer ON answer.question_id=topic.question_id AND answer.workspace_id=$1 AND answer.probability>=$4::real AND answer.created_at<=$${at}::timestamptz
-        JOIN signal_mass_labeling_items item ON item.map_id=$2 AND item.workspace_id=$1 AND item.root_id=answer.root_id AND answer.input_sha=decode(substr(item.input_digest,8),'hex')
+        JOIN signal_map_items_v1 item ON item.map_id=$2 AND item.workspace_id=$1 AND item.root_id=answer.root_id AND answer.input_sha=decode(substr(item.input_digest,8),'hex')
         WHERE topic.round_id=$${id}::uuid)`;
     const startedAt = [earlier?.[0]?.id ?? round.id, earlier?.[1]?.created_at ?? "infinity"];
     const mechanisms = earlier ? (await client.query<{ by_placement: number; by_new_topics: number; from_orphans: number; lost: number; noise_orphans: number; uncreated_orphans: number }>(`WITH ${VALID}, ${CATEGORY},
@@ -718,7 +718,7 @@ export async function refreshSignalListeningSetAsideV1(database: Database, cycle
 /** The classified fragment of each given root and its vector. */
 export async function readSignalListeningRootVectorsV1(database: Database, cycle: SignalListeningCycleV1, root_ids: string[]) {
   return (await database.query<{ root_id: string; excerpt: string; vector: number[] }>(`SELECT item.root_id,left(item.text,$4::int) excerpt,embedding.embedding::real[] vector
-    FROM signal_mass_labeling_items item
+    FROM signal_map_items_v1 item
     JOIN signal_mass_labeling_maps map ON map.id=item.map_id AND map.workspace_id=item.workspace_id
     JOIN signal_workspace_chunk_embeddings embedding ON embedding.workspace_id=item.workspace_id AND embedding.config_digest=map.embedding_config_digest
       AND embedding.chunk_sha256=item.chunk_sha256
@@ -1008,7 +1008,7 @@ export async function scanSignalListeningPlacementsV1(database: Database, cycle:
   const counts = { eligible: 0, chose_topic: 0, chose_none: 0, unanswered: 0, already_member: 0 };
   for (let cursor = -1; ;) {
     const rows = (await database.query<{ ordinal: number; root_id: string; input_digest: string }>(`SELECT item.ordinal,item.root_id::text root_id,item.input_digest
-      FROM signal_mass_labeling_items item WHERE item.workspace_id=$1 AND item.map_id=$2 AND item.ordinal>$3 ORDER BY item.ordinal LIMIT $4`,
+      FROM signal_map_items_v1 item WHERE item.workspace_id=$1 AND item.map_id=$2 AND item.ordinal>$3 ORDER BY item.ordinal LIMIT $4`,
       [cycle.workspace_id, cycle.base_map_id, cursor, page_size])).rows;
     if (!rows.length) break;
     cursor = rows.at(-1)!.ordinal;
@@ -1065,14 +1065,14 @@ export async function readSignalListeningPurityControlsV1(database: Database, cy
       own AS MATERIALIZED (
         SELECT wanted.topic_key,answer.root_id FROM wanted
         JOIN signal_listening_answers answer ON answer.question_id=wanted.question_id AND answer.workspace_id=$1 AND answer.probability>=$5::real
-        JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=answer.root_id AND answer.input_sha=decode(substr(item.input_digest,8),'hex')
+        JOIN signal_map_items_v1 item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=answer.root_id AND answer.input_sha=decode(substr(item.input_digest,8),'hex')
         LEFT JOIN signal_listening_answer_overrides decided ON decided.cycle_id=$6 AND decided.question_id=answer.question_id AND decided.root_id=answer.root_id
           AND decided.input_sha=answer.input_sha
         WHERE decided.belongs IS NULL),
       ranked AS (SELECT topic_key,root_id,count(*) OVER (PARTITION BY topic_key)::int members,
         row_number() OVER (PARTITION BY topic_key ORDER BY md5(root_id::text||topic_key)) position FROM own)
       SELECT ranked.topic_key,ranked.members,ranked.root_id::text root_id,left(item.text,$7::int) text FROM ranked
-      JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=ranked.root_id
+      JOIN signal_map_items_v1 item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=ranked.root_id
       WHERE ranked.position<=$8::int ORDER BY 1,ranked.position`,
       [cycle.workspace_id, cycle.base_map_id, topics.map(topic => topic.topic_key), topics.map(topic => topic.question_id), cycle.policy.approval, cycle.id,
         cycle.policy.purity?.text_chars ?? cycle.policy.excerpt_chars, sample])).rows;
@@ -1090,7 +1090,7 @@ export async function readSignalListeningPurityControlsV1(database: Database, cy
 export async function readSignalListeningExcerptsV1(database: Database, cycle: SignalListeningCycleV1, root_ids: string[]): Promise<Map<string, string>> {
   const excerpts = new Map<string, string>(), chars = cycle.policy.purity?.text_chars ?? cycle.policy.excerpt_chars;
   for (let from = 0; from < root_ids.length; from += 1000) {
-    for (const row of (await database.query<{ root_id: string; text: string }>(`SELECT root_id::text root_id,left(text,$4::int) text FROM signal_mass_labeling_items
+    for (const row of (await database.query<{ root_id: string; text: string }>(`SELECT root_id::text root_id,left(text,$4::int) text FROM signal_map_items_v1
       WHERE workspace_id=$1 AND map_id=$2 AND root_id=ANY($3::uuid[])`, [cycle.workspace_id, cycle.base_map_id, root_ids.slice(from, from + 1000), chars])).rows) {
       excerpts.set(row.root_id, row.text);
     }
@@ -1246,7 +1246,7 @@ export async function createSignalListeningRoundSourceV1(database: Database, run
             (SELECT array_agg(closest.topic_key ORDER BY closest.distance,closest.topic_key) FROM (
               SELECT topic.topic_key,topic.centroid <=> embedding.embedding distance FROM signal_listening_round_topics topic
               WHERE topic.round_id=$5 AND topic.centroid IS NOT NULL AND embedding.embedding IS NOT NULL ORDER BY 2,1 LIMIT $6) closest) candidates
-          FROM signal_mass_labeling_items item
+          FROM signal_map_items_v1 item
           JOIN signal_mass_labeling_maps map ON map.id=item.map_id AND map.workspace_id=item.workspace_id
           LEFT JOIN signal_workspace_chunk_embeddings embedding ON embedding.workspace_id=item.workspace_id AND embedding.config_digest=map.embedding_config_digest
             AND embedding.chunk_sha256=item.chunk_sha256
@@ -1272,7 +1272,7 @@ export async function createSignalListeningRoundSourceV1(database: Database, run
           for (const member of (await database.query<{ root_id: string; topic_key: string }>(`SELECT answer.root_id,topic.topic_key FROM signal_listening_round_topics topic
             JOIN signal_listening_answers answer ON answer.question_id=topic.question_id AND answer.workspace_id=$1 AND answer.root_id=ANY($2::uuid[])
             LEFT JOIN signal_listening_answer_overrides decided ON decided.cycle_id=(SELECT scoped.cycle_id FROM signal_listening_rounds scoped WHERE scoped.id=$3) AND decided.question_id=topic.question_id AND decided.root_id=answer.root_id AND decided.input_sha=answer.input_sha
-            JOIN signal_mass_labeling_items prior_item ON prior_item.map_id=$6 AND prior_item.root_id=answer.root_id AND prior_item.workspace_id=$1 AND prior_item.input_digest='sha256:'||encode(answer.input_sha,'hex')
+            JOIN signal_map_items_v1 prior_item ON prior_item.map_id=$6 AND prior_item.root_id=answer.root_id AND prior_item.workspace_id=$1 AND prior_item.input_digest='sha256:'||encode(answer.input_sha,'hex')
             WHERE topic.round_id=$3 AND topic.topic_key=ANY($5::text[]) AND COALESCE(decided.belongs,answer.probability>=$4::real)`,
             [run.workspace_id, rows.map(row => row.root_id), scope.previous_round_id, scope.policy.approval, watched, scope.base_map_id])).rows) {
             const set = held.get(member.root_id); if (set) set.add(member.topic_key); else held.set(member.root_id, new Set([member.topic_key]));
@@ -1463,7 +1463,7 @@ export async function readSignalListeningDefinitionAnswersV1(database: Database,
     if (question_id === undefined || !ask.roots.length) { found.set(ask.topic_key, { asked: 0, approved: 0, accepted: [], rejected: [] }); continue; }
     const rows = (await database.query<{ probability: number; text: string }>(`SELECT answer.probability::float8 probability,left(item.text,$5::int) text
       FROM signal_listening_answers answer
-      JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=answer.root_id AND answer.input_sha=decode(substr(item.input_digest,8),'hex')
+      JOIN signal_map_items_v1 item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=answer.root_id AND answer.input_sha=decode(substr(item.input_digest,8),'hex')
       WHERE answer.workspace_id=$1 AND answer.question_id=$3 AND answer.root_id=ANY($4::uuid[]) AND answer.probability IS NOT NULL ORDER BY answer.probability DESC,answer.root_id`,
       [cycle.workspace_id, cycle.base_map_id, question_id, ask.roots, cycle.policy.purity?.text_chars ?? cycle.policy.excerpt_chars])).rows;
     const accepted = rows.filter(row => row.probability >= cycle.policy.approval), rejected = rows.filter(row => row.probability < cycle.policy.approval);
@@ -1520,7 +1520,7 @@ export async function readSignalListeningRedefinitionAnswersV1(database: Databas
       if (question_id === undefined || !ask.roots.length) continue;
       const row = (await client.query<{ asked: number; approved: number; lost_with_another_topic: number }>(`WITH ${VALID}, asked AS MATERIALIZED (
           SELECT answer.root_id,answer.probability>=$4::real kept FROM signal_listening_answers answer
-          JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=answer.root_id AND answer.input_sha=decode(substr(item.input_digest,8),'hex')
+          JOIN signal_map_items_v1 item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=answer.root_id AND answer.input_sha=decode(substr(item.input_digest,8),'hex')
           WHERE answer.workspace_id=$1 AND answer.question_id=$5 AND answer.root_id=ANY($6::uuid[]) AND answer.probability IS NOT NULL)
         SELECT count(*)::int asked,(count(*) FILTER (WHERE kept))::int approved,
           (count(*) FILTER (WHERE NOT kept AND EXISTS(SELECT 1 FROM valid WHERE valid.root_id=asked.root_id AND valid.ok AND valid.topic_key<>$7)))::int lost_with_another_topic FROM asked`,
@@ -1558,7 +1558,7 @@ export async function createSignalListeningDefinitionSourceV1(database: Database
         const page = roots.slice(cursor, cursor + limit);
         if (!page.length) return [];
         cursor += page.length;
-        const rows = (await database.query<{ root_id: string; input_digest: string; text: string }>(`SELECT root_id::text root_id,input_digest,text FROM signal_mass_labeling_items
+        const rows = (await database.query<{ root_id: string; input_digest: string; text: string }>(`SELECT root_id::text root_id,input_digest,text FROM signal_map_items_v1
           WHERE workspace_id=$1 AND map_id=$2 AND root_id=ANY($3::uuid[]) ORDER BY root_id`, [run.workspace_id, scope.base_map_id, page])).rows;
         const digests = new Map(rows.map(row => [row.root_id, row.input_digest])), answered = new Map<string, Set<number>>();
         if (ids.size) for (const answer of (await database.query<{ root_id: string; question_id: string; input_sha: string }>(

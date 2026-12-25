@@ -35,7 +35,7 @@ export function readTopicUnions(database:Database,s:StudyScope,keys:string[],mot
       for (const [from,to] of merged) if (wanted.has(to)) members.push(from);
       const result=await db.query<Counts & {key:string;mentions:number}>(`WITH members AS (
         SELECT item.root_id,${survivor(directory,bind)} AS key,${cut.direction} AS movement
-        FROM signal_mass_labeling_items item JOIN signal_studio_roots r USING(workspace_id,root_id)
+        FROM signal_map_items_v1 item JOIN signal_studio_roots r USING(workspace_id,root_id)
         ${cut.joins} ${memberships}
         WHERE item.workspace_id=$1 AND item.map_id=$2 AND r.metrics AND r.llm AND ${cut.where}
           ${motive!==undefined?`AND motive.motive_key=${bind(motive)}`:""}
@@ -73,12 +73,12 @@ export function readCross(database:Database,s:StudyScope,dimensions:[Dimension,D
     const originalY=y==="topico"?"raw":y==="motivo"?"y":"''::text";
     // Use the same map-bound attribute as readMentionCut. It materializes
     // signalMentionCountrySqlV1 (brand, provider, page) for this exact map.
-    const countries=dimensions.includes("pais") ? `JOIN signal_mass_labeling_root_attributes attr
+    const countries=dimensions.includes("pais") ? `JOIN signal_map_attributes_v1 attr
       ON attr.workspace_id=item.workspace_id AND attr.map_id=item.map_id AND attr.root_id=item.root_id` : "";
     const result=await db.query<Cell & {original:boolean}>(`WITH pairs AS (
       SELECT item.root_id,${fields[x]} AS x,${fields[y]} AS y,${cut.direction} AS movement
         ${checkOriginal?",topic.concept_key AS raw":""}
-      FROM signal_mass_labeling_items item JOIN signal_studio_roots r USING(workspace_id,root_id)
+      FROM signal_map_items_v1 item JOIN signal_studio_roots r USING(workspace_id,root_id)
       ${cut.joins} ${directory?memberships:""} ${countries}
       WHERE item.workspace_id=$1 AND item.map_id=$2 AND r.metrics AND r.llm AND ${cut.where}
     ) (SELECT false AS original,x,y,${tally} FROM pairs GROUP BY x,y ORDER BY x,y LIMIT 201)

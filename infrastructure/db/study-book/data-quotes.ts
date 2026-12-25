@@ -18,9 +18,9 @@ export function readQuotes(database:Database,s:StudyScope,m:Motive,country?:stri
       FROM jsonb_to_recordset($4::jsonb) i(pos int, quote text, literal text, platform text, url text, published_at timestamptz)
       JOIN mentions original ON original.workspace_id=$1 AND original.url=i.url AND original.platform=i.platform
         AND original.published_at=i.published_at AND original.id=original.canonical_mention_id
-      JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=original.id
+      JOIN signal_map_items_v1 item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=original.id
       JOIN signal_studio_roots r ON r.workspace_id=$1 AND r.root_id=item.root_id
-      LEFT JOIN signal_mass_labeling_root_attributes attr ON attr.workspace_id=$1 AND attr.map_id=$2 AND attr.root_id=item.root_id
+      LEFT JOIN signal_map_attributes_v1 attr ON attr.workspace_id=$1 AND attr.map_id=$2 AND attr.root_id=item.root_id
       ${cut.joins}
       WHERE r.metrics AND r.llm AND r.evidence AND r.text_valid AND item.text=original.text_clean
         AND i.literal<>'' AND (strpos(original.text_clean,i.literal)>0 OR strpos(original.text_clean,'&')>0)
@@ -52,11 +52,11 @@ export function readShortQuotes(database: Database, s: StudyScope, m: Motive,
       SELECT original.id root,original.text_clean AS text,original.platform network,original.url,
         (original.published_at AT TIME ZONE $4)::date::text AS date,attr.country,
         original.source_author_label writer,${cut.direction} AS direction
-      FROM signal_mass_labeling_items item
+      FROM signal_map_items_v1 item
       JOIN mentions original ON original.workspace_id=item.workspace_id AND original.id=item.root_id
         AND original.id=original.canonical_mention_id AND item.text=original.text_clean
       JOIN signal_studio_roots r ON r.workspace_id=item.workspace_id AND r.root_id=item.root_id
-      LEFT JOIN signal_mass_labeling_root_attributes attr ON attr.workspace_id=item.workspace_id
+      LEFT JOIN signal_map_attributes_v1 attr ON attr.workspace_id=item.workspace_id
         AND attr.map_id=item.map_id AND attr.root_id=item.root_id
       ${cut.joins}
       WHERE item.workspace_id=$1 AND item.map_id=$2 AND motive.motive_key=$3 AND ${cut.where}

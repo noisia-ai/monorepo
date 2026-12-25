@@ -19,7 +19,7 @@ export const signalMentionCountrySqlV1 = (steps: { brand?: string | null; provid
  * country of each option (a JSON object). */
 export const signalMentionBrandCountrySqlV1 = (p: { workspace: string; map: string; question: string; countries: string }) =>
   `(${p.countries}::jsonb->>(SELECT answer.choice FROM signal_listening_answers answer
-      JOIN signal_mass_labeling_items own ON own.workspace_id=${p.workspace} AND own.map_id=${p.map} AND own.root_id=mention.id
+      JOIN signal_map_items_v1 own ON own.workspace_id=${p.workspace} AND own.map_id=${p.map} AND own.root_id=mention.id
       WHERE answer.question_id=${p.question} AND answer.root_id=mention.id AND answer.workspace_id=${p.workspace} AND answer.input_sha=decode(substr(own.input_digest,8),'hex')))`;
 
 /** Step 2. The country the provider gives, as it is compared everywhere: upper case, nothing when empty. */

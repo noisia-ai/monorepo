@@ -88,7 +88,7 @@ test("prepare an empty local database for synthetic mention search", { timeout: 
       (workspace_id,map_id,sources_digest,mentions,countries,country_sources,category_focus,focus_asked,refreshed_at)
       SELECT workspace_id,map_id,'synthetic',count(*),'["MX","US"]',jsonb_build_object('provider',count(*)),
         jsonb_build_object('about',count(*)),true,clock_timestamp()
-      FROM signal_mass_labeling_root_attributes WHERE workspace_id=$1 GROUP BY workspace_id,map_id`,
+      FROM signal_map_attributes_v1 WHERE workspace_id=$1 GROUP BY workspace_id,map_id`,
       [s.workspace],
     );
     await seedTopicRefresh(pool);

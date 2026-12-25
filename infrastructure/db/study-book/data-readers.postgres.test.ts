@@ -650,6 +650,7 @@ test("migrated study references and readers on a classified synthetic brand",{
           FROM generate_series(1,1000000) n`,[s.workspace]);
         await client.query(`CREATE TEMP TABLE signal_mass_labeling_items ON COMMIT DROP AS
           SELECT workspace_id,root_id,$1::uuid map_id FROM signal_studio_roots`,[info.map]);
+        await client.query("CREATE TEMP VIEW signal_map_items_v1 AS SELECT * FROM pg_temp.signal_mass_labeling_items");
         await client.query("ANALYZE signal_studio_roots");
         await client.query("ANALYZE signal_mass_labeling_items");
         assert.equal((await client.query("SELECT count(*)::int n FROM signal_studio_roots")).rows[0].n,1000000);
