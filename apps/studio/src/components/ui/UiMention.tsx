@@ -30,8 +30,8 @@ export function mentionGroups<T extends {text_snippet:string;platform:string|nul
   return groups;
 }
 
-export function UiMention({platform,author,date,text,href,interactions,selection,actions}:{
-  platform:string|null;author?:string|null;date:string;text:string;href:string|null;
+export function UiMention({platform,author,date,text,context,href,interactions,selection,actions}:{
+  platform:string|null;author?:string|null;date:string;text:string;context?:string;href:string|null;
   interactions:number;selection?:ReactNode;actions?:ReactNode;
 }){
   const t=useTranslations("SignalV2.mentions");
@@ -56,6 +56,7 @@ export function UiMention({platform,author,date,text,href,interactions,selection
         <span className="ui-secondary">{date}</span>{actions}
       </div>
       {selection}
+      {context ? <strong className="tw:min-w-0 tw:wrap-anywhere">{context}</strong> : null}
       <div ref={body} className={expanded?"tw:min-w-0 tw:wrap-anywhere":"tw:min-w-0 tw:wrap-anywhere tw:line-clamp-5 tw:md:line-clamp-6"}>
         {text.split(/(https?:\/\/[^\s<>"']+)/giu).map((part,i)=>i%2?
           <span key={i} className="tw:inline-block tw:max-w-full tw:truncate tw:align-bottom" title={part}>{part}</span>:part)}

@@ -22,13 +22,13 @@ export type ConnectorInput = {
   axis: "publishedAt" | "collectedAt"; cursor: string | null;
 };
 export type ConnectorMention = {
-  id:string; alias?:string; platform:string; type:string; title?:string; text:string;
+  id:string; alias?:string; platform:string; type:string; title?:string; context?:string; text:string;
   published:string; collected?:string; url?:string; language?:string; country?:string;
   author?:string; shares?:number; views?:number; followers?:number; rating?:number;
   sentiment?:string; likes?:number; comments?:number; thread?:string;
 };
 // The part needed to apply another local date window. Never retain the raw provider response.
-export type ConnectorArchive = {rows:ConnectorMention[];places?:string[];placeCountries?:[string,string][];next?:string|number};
+export type ConnectorArchive = {rows:ConnectorMention[];places?:string[];placeCountries?:[string,string][];placeContexts?:[string,string][];next?:string|number};
 export type ConnectorPage = { usedBackup?:boolean; archive?:ConnectorArchive; rows:ConnectorMention[]; delivered:number; bytes:number; cursor:string|null;
   microUsd?:string; retryAfterSeconds?:number; outcome?:'server'|'rate'; skipped?:number };
 export type ConnectorAdapter = {
@@ -82,17 +82,23 @@ export function reservationDecision(remaining:bigint[], maximum:bigint[], spend:
 
 // Canonical delimited stream for the existing parser. Its header seals the scope,
 // but never pretends to be the 47-column export. Each page can be replayed alone.
+export function monidRecordId(row:ConnectorMention) {
+  // Reviews shipped as posts before place context was retained. Keep their original identity.
+  const type=row.platform==="maps" && row.type==="review" ? "post" : row.type;
+  return "monid-"+connectorDigest([row.platform,type,row.id]);
+}
+
 export function connectorPart(rows:ConnectorMention[], scopeHash:string|null, provider:string, language?:string) {
   const encode=(cells:(string|number|undefined)[])=>cells.map(value=>'"'+String(value??"").replace(/"/g,'""')+'"').join(",")+"\n";
   const monid=provider==="monid";
   const header=["id","Specific type","Title","Content of posts","Created","Added to system","Link to the source",
     "Language","Country","Sentiment","likes","comments","Thread ID","Platform","Record alias"];
   if(monid) header.push("Author","shares","views","followers","Rating","Provider ID","Brief language");
-  return Buffer.from((scopeHash?encode([...header,"scope_"+scopeHash]):"")+rows.map(row=>encode([
-    provider==="sentione" ? row.alias??row.id : provider+"-"+connectorDigest(monid?[row.platform,row.type,row.id]:row.id), row.type,row.title,row.text,
+  return Buffer.from((scopeHash?encode([...header,"scope_"+scopeHash,...(monid?["Context"]:[])]):"")+rows.map(row=>encode([
+    provider==="sentione" ? row.alias??row.id : monid?monidRecordId(row):provider+"-"+connectorDigest(row.id), row.type,row.title,row.text,
     row.published,row.collected,row.url,row.language,row.country,row.sentiment,row.likes,row.comments,row.thread,
     row.platform,row.alias?connectorDigest(row.id):undefined,
-    ...(monid?[row.author,row.shares,row.views,row.followers,row.rating,row.id,language]:[]),""
+    ...(monid?[row.author,row.shares,row.views,row.followers,row.rating,row.id,language]:[]),"",...(monid?[row.context]:[])
   ])).join(""),"utf8");
 }
 

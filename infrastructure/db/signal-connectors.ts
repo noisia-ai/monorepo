@@ -7,7 +7,7 @@ import {businessFeature} from "./noisia-features";
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { loadSignalWorkspaceCapabilitiesStoreV1 } from "./signal-workspace-capabilities";
-import { connectorReceiptOutcome, connectorCycleLimits, connectorDigest, connectorPart, connectorTestLimit, connectorWindow, reservationDecision,
+import { connectorReceiptOutcome, connectorCycleLimits, connectorDigest, connectorPart, monidRecordId, connectorTestLimit, connectorWindow, reservationDecision,
   type ConnectorInput, type ConnectorPage, type ConnectorRegistry } from "./signal-connector-contract";
 
 type Scope={workspace:string;actor:string};
@@ -944,7 +944,7 @@ export async function queueSourceStep(db:PoolClient,s:Scope,revision:string,quer
 async function probeSummary(db:PoolClient,r:Run,rows:ConnectorPage["rows"]){
  const plan=(await db.query(`SELECT state FROM signal_source_plans WHERE workspace_id=$1 AND revision_id=$2`,
   [r.workspace_id,r.source_revision_id])).rows[0].state;
- const id=(row:ConnectorPage["rows"][number])=>"monid-"+connectorDigest([row.platform,row.type,row.id]);
+ const id=monidRecordId;
  const existing=await db.query<{provider_record_id:string;url:string|null}>(`SELECT provider_record_id,url FROM mentions
   WHERE workspace_id=$1 AND canonical_mention_id=id AND
    (provider_record_id=ANY($2::text[]) OR (content_type='post' AND url=ANY($3::text[])))`,

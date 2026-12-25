@@ -849,3 +849,32 @@ test("A12 an empty automatic fallback cannot buy that same backup again as a pro
   const probe = { ...summarize([], []), usedBackup: pages.at(-1)?.usedBackup };
   assert.equal(decide(c, probe), "continue");
 });
+
+test("A16 Maps archives only public place details and reuses them for the corresponding review", async () => {
+  const setup = {project:"maps", filters:{location:"Synthetic City"},cacheable:true};
+  const m = mock(done({places:[
+    {place_id:"p",name:"Sample North",category:"Bakery",city:"Sample City",phone:"private"},
+    {place_id:"other",title:"South",address:"Example Road",category:"Stationery"},
+  ]}), ...["one","two"].map(review_id=>done({reviews:[{review_id,date,text:"Nice service"}]})));
+  const {rows,pages} = await m.run(setup);
+  assert.deepEqual(rows.map(r=>[r.type,r.thread,r.context]),[
+    ["review","p","Sample North · Bakery · Sample City"],["review","other","South · Stationery · Example Road"]]);
+  assert.doesNotMatch(JSON.stringify(pages),/private/);
+  let cursor:string|null=null;
+  for (const page of pages) {
+    const replay:ConnectorPage=await m.adapter.fetch({...input,...setup,cursor,replay:page.archive});
+    assert.deepEqual(replay.rows.map(r=>r.context),page.rows.map(r=>r.context));
+    cursor=replay.cursor;
+  }
+  const old=await m.adapter.fetch({...input,...setup,cursor:null,replay:{places:["p"],rows:[]}});
+  const legacy=await m.adapter.fetch({...input,...setup,cursor:old.cursor,replay:{rows:[{id:"old",type:"post",platform:"maps",text:"Hi",published:date}]}});
+  assert.equal(legacy.rows[0]?.type,"review");
+  assert.equal(legacy.rows[0]?.context,undefined);
+});
+
+test("A16 Monid replies carry the actual post, not the query", async () => {
+  const m=mock(done({items:[{videoId:"item",title:"Original caption",published:date}]}),
+    done({comments:[{comment_id:"comment",text:"A reply",published:date}]}));
+  const {rows}=await m.run({project:"youtube",filters:{comments:{topPosts:1,perPost:1}}});
+  assert.equal(rows.at(-1)?.context,"Original caption");
+});

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { signalCategoryFocusActivationDigestV1, signalCategoryLeavingDigestV1, signalCategoryFocusQuestionV1, signalCategoryFocusStateV1, signalListeningBaseConfigurationV1, SIGNAL_CATEGORY_FOCUS_RULE_V1,
   type SignalCategoryFocusActivationV1 } from "@noisia/query-engine";
 import { activateSignalCategoryFocusV1, createSignalCategoryFocusSourceV1, readSignalCategoryFocusLabelsV1, readSignalCategoryUniverseV1, requestSignalCategoryFocusV1, resolveSignalCategoryBaseV1,
-  SIGNAL_CATEGORY_ASKED_WHOLE_SQL_V1 } from "./signal-category-focus";
+  SIGNAL_CATEGORY_FOCUS_TEXT_SQL_V1, SIGNAL_CATEGORY_ASKED_WHOLE_SQL_V1 } from "./signal-category-focus";
 
 type Call = { sql: string; params: unknown[] };
 const workspace = "00000000-0000-4000-8000-000000000002", actor = "00000000-0000-4000-8000-000000000009", map = "00000000-0000-4000-8000-0000000000a1", config = "00000000-0000-4000-8000-0000000000c0";
@@ -89,7 +89,8 @@ test("each mention of the category is asked once, on its whole text, and skipped
   // Only mentions the lexicon put in the category are read, with the whole text of the mention and not the fragment of the map.
   const page = db.calls.find(call => call.sql.startsWith("SELECT item.ordinal,item.root_id::text root_id"))!;
   assert.match(page.sql, /JOIN signal_mass_labeling_category_matches lexical ON .* lexical\.policy_revision=\$5::int AND lexical\.root_id=item\.root_id AND lexical\.matched/u);
-  assert.match(page.sql, /COALESCE\(NULLIF\(mention\.text_clean,''\),NULLIF\(mention\.text_raw,''\),item\.text\) text/u);
+  assert.ok(page.sql.includes(`${SIGNAL_CATEGORY_FOCUS_TEXT_SQL_V1} text`));
+  assert.match(page.sql, /mention.content_type='review'.*row,context.*mention.text_clean/u);
   assert.deepEqual(page.params, [workspace, map, 0, 500, 3, null]);
   // A pilot reads only its mentions.
   const pilot = store(sql => sql.startsWith("SELECT item.ordinal") ? [] : undefined);
@@ -116,7 +117,7 @@ function category(options: { activation?: unknown; texts?: Record<number, string
   return store((sql, params) => sql.startsWith("SELECT metadata->'category_focus' activation FROM signal_workspaces") ? [{ activation: options.activation === undefined ? stored : options.activation }]
     : sql.startsWith("SELECT DISTINCT ON (item.root_id)") ? labels.map(({ n, ...row }) => ({ root_id: root(n), ...row,
       answered: options.answered && n in options.answered ? options.answered[n] : n in texts ? digestOf(texts[n]!) : digestOf("a comment") }))
-    : sql.startsWith("SELECT item.ordinal,item.root_id::text root_id,COALESCE(NULLIF(mention.text_clean") ? (params[3] as number) > 0 ? []
+    : sql.startsWith(`SELECT item.ordinal,item.root_id::text root_id,${SIGNAL_CATEGORY_FOCUS_TEXT_SQL_V1}`) ? (params[3] as number) > 0 ? []
       : [1, 2, 3, 4].map(n => ({ ordinal: n, root_id: root(n), text: texts[n]! }))
     : undefined);
 }
@@ -137,12 +138,12 @@ test("the base of a count takes out the long articles the classifier is sure are
   // cannot leave an old label beside the digest of the new one.
   assert.match(labels.sql, /answer\.choice,\(answer\.probabilities->>answer\.choice\)::float8 chosen_probability,'sha256:'\|\|encode\(answer\.input_sha,'hex'\) answered/u);
   // Only the texts of the content types a line speaks of are read, and that read touches no answer.
-  const texts = db.calls.filter(call => call.sql.startsWith("SELECT item.ordinal,item.root_id::text root_id,COALESCE(NULLIF(mention.text_clean"));
+  const texts = db.calls.filter(call => call.sql.startsWith(`SELECT item.ordinal,item.root_id::text root_id,${SIGNAL_CATEGORY_FOCUS_TEXT_SQL_V1}`));
   assert.deepEqual(texts.map(call => [call.params[3], call.params[4]]), [[0, ["article"]], [4, ["article"]]]);
   assert.match(texts[0]!.sql, /mention\.content_type=ANY\(\$5::text\[\]\)/u);
   assert.doesNotMatch(texts[0]!.sql, /signal_listening_answers/u);
   // The base reads the same text of a mention the pass showed the classifier: one expression, written once.
-  const read = `COALESCE(NULLIF(mention.text_clean,''),NULLIF(mention.text_raw,''),item.text) text`;
+  const read = `${SIGNAL_CATEGORY_FOCUS_TEXT_SQL_V1} text`;
   const source = store(sql => sql.startsWith("SELECT item.ordinal,item.root_id::text root_id") ? [] : sql.startsWith("INSERT INTO signal_listening_questions") ? [{ id: "77", question_digest: question.question_digest }] : undefined);
   await (await createSignalCategoryFocusSourceV1(source.database, { id: "run-1", workspace_id: workspace, plan: { planner: "category_focus_v1", configuration_id: config, map_id: map, lexicon_revision: 3,
     input_usd_per_mtok: 0.042, rule: SIGNAL_CATEGORY_FOCUS_RULE_V1 } as never })).next(10);
@@ -154,7 +155,7 @@ test("without a line turned on, the base is the whole category and no text is re
   const db = category({ activation: null });
   const base = await resolveSignalCategoryBaseV1(db.database, scope);
   assert.deepEqual([base.leaving_roots, base.universe.base, base.universe.base_roots, base.universe.about_roots, base.universe.unsure_roots, base.universe.activation_digest], [[], "category", 5, 1, 4, null]);
-  assert.equal(db.calls.some(call => call.sql.startsWith("SELECT item.ordinal,item.root_id::text root_id,COALESCE(NULLIF(mention.text_clean")), false);
+  assert.equal(db.calls.some(call => call.sql.startsWith(`SELECT item.ordinal,item.root_id::text root_id,${SIGNAL_CATEGORY_FOCUS_TEXT_SQL_V1}`)), false);
 });
 
 test("a line is not applied over an article revised since its label, over evidence of another question, or over a missing label", async () => {
@@ -215,7 +216,7 @@ test("a long article the classifier could not answer holds its line only until a
     : sql.startsWith("SELECT DISTINCT ON (item.root_id)") ? [{ root_id: root(1), content_type: "article", choice: "passing", chosen_probability: 0.97, answered: digestOf(texts[1]!) },
       { root_id: root(2), content_type: "article", choice: "about", chosen_probability: 0.99, answered: digestOf(texts[2]!) },
       { root_id: root(3), content_type: "article", choice: null, chosen_probability: null, answered: null }]
-    : sql.startsWith("SELECT item.ordinal,item.root_id::text root_id,COALESCE(NULLIF(mention.text_clean") ? (params[3] as number) > 0 ? [] : [1, 2, 3].map(n => ({ ordinal: n, root_id: root(n), text: texts[n]! }))
+    : sql.startsWith(`SELECT item.ordinal,item.root_id::text root_id,${SIGNAL_CATEGORY_FOCUS_TEXT_SQL_V1}`) ? (params[3] as number) > 0 ? [] : [1, 2, 3].map(n => ({ ordinal: n, root_id: root(n), text: texts[n]! }))
     : sql === whole ? (finished ? [{ "?column?": 1 }] : []) : undefined);
   const before = await resolveSignalCategoryBaseV1(brand(false).database, scope);
   assert.deepEqual([before.leaving_roots, before.universe.exclusion_skipped, before.universe.unanswered_roots], [[], { "article:long": { reason: "incomplete_coverage", missing: 1 } }, 0]);

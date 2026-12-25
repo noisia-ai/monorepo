@@ -75,3 +75,36 @@ export async function backfillMonidLabels(db: Pick<Pool, "query">, workspace: st
   }
   return report;
 }
+
+// A review belongs to the place recorded alongside that review in its own
+// purchase. Older place lists held only IDs and countries. Never infer the
+// association by order, by a free-text search or from another workspace.
+export async function backfillMonidReviews(db: Pick<Pool,"query">, workspace:string, apply=false) {
+  const candidates = `WITH owned AS MATERIALIZED (
+    SELECT m.id,m.raw_metadata#>>'{row,provider id}' review,b.connector_run_id run
+    FROM import_batches b JOIN signal_connector_runs r ON r.workspace_id=b.workspace_id AND r.id=b.connector_run_id
+    JOIN signal_connector_connections c ON c.workspace_id=r.workspace_id AND c.id=r.connection_id
+    JOIN mentions m ON m.workspace_id=b.workspace_id AND m.data_source_id=b.data_source_id AND m.source_file_id=b.id
+    WHERE b.workspace_id=$1 AND b.status='completed' AND b.source_system='monid' AND b.provider_schema_version='monid-v1'
+      AND c.project_ref='maps' AND m.content_type IN ('post','review')
+      AND nullif(btrim(m.raw_metadata#>>'{row,context}'),'') IS NULL
+  ), evidence AS (
+    SELECT p.run_id,entry->>'id' review,nullif(btrim(entry->>'context'),'') place
+    FROM (SELECT DISTINCT run FROM owned) o JOIN signal_connector_pages p ON p.workspace_id=$1 AND p.run_id=o.run
+    CROSS JOIN LATERAL jsonb_array_elements(p.source_archive->'rows') entry
+    WHERE p.expires_at>now() AND entry->>'platform'='maps' AND entry->>'type'='review'
+  ), recoverable AS (
+    SELECT o.id,left(min(e.place),740) place FROM owned o JOIN evidence e ON e.run_id=o.run AND e.review=o.review
+    GROUP BY o.id HAVING count(DISTINCT e.place)=1
+  )`;
+  const write = `, repaired AS (
+    UPDATE mentions m SET content_type='review',title=r.place,
+      raw_metadata=jsonb_set(jsonb_set(jsonb_set(m.raw_metadata,'{row,context}',to_jsonb(r.place)),
+        '{row,specific type}','"review"'),'{content_type}','"review"')
+    FROM recoverable r WHERE m.id=r.id AND m.workspace_id=$1
+      AND nullif(btrim(m.raw_metadata#>>'{row,context}'),'') IS NULL RETURNING m.id
+  )`;
+  return (await db.query<{missing:number;recoverable:number;written:number}>(candidates+(apply?write:"")+`
+    SELECT (SELECT count(*)::int FROM owned) missing,(SELECT count(*)::int FROM recoverable) recoverable,
+      ${apply?"(SELECT count(*)::int FROM repaired)":"0"} written`,[workspace])).rows[0]!;
+}
