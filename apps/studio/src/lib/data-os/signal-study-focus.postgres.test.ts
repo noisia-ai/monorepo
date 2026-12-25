@@ -76,3 +76,23 @@ test("quote readers prioritize the brief before limiting and identify foreign or
     assert.deepEqual(quotePreferenceSql(undefined, []), { column: "", order: "" });
   } finally { await db.end(); }
 });
+
+test("the assistant resumes a study with editorial preferences only on the same measurement rule", {
+  skip: process.env.NOISIA_NATIONAL_IMPORT_TEST_APPROVED !== "true"
+}, async () => {
+  const url = new URL(process.env.DATABASE_URL!);
+  assert.ok(["localhost", "127.0.0.1"].includes(url.hostname));
+  assert.ok(url.pathname.startsWith("/noisia_national_import_test_"));
+  const db = new pg.Pool({ connectionString: url.href, max: 1 });
+  try {
+    const { studyPopulationCut, studyPopulationSql } = await import("@noisia/db/signal-study-focus");
+    const { SIGNAL_STUDY_AGENT_TEMPLATE_V1: recipe } = await import("@noisia/query-engine");
+    const cut = studyPopulationCut(recipe.rules.cut, false);
+    assert.equal(cut.studio_focus, "undetermined-names-category-v1");
+    const current = { ...cut, language: "es-MX", quote_countries: ["MX"] };
+    const other = { ...current, studio_focus: "obsolete" };
+    const result = await db.query(`SELECT id FROM (VALUES (1,$1::jsonb),(2,$2::jsonb),(3,$3::jsonb)) s(id,cut)
+      WHERE ${studyPopulationSql}=$4::jsonb`,[current,other,{...current,start_at:"2026-01-01"},cut]);
+    assert.deepEqual(result.rows, [{id:1}]);
+  } finally { await db.end(); }
+});

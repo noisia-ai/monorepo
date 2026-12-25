@@ -3,10 +3,10 @@ import {createHash} from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import {
   SIGNAL_STUDY_AGENT_TEMPLATE_V1 as recipe,
-  signalStudyCutRulesV1,
   signalStudyCutMarketOfRequestV1,
   validateSignalStudyCountriesV1,
 } from "@noisia/query-engine";
+import { studyPopulationCut, studyPopulationSql } from "./signal-study-focus";
 import { readSignalStudyStanceV1 } from "./signal-study-stance";
 import type { PublicationScope } from "./study-publication";
 import { authorized } from "./study-revisions";
@@ -177,7 +177,7 @@ export function studyAgentContext(pool: Database, s: PublicationScope) {
       (await readSignalStudyStanceV1(db, s.workspace)).stance_kind === "position";
     const rule = recipe.rules.cut.market;
     const cut = {
-      ...signalStudyCutRulesV1(recipe.rules.cut, false),
+      ...studyPopulationCut(recipe.rules.cut, false),
       start_at: null,
       end_at: null,
       ...(position ? { stance: "position" } : {}),
@@ -191,8 +191,7 @@ export function studyAgentContext(pool: Database, s: PublicationScope) {
           }
         : {}),
     };
-    // An editorial choice does not change which mentions were measured.
-    // Reuse the original record (and its language), including pre-language cuts.
+    // Keep the original edition on reuse. A different focus rule must start a new attempt.
     const studies = (
       await db.query<{
         id: string;
@@ -208,7 +207,7 @@ export function studyAgentContext(pool: Database, s: PublicationScope) {
       JOIN brand_engagement_studies l ON l.study_id=s.id
       JOIN brand_engagements e ON e.id=l.engagement_id AND e.brand_id=$2 AND e.status<>'archived'
       WHERE s.workspace_id=$1 AND s.base_map_id=$3 AND s.methodology ? 'author'
-        AND (s.cut - 'language')=$4::jsonb AND s.lexicon_revision=$5 AND c.configuration_digest=$6
+        AND ${studyPopulationSql}=$4::jsonb AND s.lexicon_revision=$5 AND c.configuration_digest=$6
         AND s.methodology->>'version'=$7 AND s.methodology->>'key'=$8
       ORDER BY s.created_at DESC,s.id`,
         [

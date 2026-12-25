@@ -205,9 +205,11 @@ function heatmap(c: Context) {
   const max = Math.max(1, ...values);
   const min = Math.min(0, ...values);
   const order = (i: number) => c.delay(rows[i] === focus ? rows.length : Math.floor(i / xs.length));
-  return { grid: { ...grid, top: font, right: font },
+  // On narrow story charts a brand can wrap to two lines above the top axis.
+  const lineHeight = font * 1.2;
+  return { grid: { ...grid, top: story ? 2 * lineHeight : font, right: font },
     xAxis: { ...category(names(e.x!, xs)), position: "top", axisLabel: { ...c.tick, interval: 0,
-      width: (c.width * .72 / xs.length) - 3, overflow: "break", lineHeight: font * 1.2 } },
+      width: (c.width * .72 / xs.length) - 3, overflow: "break", lineHeight } },
     yAxis: { ...category(names(e.y!, ys)), inverse: true, axisLabel: { ...c.tick, interval: 0, width: c.width * .2, overflow: "break" } },
     visualMap: { show: false, min, max, dimension: 2, inRange: { color: [ink["teal-soft"], c.color(0) === ink.teal ? ink["teal-text"] : c.color(0)] } },
     series: [{ ...motion, type: "heatmap", animationDelay: order, animationDelayUpdate: order,

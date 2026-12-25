@@ -1,7 +1,7 @@
 import type { Pool } from "pg";
 import {
   signalCategoryLeavingDigestV1, SIGNAL_CATEGORY_UNKNOWN_FLAG_SHARE_V1,
-  type SignalCategoryBaseV1
+  signalStudyCutRulesV1, type SignalStudyTemplateV1, type SignalCategoryBaseV1
 } from "@noisia/query-engine";
 import {
   SIGNAL_MENTION_CATEGORY_FOCUS_SHOWN_V1, SIGNAL_MENTION_FOCUS_RULE_V1,
@@ -12,6 +12,16 @@ export const studyFocus = {
   studio_focus: SIGNAL_MENTION_FOCUS_RULE_V1,
   labels: [...SIGNAL_MENTION_CATEGORY_FOCUS_SHOWN_V1]
 };
+
+// Both the chat's attempt identity and the worker must use exactly the same population.
+// A custom lexicon broadens the candidates, but the screen rule still applies.
+export function studyPopulationCut(rules: SignalStudyTemplateV1["rules"]["cut"], ownLexicon: boolean) {
+  return { ...signalStudyCutRulesV1(rules, ownLexicon),
+    base: "category_not_passing" as const, studio_focus: studyFocus.studio_focus };
+}
+
+// Only these editorial preferences are independent of the measured population.
+export const studyPopulationSql = "(s.cut - 'language' - 'quote_countries')";
 
 // Read the screen projection only for the study's own map. While a projection is
 // absent or on a different map, use the same attributes and naming rule as Studio.

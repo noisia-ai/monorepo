@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import {
   reviseStudyBook, studyTarget, type StudyBook,
-  redactSignalStudyTextV1, compileSignalListeningConfigurationV1, compileSignalStudyAxesV1, signalListeningMarketQuestionV1, signalStudyAskedTextV1, signalStudyGroupUsesV1, signalStudyMotiveQuestionV1, SIGNAL_LISTENING_CONSUMER_CUT_V1, signalStudyDirectionLineV1, signalStudyDirectionProbabilitySqlV1, SIGNAL_STUDY_PARENT_CHARS_V1, signalStudyPositionDirectionSqlV1, signalStudyPositionRulesV1, signalStudyRulesWithLinesV1, validateSignalStudyDirectionLinesV1, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, signalStudyCategoryTopicKeysV1, signalStudyCutIsScopedV1, signalStudyCutRulesV1, type SignalStudyDirectionLinesV1,
+  redactSignalStudyTextV1, compileSignalListeningConfigurationV1, compileSignalStudyAxesV1, signalListeningMarketQuestionV1, signalStudyAskedTextV1, signalStudyGroupUsesV1, signalStudyMotiveQuestionV1, SIGNAL_LISTENING_CONSUMER_CUT_V1, signalStudyDirectionLineV1, signalStudyDirectionProbabilitySqlV1, SIGNAL_STUDY_PARENT_CHARS_V1, signalStudyPositionDirectionSqlV1, signalStudyPositionRulesV1, signalStudyRulesWithLinesV1, validateSignalStudyDirectionLinesV1, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, signalStudyCategoryTopicKeysV1, signalStudyCutIsScopedV1, type SignalStudyDirectionLinesV1,
   signalStudyCutMarketV1, signalStudyCutMarketOfRequestV1, type SignalStudyBrandQuestionV1, signalStudyLocalTermsV1, signalStudyMarketModeV1, signalStudyPageSqlV1, validateSignalStudyCountriesV1, SIGNAL_STUDY_PAGE_PATTERN_V1, type SignalStudyCutMarketV1, type SignalStudyMarketV1,
   validateSignalListeningConfigurationV1, validateSignalStudyLexiconV1, validateSignalStudySubjectV1, validateSignalStudyTemplateV1,
   signalCategoryLeavingDigestV1, type SignalCategoryBaseV1, type SignalCategoryUniverseV1,
@@ -14,7 +14,7 @@ import {
 import { SignalLabelingError } from "./signal-labeling-runs";
 import { isSignalSpendCeilingV1, SIGNAL_SPEND_CEILING_MAX_MICRO_USD_V1, SIGNAL_STUDY_CEILING_MICRO_USD_V1 } from "./signal-spend-ceiling";
 import { ensureSignalListeningQuestionsV1, SIGNAL_LISTENING_DEFAULT_PRICE_V1, type SignalListeningRunV1 } from "./signal-listening";
-import { studioStudyBase, studyFocus } from "./signal-study-focus";
+import { studioStudyBase, studyFocus, studyPopulationCut } from "./signal-study-focus";
 import { resolveSignalCategoryBaseV1 } from "./signal-category-focus";
 import { readSignalStudyStanceV1 } from "./signal-study-stance";
 import { signalListeningInternalsV1 as shared } from "./signal-listening-configuration";
@@ -163,9 +163,7 @@ export async function requestSignalStudyV1(args: { database: Database; workspace
     const position = Boolean(template.position_direction) && (await readSignalStudyStanceV1(client, args.workspace_id)).stance_kind === "position";
     // Its lines are the one of its two questions, so a line the request raises is checked against that one.
     if (position && lines) { try { validateSignalStudyDirectionLinesV1(lines, signalStudyPositionRulesV1(template)); } catch { fail("study_request_invalid", 422); } }
-    const cut: SignalStudyCutV1 = { ...signalStudyCutRulesV1(template.rules.cut, Boolean(lexicon)), start_at: period?.start_at ?? null, end_at: period?.end_at ?? null, ...(lexicon ? { lexicon_terms: lexicon } : {}), ...(lines ? { direction_lines: lines } : {}),
-      // A custom lexicon broadens the candidates. The screen rule still decides what is on topic.
-      base: "category_not_passing", studio_focus: studyFocus.studio_focus,
+    const cut: SignalStudyCutV1 = { ...studyPopulationCut(template.rules.cut, Boolean(lexicon)), start_at: period?.start_at ?? null, end_at: period?.end_at ?? null, ...(lexicon ? { lexicon_terms: lexicon } : {}), ...(lines ? { direction_lines: lines } : {}),
       quote_countries: args.quoteCountries?.length ? args.quoteCountries : countries,
       language: args.language ?? marketLanguage(args.quoteCountries?.length ? args.quoteCountries : countries),
       ...(position ? { stance: "position" as const } : {}),

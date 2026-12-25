@@ -23,3 +23,9 @@ Se usa el idioma de edición y se reconocen códigos y nombres completos de paí
 ## Resultado y retrospectiva
 
 El PR #967 cubre los cinco pendientes de contratos. La prueba sintética en PostgreSQL 17 pasó de cinco menciones admitidas a dos. El reintento conservó las dos originales. Se comprobaron las 23 páginas tanto con inicio de sesión como con renovación. Las pruebas están en signal-study-focus.postgres.test.ts, signal-study-evidence.test.ts, signal-studies-discard.test.tsx y app-routes.test.ts. El recorrido guiado ahora selecciona la revisión explícitamente. Consultar los controles, fallos y limitaciones de cada cabeza en la entrega del auditor.
+
+### Seguimiento de CI de #968
+
+El recorrido detectó que el chat reconstruía un corte sin la nueva regla. Ahora ambos caminos crean la misma identidad de población. Se comparan todos los campos de medición y se omiten únicamente idioma y países usados para ordenar las citas. La prueba de PostgreSQL comprueba que una regla distinta o un cambio de fechas impiden la reutilización. El chat también lee el mercado del brief.
+
+Se completaron los dobles de sesión de escala y galería. Dos ejecuciones de la galería de Linux detectaron una etiqueta de marca recortada en el mapa de calor a 390 px. El componente de gráficos de historias reserva la altura de dos líneas para ese eje. Se mantuvieron las tolerancias originales del navegador.

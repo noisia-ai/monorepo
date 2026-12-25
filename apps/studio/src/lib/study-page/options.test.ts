@@ -178,3 +178,10 @@ test("layer colours are consistent across motives with the same label",()=>{
   assert.equal(colors[0],colors[2]);
   assert.notEqual(colors[0],colors[1]);
 });
+
+test("story heatmaps reserve space for a wrapped brand above the first row", () => {
+  const option = chartOptions(example("heatmap"), layout) as {
+    grid: { top: number }; xAxis: { axisLabel: { lineHeight: number } }
+  };
+  assert.ok(option.grid.top >= option.xAxis.axisLabel.lineHeight * 2);
+});
