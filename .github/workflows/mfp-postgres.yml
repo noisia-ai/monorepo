@@ -19,7 +19,7 @@ jobs:
       fail-fast: false
       matrix:
         # The PostgreSQL checks run on their own so the remaining suite stays under the job limit.
-        suite: [labeling, engine, remaining, checks]
+        suite: [labeling, engine, remaining, incremental, checks]
     timeout-minutes: 30
     runs-on: ubuntu-latest
     services:
@@ -74,6 +74,7 @@ jobs:
           count=0
           for file in infrastructure/db/study-book/data-*.postgres.test.ts infrastructure/db/migrations/signal-mfp-*.integration.test.ts; do
             case "${file##*/}" in
+              signal-mfp-02-incremental-*.integration.test.ts) suite=incremental ;;
               # Share the two longest remaining fixtures with the shortest job.
               signal-mfp-mass-labeling.integration.test.ts|signal-mfp-legacy-engine.integration.test.ts|signal-mfp-import-finalization.integration.test.ts) suite=labeling ;;
               data-*.postgres.test.ts|signal-mfp-native-product-engine.integration.test.ts|signal-mfp-worker-import-closure.integration.test.ts|signal-mfp-corpus-readiness-scan.integration.test.ts) suite=engine ;;
