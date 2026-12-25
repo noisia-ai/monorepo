@@ -1,3 +1,4 @@
+import { stageEmbeddingGaps } from "./signal-embedding-gaps";
 import {admitSignalProcessingWithClientV1} from './signal-processing-policy';
 import { randomUUID } from "node:crypto";
 import { assertSignalWorkspaceEmbeddingProfileV1, quoteSignalWorkspaceEmbeddingCostV1,
@@ -258,6 +259,17 @@ export async function requestSignalWorkspaceEmbeddingsStoreV1(args: {
       JSON.stringify(args.profile), args.profile.config_digest, current.quote_digest,
       JSON.stringify({ [args.idempotency_key]: { actor_user_id: args.actor_user_id, request_digest: requestDigest } }),
       effectiveCap, current.estimated_upper_micro_usd, JSON.stringify(counts), `workspace-embeddings-${runId}-1`,admissionId]);
+    // Run under the admission lock. Replays and retries keep the original
+    // work list, including a call whose response has not been committed yet.
+    if (current.cached_asset_chunks && (await client.query(
+      "SELECT to_regclass('public.signal_embedding_gaps') IS NOT NULL ready")).rows[0]?.ready) {
+      const pending = await stageEmbeddingGaps(client, runId, current);
+      if (pending.chunks !== current.missing_asset_chunks) return fail("workspace_embedding_quote_changed");
+      await client.query("UPDATE signal_workspace_embedding_runs SET counts=$2::jsonb WHERE id=$1", [runId,
+        JSON.stringify({...counts, sparse:true, completed_roots:counts.eligible_roots-pending.roots,
+          pending_roots:pending.roots, processed_chunk_references:counts.total_chunk_references-pending.refs,
+          processed_asset_chunks:current.cached_asset_chunks, cache_hits:current.cached_asset_chunks})]);
+    }
     await client.query("COMMIT"); return { run_id: runId, replayed: false };
   } catch (error) { await client.query("ROLLBACK").catch(() => undefined); throw error; }
   finally { client.release(); }
