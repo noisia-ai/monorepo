@@ -32,6 +32,10 @@ test("100k classified roots finish from listening answers without a second run",
       "signal_mass_labeling_memberships_v1"]) {
       await query(`CREATE TEMP TABLE ${table} AS SELECT * FROM public.${table} WITH NO DATA`);
     }
+    // A single original map owns all of its rows. Shadow the two reader
+    // views too, or the worker will see the empty public relations instead.
+    await query(`CREATE TEMP VIEW signal_map_items_v1 AS SELECT * FROM pg_temp.signal_mass_labeling_items;
+      CREATE TEMP VIEW signal_map_segments_v1 AS SELECT * FROM pg_temp.signal_mass_labeling_root_segments`);
     await query("CREATE TEMP TABLE signal_listening_questions (LIKE public.signal_listening_questions INCLUDING ALL)");
     const workspace = randomUUID(), map = randomUUID(), configuration = randomUUID(), id = randomUUID();
     const config = signalListeningBaseConfigurationV1({ category: "water", lexicon_terms: ["water"], candidate_language: "en", defined_topics: [] });
@@ -50,7 +54,7 @@ test("100k classified roots finish from listening answers without a second run",
       SELECT $1,$2,md5(n::text)::uuid,n,'sha256:'||repeat('ab',32),'synthetic' FROM generate_series(1,100000) n`, [workspace, map]);
     await query("INSERT INTO signal_mass_labeling_maps(id,workspace_id) VALUES ($1,$2)", [map, workspace]);
     await query(`INSERT INTO mentions(id,workspace_id,published_at) SELECT root_id,workspace_id,now() FROM signal_mass_labeling_items;
-      INSERT INTO signal_mass_labeling_root_segments(map_id,root_id,hashtag_only) SELECT map_id,root_id,false FROM signal_mass_labeling_items;
+      INSERT INTO signal_mass_labeling_root_segments(workspace_id,map_id,root_id,hashtag_only) SELECT workspace_id,map_id,root_id,false FROM signal_mass_labeling_items;
       INSERT INTO signal_mass_labeling_category_matches(workspace_id,root_id,policy_revision,matched) SELECT workspace_id,root_id,1,true FROM signal_mass_labeling_items`);
     // v3.9 reads the probability of the selected direction, not the binary score.
     await query(`INSERT INTO signal_listening_answers(question_id,root_id,workspace_id,input_sha,choice,probability,probabilities)
@@ -68,6 +72,9 @@ test("100k classified roots finish from listening answers without a second run",
       ANALYZE signal_listening_answers; ANALYZE signal_mass_labeling_items; ANALYZE mentions;
       ANALYZE signal_mass_labeling_root_segments; ANALYZE signal_mass_labeling_category_matches`);
     const root = (await query("SELECT root_id FROM signal_mass_labeling_items WHERE ordinal=1")).rows[0].root_id;
+    assert.equal((await query(`SELECT count(*)::int n FROM signal_map_items_v1
+      JOIN signal_map_segments_v1 USING(workspace_id,map_id,root_id) WHERE workspace_id=$1 AND map_id=$2`,
+      [workspace,map])).rows[0].n,100000);
     const patch = (owner: string, byte: string) => query("UPDATE signal_listening_answers SET workspace_id=$3,input_sha=decode(repeat($4,32),'hex') WHERE question_id=$1 AND root_id=$2", [ids.target, root, owner, byte]);
     await patch(randomUUID(), "ab");
     assert.equal((await quoteSignalStudyAxesV1(database, study)).questions_to_ask, 1);
