@@ -1,3 +1,4 @@
+import type { BrandSearch } from "@/lib/auth/app-guards";
 import { studyBookEstimate, SIGNAL_STUDY_AGENT_TEMPLATE_V1 as recipe } from "@noisia/query-engine";
 import { loadSignalWorkspaceCapabilitiesStoreV1 } from "@noisia/db";
 import { UiLinkButton } from "@/components/ui/UiButton";
@@ -33,12 +34,12 @@ export const dynamic = "force-dynamic";
 
 /** One engagement: its brief as a conversation, and every revision of it. */
 export default async function BrandBriefPage({
-  params,
+  searchParams, params,
 }: {
-  params: Promise<{ slug: string; engagementId: string }>;
+  searchParams: BrandSearch; params: Promise<{ slug: string; engagementId: string }>;
 }) {
   const { slug, engagementId } = await params;
-  const { brand, session } = await requireBrandSection(slug, "briefs");
+  const { brand, session } = await requireBrandSection(slug, "briefs", searchParams, ["briefs", engagementId]);
   const loaded = await loadBrandEngagementV1({
     database: pool, chat:true,
     brand_id: brand.id,

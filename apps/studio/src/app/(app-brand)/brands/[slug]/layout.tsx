@@ -25,7 +25,9 @@ export default async function AppBrandLayout({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const { navigation, session, brand } = await brandFrame(slug);
+  const frame = await brandFrame(slug);
+  if (!frame) return children;
+  const { navigation, session, brand } = frame;
   // Team-only destinations have no client projection. Enter preview through Listening.
   const preview = navigation.audience === "team" && brand.workspace ?
     <ListeningPreviewSwitch workspaceId={brand.workspace.id} active={false}

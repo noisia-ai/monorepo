@@ -20,6 +20,7 @@ export async function studioHtml() {
         export async function getLocale(){return "en-US"}
         export async function getTranslations(namespace){return createTranslator({locale:"en-US",messages,namespace})}`:
         `export async function requirePortalUser(){return {appUser:globalThis.scaleActor}}
+        export async function hasAppSession(){return Boolean(globalThis.scaleActor)}
         export const requireStudioUser=requirePortalUser;`}));
       b.onResolve({filter:/^next\/dynamic$/},()=>({path:"next/dist/shared/lib/app-dynamic",external:true}));
       b.onResolve({filter:/^next\/image$/},()=>({path:"image",namespace:"next-image"}));

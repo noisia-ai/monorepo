@@ -143,7 +143,8 @@ test("every access route identifies a team member before it touches the database
   assert.match(invite, /data: \{ \.\.\.result\.value, email_sent, email_configured \}/u);
   // The page reads the lists as the signed-in person, behind the section's own guard.
   const page = read("../../app/(app-brand)/brands/[slug]/settings/people/page.tsx");
-  assert.ok(page.indexOf('requireBrandSection(slug, "access")') < page.indexOf("listBrandClientAccessV1(scope)"));
+  const guard = page.indexOf('requireBrandSection(slug, "access", searchParams)');
+  assert.ok(guard >= 0 && guard < page.indexOf("listBrandClientAccessV1(scope)"));
   assert.match(page, /actor_user_id: session\.appUser\.id/u);
 });
 

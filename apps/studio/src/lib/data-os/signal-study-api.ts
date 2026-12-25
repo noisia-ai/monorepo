@@ -1,5 +1,20 @@
+import { COUNTRY_CATALOG } from "../country-catalog";
 import { formatStudioDate } from "../studio-date";
 import { z } from "zod";
+
+// The brief is free text. Only exact country names or codes influence quote order.
+export function studyQuoteMarkets(answers?: Record<string, unknown>) {
+  const markets = answers?.markets;
+  if (!markets) return [];
+  const spanish = new Intl.DisplayNames(["es"], { type: "region" });
+  const normalize = (name: string) => name.normalize("NFD").replace(/\p{M}/gu, "").trim().toLowerCase();
+  const codes = new Map<string, string>();
+  for (const { code, name } of COUNTRY_CATALOG) {
+    for (const value of [name, code, spanish.of(code) ?? code]) codes.set(normalize(value), code);
+  }
+  return [...new Set([markets].flat().flatMap(value => typeof value === "string"
+    ? value.split(/[,;/\n]|\s+(?:y|and)\s+/iu).flatMap(token => codes.get(normalize(token)) ?? []) : []))];
+}
 
 export function studyBriefLanguage(answers?:Record<string,unknown>) {
   const raw=answers?.deliverable_language;

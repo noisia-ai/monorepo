@@ -1,3 +1,4 @@
+import type { BrandSearch } from "@/lib/auth/app-guards";
 import { onlineStudyPath } from "@/lib/study-stories/navigation";
 import { cookies } from "next/headers";
 import { previewCookie } from "@/lib/navigation/listening-preview";
@@ -16,9 +17,9 @@ import {SignalFinishedStudies} from "@/components/signal-v2/SignalFinishedStudie
 
 export const dynamic = "force-dynamic";
 
-export default async function StudyPage({params}:{params:Promise<{slug:string;id:string}>}){
+export default async function StudyPage({searchParams, params}:{searchParams: BrandSearch; params:Promise<{slug:string;id:string}>}){
   const {slug,id}=await params;
-  const {brand,session}=await requireBrandSection(slug, "deliverables");
+  const {brand,session}=await requireBrandSection(slug, "deliverables", searchParams, ["studies", id]);
   if(!brand.workspace||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id))notFound();
   const t=await getTranslations("StudyPages");
   const preview = (await cookies()).get(previewCookie(brand.workspace.id))?.value === "1";

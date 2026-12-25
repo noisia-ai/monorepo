@@ -121,7 +121,9 @@ export async function answerCut(db: PoolClient,s: StudyScope,bind: (v: unknown)=
   const direction = `CASE WHEN score.raw_direction='mixed' THEN 'tension'
     WHEN score.raw_direction='trigger' ${subject.kind==="alternative" ? "OR (target.choice='category' AND usage.choice='literal')" : ""}
     THEN 'up' ELSE 'down' END`;
-  return { joins,where,direction,brand,probability: withMotive ? "membership.probability" : "score.confidence" };
+  const preference = cut.quote_countries && cut.language
+    ? { countries: cut.quote_countries, language: cut.language.split("-")[0] } : undefined;
+  return { joins,where,direction,brand,preference,probability: withMotive ? "membership.probability" : "score.confidence" };
 }
 
 // Tool calls share the server-owned scope object, never a caller-supplied session ID.

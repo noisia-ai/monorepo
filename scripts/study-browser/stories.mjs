@@ -42,7 +42,8 @@ async function compile() {
       builder.onLoad({ filter: /.*/, namespace: "fixture" }, ({ path }) => ({
         contents: path.endsWith("business-features") ? 'export function featureEnabled(){throw Error("unexpected feature")}' :
           path.endsWith("app-brand") ? 'export function clientBrandLinks(){};export function loadAppBrandForUser(){throw Error("unexpected brand")}' :
-          `export async function requirePortalUser(route){
+          `export async function hasAppSession(){return true}
+            export async function requirePortalUser(route){
             if(route!=="/ui/study-stories")throw Error("wrong route");
             return {appUser:location.search==="?client"?{primaryRole:"client_admin",userType:"client"}:{primaryRole:"analyst",userType:"noisia_internal"}};
           }`,

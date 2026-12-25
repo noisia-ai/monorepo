@@ -80,14 +80,14 @@ test("every brand page guards the section of its own address", async () => {
   for (const [path, key] of Object.entries(BRAND_DETAIL_PAGES)) {
     const page = served.get(path);
     assert.ok(page, `no page serves ${path}`);
-    assert.ok(page.source.includes(`requireBrandSection(slug, "${key}")`), `${page.route} must guard the section ${key}`);
+    assert.ok(page.source.includes(`requireBrandSection(slug, "${key}", searchParams,`), `${page.route} must guard the section ${key}`);
     served.delete(path);
   }
   for (const section of APP_BRAND_SECTIONS) {
     const page = served.get(section.path);
     assert.ok(page, `no page serves the section ${section.key}`);
     assert.ok(
-      page.source.includes(`requireBrandSection(slug, "${section.key}")`),
+      page.source.includes(`requireBrandSection(slug, "${section.key}", searchParams)`),
       `${page.route} must guard the section ${section.key}`
     );
   }
@@ -151,4 +151,48 @@ test("no fixed page takes the address of a brand or of a client", async () => {
   }
   assert.equal(isAppBrandSlug("new"), true, "a brand can be called new");
   assert.equal(APP_NEW_BRAND_PATH.startsWith("/brands/"), false);
+});
+
+test("expired brand frames defer to each page, preserving its address through refresh and login", async () => {
+  const ts = await import("typescript");
+  const navigation = await import("./app-navigation");
+  const redirects = await import("../auth/redirects");
+  const { z } = await import("zod");
+  let lifecycle = "refresh_required";
+  const bindings: Record<string, unknown> = {
+    ...navigation, ...redirects, z, cache: (fn: unknown) => fn,
+    resolveAuthenticatedAppSession: async () => ({ session: null, lifecycle }),
+    redirect: (to: string) => { throw new Error(to); }
+  };
+  const load = (source: string) => {
+    const api: Record<string, (props: unknown) => Promise<unknown>> = {};
+    const js = ts.transpileModule(source, { compilerOptions: {
+      module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX
+    } }).outputText;
+    new Function("require", "exports", js)(() => bindings, api);
+    return api;
+  };
+  for (const file of ["guards", "app-guards"]) Object.assign(bindings,
+    load(await readFile(new URL("../auth/"+file+".ts", import.meta.url), "utf8")));
+  const files = (await appFiles()).filter(file => file.route.startsWith(BRAND_PREFIX));
+  const slug = "synthetic";
+  const pages = files.filter(file => file.name === "page.tsx");
+  assert.equal(pages.length, APP_BRAND_SECTIONS.length + Object.keys(BRAND_DETAIL_PAGES).length);
+  const searchParams = Promise.resolve({ brief: "a+b & c", tag: ["a", "b"], blank: "" });
+  for (const page of pages) {
+    const params = Object.fromEntries([...page.route.matchAll(/\[(\w+)\]/g)].map(([, key]) =>
+      [key, key === "slug" ? slug : key === "n" ? "1" : "00a00000-0000-4000-8000-000000000001"]));
+    const path = page.route.replace(/\[(\w+)\]/g, (_, key) => params[key]!)+"?brief=a%2Bb+%26+c&tag=a&tag=b&blank=";
+    const handler = load(page.source).default!;
+    for (lifecycle of ["refresh_required", "anonymous"]) {
+      const expected = lifecycle === "anonymous" ? redirects.loginPath(path) : redirects.sessionRefreshPath(path);
+      await assert.rejects(handler({ params: Promise.resolve(params), searchParams }), (error: Error) => {
+        assert.equal(error.message, expected, page.route);
+        return true;
+      });
+      assert.equal(redirects.postLoginPath("noisia_admin", path), path);
+    }
+  }
+  const access = bindings.requireBrandAccess as (slug: string) => Promise<unknown>;
+  assert.equal(await access(slug), null, "a layout does not know the requested page or filters");
 });

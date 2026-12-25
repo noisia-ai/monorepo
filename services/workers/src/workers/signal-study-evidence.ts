@@ -8,7 +8,7 @@ type CountrySource = "provider" | "local_sign" | "label" | "unknown";
 export type Verbatim = {
   quote: string; url: string; platform: string | null; published_at: string | null;
   root_ref?: string; direction?: Direction; country?: string; country_source?: CountrySource;
-  category_focus?: "trata" | "de_paso"; language?: string; author?: string; engagement?: number;
+  category_focus?: "trata" | "de_paso"; language?: string; language_fallback?: true; author?: string; engagement?: number;
 };
 type LayerSource = { motive: string; layer: string; proof: string; root_id: string };
 const hash = (key: string) => createHash("sha256").update(key).digest("hex");
@@ -73,17 +73,32 @@ export function quoteCandidate(study: string, motive: string, row: Evidence, dir
 }
 
 export type Candidate = NonNullable<ReturnType<typeof quoteCandidate>>;
-export function selectQuotes(candidates: Candidate[], limit = 12): Verbatim[] {
-  const both = candidates.some(c => c.verbatim.direction === "trigger") && candidates.some(c => c.verbatim.direction === "barrier");
-  const seen = new Set<string>(), counts = { trigger: 0, barrier: 0, mixed: 0 }, selected: Verbatim[] = [];
-  for (const { verbatim, fingerprint } of candidates.slice().sort((a, b) =>
-    (b.verbatim.engagement ?? 0) - (a.verbatim.engagement ?? 0) || b.time - a.time || a.tie.localeCompare(b.tie))) {
-    if (selected.length >= Math.min(12, limit)) break;
-    const direction = verbatim.direction!;
-    if (seen.has(fingerprint) || (both && counts[direction] >= 6)) continue;
-    counts[direction]++;
-    seen.add(fingerprint);
-    selected.push(verbatim);
+type Preference = { language: string; countries: readonly string[] };
+const primary = (language?: string) => language?.trim().toLowerCase().split(/[-_]/u)[0];
+
+export function selectQuotes(candidates: Candidate[], limit = 12, preference?: Preference): Verbatim[] {
+  const fallback = (quote: Verbatim) => preference && primary(quote.language) !== primary(preference.language);
+  const rank = (quote: Verbatim) => !preference ? 0 : (fallback(quote) ? 2 : 0) +
+    (preference.countries.length && !preference.countries.includes(quote.country ?? "") ? 1 : 0);
+  const groups: Candidate[][] = [[], [], [], []];
+  for (const candidate of candidates) groups[rank(candidate.verbatim)]!.push(candidate);
+  const seen = new Set<string>(), selected: Verbatim[] = [];
+  const max = Math.min(12, limit);
+  for (const group of groups) {
+    const both = group.some(c => c.verbatim.direction === "trigger") && group.some(c => c.verbatim.direction === "barrier");
+    const counts = { trigger: 0, barrier: 0, mixed: 0 }, extra: Verbatim[] = [];
+    for (const { verbatim, fingerprint } of group.sort((a, b) =>
+      (b.verbatim.engagement ?? 0) - (a.verbatim.engagement ?? 0) || b.time - a.time || a.tie.localeCompare(b.tie))) {
+      if (selected.length >= max) return selected;
+      if (seen.has(fingerprint)) continue;
+      seen.add(fingerprint);
+      const quote = fallback(verbatim) ? { ...verbatim, language_fallback: true as const } : verbatim;
+      // Balance within a tier. Exhaust its distinct voices before switching market or language.
+      if (both && counts[verbatim.direction!]++ >= 6) {
+        if (preference && extra.length < max) extra.push(quote);
+      } else selected.push(quote);
+    }
+    selected.push(...extra.slice(0, max - selected.length));
   }
   return selected;
 }
@@ -95,11 +110,11 @@ export function quoteCountries(declared: readonly string[], totals: { country: s
   return [...new Set([...declared, ...top])];
 }
 
-export function countryQuotes(candidates: Candidate[], countries: string[]) {
+export function countryQuotes(candidates: Candidate[], countries: string[], preference?: Preference) {
   const pools = new Map(countries.map(code => [code, [] as Candidate[]]));
   for (const candidate of candidates) {
     const country = candidate.verbatim.country;
     if (country) pools.get(country)?.push(candidate);
   }
-  return [...pools].map(([country, pool]) => [country, selectQuotes(pool, 3)] as const);
+  return [...pools].map(([country, pool]) => [country, selectQuotes(pool, 3, preference)] as const);
 }

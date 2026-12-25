@@ -273,3 +273,10 @@ test("list and detail keep the editable plan without residual, balances or prici
   assert.equal(result.studies[0]?.book?.revision,1);
   assert.doesNotMatch(JSON.stringify(result),/micro_usd|residual|estimate_basis|price|quote/u);
 });
+
+test("the approved brief can prioritize quote markets without changing the study population", async () => {
+  const { studyQuoteMarkets } = await import("./signal-study-api");
+  assert.deepEqual(studyQuoteMarkets({markets: "México, Colombia y US"}), ["MX", "CO", "US"]);
+  assert.deepEqual(studyQuoteMarkets({markets: ["Mexico", "MX"]}), ["MX"]);
+  assert.deepEqual(studyQuoteMarkets({markets: "sin definir"}), []);
+});

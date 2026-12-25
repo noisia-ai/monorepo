@@ -1,3 +1,4 @@
+import type { BrandSearch } from "@/lib/auth/app-guards";
 import { canManageCorpus } from "@/lib/auth/roles";
 import {canManageSources} from "@noisia/db/source-authority";
 import {SourceDiscovery} from "@/components/admin/SourceDiscovery";
@@ -12,9 +13,9 @@ import { getAdminBrandWorkspaceIdentity } from "@/lib/data/admin-workspace";
 
 export const dynamic = "force-dynamic";
 
-export default async function BrandSourcesPage({ params }: { params: Promise<{ slug: string }> }) {
+export default async function BrandSourcesPage({ searchParams, params }: { searchParams: BrandSearch; params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const { brand: { id }, session } = await requireBrandSection(slug, "sources");
+  const { brand: { id }, session } = await requireBrandSection(slug, "sources", searchParams);
   const t = await getTranslations("AdminWorkspace");
   const identity = await getAdminBrandWorkspaceIdentity(session.appUser, id);
   if (!identity) notFound();

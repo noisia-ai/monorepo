@@ -100,6 +100,9 @@ export async function guided(db,team,base,engagement,run){
   await language.getByRole("radio",{name:"English (US)",checked:true}).waitFor();
   await press(language.getByRole("radio",{name:"Español (México)",exact:true}));
   await language.getByRole("radio",{name:"Español (México)",checked:true}).waitFor();
+  await dialog.getByRole("radio",{name:"Automatic",checked:true}).waitFor();
+  await press(dialog.getByRole("radio",{name:"Review a proposed plan",exact:true}));
+  await dialog.getByText(/The study will pause/).waitFor();
   await snap("07-book-estimate");
   const [response]=await Promise.all([page.waitForResponse(r=>r.request().method()==="POST" && r.url().endsWith("/studies")),press(button("Create study"))]);
   assert.equal(response.status(),202);
@@ -131,14 +134,15 @@ export async function guided(db,team,base,engagement,run){
     assert.doesNotMatch(JSON.stringify(payload),/"(?:residual|estimate_basis|(?:cap|spent|estimated)_micro_usd)":/u);
   }
   await visit(path,"Studies","07-review-notice");
-  const notice=team.main.getByRole("status").filter({hasText:"Your plan is ready for review"});
+  const notice=team.main.getByRole("status").filter({hasText:"Study paused. Review the plan to continue."});
   await notice.waitFor();
   await snap("07-plan-alert");
   await press(notice.getByRole("link",{name:"Review plan"}));
   await team.ready(path+"/runs","Runs","07-review-link");
   await visit(path+"/runs","Runs","07-plan");
-  await team.main.getByRole("status").filter({hasText:"Your plan is ready for review"}).waitFor();
+  await team.main.getByRole("status").filter({hasText:"Study paused. Review the plan to continue."}).waitFor();
   assert.doesNotMatch(await team.main.innerText(),/Working · plan ready/i);
+  await team.main.getByText(/Saving a version keeps the study paused/).waitFor();
   await button("Measure plan").waitFor();
   await snap("07-measure-estimate");
   const [accepted]=await Promise.all([page.waitForResponse(r=>r.request().method()==="POST" && r.url().endsWith("/"+id)),press(button("Measure plan"))]);

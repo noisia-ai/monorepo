@@ -792,6 +792,8 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
     [label.root_id, placement({ country: null, country_source: null }, label, market?.countries, chosen)]));
   const totals = market ? Object.entries(count([...places.values()].flatMap(p => p.country ? [p.country] : [])))
     .map(([country, mentions]) => ({ country, mentions })) : await studyCountryTotals(database, study);
+  const preference = study.cut.quote_countries && study.cut.language
+    ? { countries: study.cut.quote_countries, language: study.cut.language } : undefined;
   const countries = quoteCountries(market?.countries ?? [], totals);
   const verbatims_by_country: Record<string, Record<string, Verbatim[]>> = Object.fromEntries(countries.map(code => [code, {}]));
   const sources = (study.state.layer_sources ?? []) as Parameters<typeof layerProofs>[2];
@@ -821,8 +823,8 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
         places.get(root) ?? placement(row));
       return candidate ? [candidate] : [];
     });
-    const verbatims = selectQuotes(candidates, rules.verbatims_per_motive);
-    for (const [code, quotes] of countryQuotes(candidates, countries)) verbatims_by_country[code]![motive.motive_key] = quotes;
+    const verbatims = selectQuotes(candidates, rules.verbatims_per_motive, preference);
+    for (const [code, quotes] of countryQuotes(candidates, countries, preference)) verbatims_by_country[code]![motive.motive_key] = quotes;
     const layer_proofs = layerProofs(study.id, motive, sources, meta);
     return { motive_key: motive.motive_key, wording: motive.wording, layer: motive.layer, permission: motive.permission, layer_record: motive.layer_record, layer_proofs,
       ...(matrix ? { by_subject: matrix(all) } : {}),

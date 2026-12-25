@@ -44,6 +44,7 @@ export function StudyPlan({book,name,endpoint,onDone,onDenied}:{
   const send=(action:string)=>void save.send({action,revision:book.revision,motives:items}).then(result=>{if(result)onDone();});
   return <UiFieldset title={t("title",{name,revision:book.revision})} disabled={save.busy}>
     <UiStack narrow>
+      <UiNotice>{t("waiting")}</UiNotice>
       {proposed.length>0 && <UiNotice>{t("additions",{names:proposed.map(m=>m.name).join(", ")})}</UiNotice>}
       {pairs.length>6?<UiDisclosure title={t("similarity")}>{comparison}</UiDisclosure>:pairs.length>0?comparison:null}
       {item && <>

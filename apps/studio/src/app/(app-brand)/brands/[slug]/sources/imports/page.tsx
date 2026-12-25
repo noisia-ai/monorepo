@@ -1,3 +1,4 @@
+import type { BrandSearch } from "@/lib/auth/app-guards";
 import { processingControls } from "@/lib/data-os/processing-controls";
 import { createHash } from "node:crypto";
 import { AgentContinuation } from "@/components/AgentContinuation";
@@ -15,9 +16,9 @@ import { getAdminBrandWorkspaceIdentity } from "@/lib/data/admin-workspace";
 
 export const dynamic = "force-dynamic";
 
-export default async function BrandImportsPage({ params }: { params: Promise<{ slug: string }> }) {
+export default async function BrandImportsPage({ searchParams, params }: { searchParams: BrandSearch; params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const { brand: { id,organizationId }, session } = await requireBrandSection(slug, "imports");
+  const { brand: { id,organizationId }, session } = await requireBrandSection(slug, "imports", searchParams);
   const t = await getTranslations("AdminWorkspace");
   const identity = await getAdminBrandWorkspaceIdentity(session.appUser, id);
   if (!identity) notFound();

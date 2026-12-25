@@ -1,3 +1,4 @@
+import type { BrandSearch } from "@/lib/auth/app-guards";
 import { requireBrandSection } from "@/lib/auth/app-guards";
 import { UiPage } from "@/components/ui/primitives/surfaces";
 import { UiLinkButton } from "@/components/ui/UiButton";
@@ -14,11 +15,11 @@ import { pool } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
-export default async function BrandKnowledgeSetupPage({ params }: { params: Promise<{ slug: string }> }) {
+export default async function BrandKnowledgeSetupPage({ searchParams, params }: { searchParams: BrandSearch; params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const {
     brand: { id },
-  } = await requireBrandSection(slug, "knowledge-setup");
+  } = await requireBrandSection(slug, "knowledge-setup", searchParams);
   const [t, session] = await Promise.all([
     getTranslations("AdminWorkspace.topics"),
     requireStudioUser(`/go/brand/${id}/topics`),

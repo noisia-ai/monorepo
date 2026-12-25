@@ -18,7 +18,9 @@ export async function quotes(c:Session,f:Input<"citas.candidatas">) {
     const signal={up:"de impulso",down:"de freno",tension:"de tensión"}[row.direction];
     return {id,text:row.text,network:row.network,date:row.date,url:row.url,motive:f.motivo,
       direction:row.direction,verified:true as const,...(row.country?{country:row.country}:{}),
-      why:"El original coincide literalmente y aporta una señal "+signal+" para "+current.motivo.l+"."};
+      ...(row.language_fallback ? {language_fallback:true as const} : {}),
+      why:"El original coincide literalmente y aporta una señal "+signal+" para "+current.motivo.l+"." +
+        (row.language_fallback ? " El idioma es distinto al del brief o no está identificado." : "")};
   });
   return {ref:c.ref,base:b,items,...(filteredEmpty?{vacio_por_filtro:true as const}:{})};
 }

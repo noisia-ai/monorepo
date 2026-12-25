@@ -7,7 +7,9 @@ export const brandFrame=cache(requireBrandAccess);
 
 export function sectionDictionary(scope:"settings"|"sources"|"studies"){
   return async function SectionLayout({children,params}:{children:ReactNode;params:Promise<{slug:string}>}){
-    const {session}=await brandFrame((await params).slug);
+    const frame=await brandFrame((await params).slug);
+    if (!frame) return children;
+    const {session}=frame;
     return <StudioMessages scope={scope} user={session.appUser}>{children}</StudioMessages>;
   };
 }

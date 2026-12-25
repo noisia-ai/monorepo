@@ -37,7 +37,7 @@ export const dynamic = "force-dynamic";
 
 export default async function Page({params,searchParams}:{params:Promise<{slug:string}>;searchParams:Promise<{study?:string|string[];prepare?:string;revision?:string}>}){
   const {slug}=await params;
-  const {s,user:viewer}=scope(await requireBrandSection(slug, "deliverables"));
+  const {s,user:viewer}=scope(await requireBrandSection(slug, "deliverables", searchParams, ["studies", "online"]));
   const {team}=s;
   const {study,prepare,revision}=await searchParams;
   let initialStudy:string|undefined;

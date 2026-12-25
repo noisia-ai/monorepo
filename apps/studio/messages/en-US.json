@@ -6131,7 +6131,7 @@
     "status": "Status",
     "previousVersions": "Previous versions ({count})",
     "ready": "Ready to write",
-    "reviewPlan": "Your plan is ready for review",
+    "reviewPlan": "Study paused. Review the plan to continue.",
     "review": "Review plan",
     "registry": "Strategic reports",
     "team": "Team only", "classification": "Current classification for the brand",
@@ -6146,9 +6146,11 @@
     "method": "Triggers and barriers"
   },
   "Studies": {
+    "fallbackSource": "Different or unknown language",
     "priorityHint": "Priority out of 100 combines weight, how specific the motive is to the brand and how much can change. Adjust the selection below.",
     "selectPriority": "Select suggested motives",
     "plan": {
+      "waiting": "Study paused. Review the motives and select “Measure plan” to continue. Saving a version keeps the study paused.",
       "additions": "New suggestions · {names}",
       "similarity": "Similarity",
       "similarityHint": "Shared words in the saved definitions. Save your changes to update the comparison.",
@@ -6288,6 +6290,7 @@
       "no_permission": "Outside the brand's reach"
     },
     "form": {
+      "guidedHelp": "The study will pause when the plan is ready. Review it and select “Measure plan” to continue.",
       "reference": "Ready to process.",
       "title": "New Triggers & Barriers study",
       "brief": "Starts from a brief",

@@ -28,7 +28,7 @@ export default async function Page({
   searchParams: Promise<{ study?: string | string[]; revision?: string | string[] }>;
 }) {
   const { slug, studyId, n } = await params;
-  const { s } = scope(await requireBrandSection(slug, "deliverables"));
+  const { s } = scope(await requireBrandSection(slug, "deliverables", searchParams, ["studies", "online", "historias", studyId, n]));
   if (!composerEnabled() || !/^[1-9]\d?$/.test(n)) notFound();
   const query = await searchParams;
   if (query.study !== undefined) notFound();

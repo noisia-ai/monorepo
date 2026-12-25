@@ -465,7 +465,7 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
           await page.waitForFunction(()=>window.creations.length===2);
           const [first,second]=await page.evaluate(()=>window.creations);
           assert.ok(first.idempotency_key);
-          assert.equal(first.guided,true);
+          assert.equal(Object.hasOwn(first,"guided"),false);
           assert.equal(Object.hasOwn(first,"book_estimate"),false);
           assert.deepEqual(second,first);
           await close();

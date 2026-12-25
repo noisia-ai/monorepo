@@ -29,7 +29,7 @@ test("expanding the custom probability field leaves a single preset selector wit
 test("neither client role mounts import configuration through the new or historical URL", () => {
   const legacy = source("app/signal/[outputId]/manage/data/page.tsx");
   const imports = source("app/(app-brand)/brands/[slug]/sources/imports/page.tsx");
-  assert.match(imports, /requireBrandSection\(slug, "imports"\)[\s\S]*?<SelfServiceImportManager/);
+  assert.match(imports, /requireBrandSection\(slug, "imports", searchParams\)[\s\S]*?<SelfServiceImportManager/);
   assert.match(legacy, /appSessionAudience\(session.appUser\) !== "team"\) notFound\(\)[\s\S]*?<ClientBrandWorkspaceData/);
   for (const role of ["client_admin","client_viewer"]) {
     assert.equal(appSessionAudience({userType:"client",primaryRole:role}), "client");

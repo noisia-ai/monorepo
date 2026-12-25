@@ -93,3 +93,37 @@ test("a reader who may not run studies is not offered to set one aside", async (
   await act(async () => root.unmount());
   element.remove();
 });
+
+for (const mode of ["create", "runs"] as const) test("study "+mode+" explains when the plan pauses", async () => {
+  const messages = JSON.parse(await readFile(new URL("../../../messages/es-MX.json", import.meta.url), "utf8"));
+  const workspaceId = "00000000-0000-4000-8000-000000000003";
+  const prior = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ contract_version: "signal-studies-v1", workspace_id: workspaceId,
+    can_run: true, guidedEnabled: true, book_available: true, promotions: [], last_completed: null,
+    studies: [study("demo", "running", { step: "plan_ready", book: { revision: 1, motives: [] } })] });
+  const element = document.createElement("div");
+  document.body.appendChild(element);
+  const root = createRoot(element);
+  try {
+    await act(async () => {
+      root.render(<NextIntlClientProvider locale="es-MX" messages={messages} timeZone="UTC">
+        <Studies mode={mode} workspaceId={workspaceId} />
+      </NextIntlClientProvider>);
+    });
+    if (mode === "runs") {
+      assert.match(element.textContent ?? "", /en pausa/i);
+      assert.match(element.textContent ?? "", /para continuar/i);
+      return;
+    }
+    const radio = (label: string) => [...element.querySelectorAll('[role="radio"]')].find(el => el.textContent === label);
+    assert.equal(radio("Automático")?.getAttribute("aria-checked"), "true");
+    assert.match(element.textContent ?? "", /avanza automáticamente/);
+    await act(async () => (radio("Revisar un plan propuesto") as HTMLElement).click());
+    assert.match(element.textContent ?? "", /pausa/i);
+    assert.doesNotMatch(element.textContent ?? "", /avanza automáticamente/);
+  } finally {
+    await act(async () => root.unmount());
+    element.remove();
+    globalThis.fetch = prior;
+  }
+});

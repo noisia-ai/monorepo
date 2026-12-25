@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import {
   reviseStudyBook, studyTarget, type StudyBook,
-  redactSignalStudyTextV1, compileSignalListeningConfigurationV1, compileSignalStudyAxesV1, signalListeningMarketQuestionV1, signalStudyAskedTextV1, signalStudyGroupUsesV1, signalStudyMotiveQuestionV1, SIGNAL_LISTENING_CONSUMER_CUT_V1, signalStudyDirectionLineV1, signalStudyDirectionProbabilitySqlV1, SIGNAL_STUDY_PARENT_CHARS_V1, signalStudyPositionDirectionSqlV1, signalStudyPositionRulesV1, signalStudyRulesWithLinesV1, validateSignalStudyDirectionLinesV1, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, signalStudyCategoryTopicKeysV1, signalStudyCutIsScopedV1, signalStudyCutRulesV1, type SignalStudyDirectionLinesV1,
+  redactSignalStudyTextV1, compileSignalListeningConfigurationV1, compileSignalStudyAxesV1, signalListeningMarketQuestionV1, signalStudyAskedTextV1, signalStudyGroupUsesV1, signalStudyMotiveQuestionV1, SIGNAL_LISTENING_CONSUMER_CUT_V1, signalStudyDirectionLineV1, signalStudyDirectionProbabilitySqlV1, SIGNAL_STUDY_PARENT_CHARS_V1, signalStudyPositionDirectionSqlV1, signalStudyPositionRulesV1, signalStudyRulesWithLinesV1, validateSignalStudyDirectionLinesV1, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, signalStudyCategoryTopicKeysV1, signalStudyCutIsScopedV1, type SignalStudyDirectionLinesV1,
   signalStudyCutMarketV1, signalStudyCutMarketOfRequestV1, type SignalStudyBrandQuestionV1, signalStudyLocalTermsV1, signalStudyMarketModeV1, signalStudyPageSqlV1, validateSignalStudyCountriesV1, SIGNAL_STUDY_PAGE_PATTERN_V1, type SignalStudyCutMarketV1, type SignalStudyMarketV1,
   validateSignalListeningConfigurationV1, validateSignalStudyLexiconV1, validateSignalStudySubjectV1, validateSignalStudyTemplateV1,
   signalCategoryLeavingDigestV1, type SignalCategoryBaseV1, type SignalCategoryUniverseV1,
@@ -14,6 +14,7 @@ import {
 import { SignalLabelingError } from "./signal-labeling-runs";
 import { isSignalSpendCeilingV1, SIGNAL_SPEND_CEILING_MAX_MICRO_USD_V1, SIGNAL_STUDY_CEILING_MICRO_USD_V1 } from "./signal-spend-ceiling";
 import { ensureSignalListeningQuestionsV1, SIGNAL_LISTENING_DEFAULT_PRICE_V1, type SignalListeningRunV1 } from "./signal-listening";
+import { studioStudyBase, studyFocus, studyPopulationCut } from "./signal-study-focus";
 import { resolveSignalCategoryBaseV1 } from "./signal-category-focus";
 import { readSignalStudyStanceV1 } from "./signal-study-stance";
 import { signalListeningInternalsV1 as shared } from "./signal-listening-configuration";
@@ -55,6 +56,8 @@ export type SignalStudyCutV1 = { voice: "individual"; promotion_max: number; exc
   without_outside_topics?: true;
   /** The study counts on the base of the category (template r16b-v3.9 on): see `fixSignalStudyBaseV1`. */
   base?: "category_not_passing";
+  studio_focus?: string;
+  quote_countries?: string[];
   /** Optional period, as ISO timestamps. Without it the whole corpus is the cut. */
   start_at: string | null; end_at: string | null;
   /** The study's own lexicon. With it the cut is the posts these terms match, not the ones the brand's lexicon matches. */
@@ -122,6 +125,7 @@ export async function requestSignalStudyV1(args: { database: Database; workspace
   /** Lines of direction raised for this study, with their blind evidence. */
   direction_lines?: unknown;
   /** The countries of the study's market, when they are not the brand's. */
+  quoteCountries?: string[];
   countries?: unknown }) {
   if (args.cap_micro_usd !== undefined && !isSignalSpendCeilingV1(args.cap_micro_usd)) fail("study_cap_invalid", 422);
   const cap_micro_usd = args.cap_micro_usd ?? SIGNAL_STUDY_CEILING_MICRO_USD_V1;
@@ -159,8 +163,9 @@ export async function requestSignalStudyV1(args: { database: Database; workspace
     const position = Boolean(template.position_direction) && (await readSignalStudyStanceV1(client, args.workspace_id)).stance_kind === "position";
     // Its lines are the one of its two questions, so a line the request raises is checked against that one.
     if (position && lines) { try { validateSignalStudyDirectionLinesV1(lines, signalStudyPositionRulesV1(template)); } catch { fail("study_request_invalid", 422); } }
-    const cut: SignalStudyCutV1 = { ...signalStudyCutRulesV1(template.rules.cut, Boolean(lexicon)), start_at: period?.start_at ?? null, end_at: period?.end_at ?? null, ...(lexicon ? { lexicon_terms: lexicon } : {}), ...(lines ? { direction_lines: lines } : {}),
-      language: args.language ?? marketLanguage(countries),
+    const cut: SignalStudyCutV1 = { ...studyPopulationCut(template.rules.cut, Boolean(lexicon)), start_at: period?.start_at ?? null, end_at: period?.end_at ?? null, ...(lexicon ? { lexicon_terms: lexicon } : {}), ...(lines ? { direction_lines: lines } : {}),
+      quote_countries: args.quoteCountries?.length ? args.quoteCountries : countries,
+      language: args.language ?? marketLanguage(args.quoteCountries?.length ? args.quoteCountries : countries),
       ...(position ? { stance: "position" as const } : {}),
       ...(template.rules.cut.market ? { market: signalStudyCutMarketOfRequestV1(template.rules.cut.market, requested, market) } : {}) };
     // The cut is read from the base listening answers (who speaks, and whether it is promotion). Without them it would be
@@ -588,7 +593,7 @@ const localParams = (local: SignalStudyMarketLocalV1) => [JSON.stringify(Object.
 const localPageSql = (n: number) => `COALESCE($${n + 6}::jsonb ? ${signalStudyPageSqlV1("mention.url", `$${n + 2}`)},false)`;
 const localTermSql = (n: number) => `(cardinality($${n + 7}::text[])>0 AND signal_mass_labeling_category_matches_v1(mention.text_clean,$${n + 7}::text[]))`;
 /** The population a study's base was resolved on: the study's own, not the one of a loop. Named in its receipt. */
-export type SignalStudyBaseScopeV1 = { map_id: string; configuration_id: string; lexicon_revision: number };
+export type SignalStudyBaseScopeV1 = Partial<typeof studyFocus> & { map_id: string; configuration_id: string; lexicon_revision: number };
 /** The base as a study keeps it, in its working state, which no screen reads: the list of mentions that left never
  * leaves the workers. What the study publishes of it is the universe, with the digest of that list. */
 type KeptBase = SignalCategoryBaseV1 & { scope: SignalStudyBaseScopeV1 };
@@ -605,8 +610,12 @@ export async function fixSignalStudyBaseV1(database: Database, study: SignalStud
   if (study.cut.base !== "category_not_passing") return null;
   const kept = keptBase(study);
   if (kept) return kept.universe;
-  const scope = { map_id: study.base_map_id, configuration_id: study.configuration_id, lexicon_revision: study.lexicon_revision };
-  const resolved = await resolveSignalCategoryBaseV1(database, { workspace_id: study.workspace_id, ...scope });
+  if (study.cut.studio_focus && study.cut.studio_focus !== studyFocus.studio_focus) throw new Error("study_base_invalid");
+  const scope = { map_id: study.base_map_id, configuration_id: study.configuration_id, lexicon_revision: study.lexicon_revision,
+    ...(study.cut.studio_focus ? studyFocus : {}) };
+  const resolved = study.cut.studio_focus
+    ? await studioStudyBase(database, study.workspace_id, study.base_map_id)
+    : await resolveSignalCategoryBaseV1(database, { workspace_id: study.workspace_id, ...scope });
   // Whoever writes first fixes it, and what is stored is what counts: a retry, or a step that read the study before the
   // base was there, resolves its own and then takes the stored one. A fixed base is never written over.
   const fixed = (await database.query<{ base: KeptBase | null }>(`UPDATE signal_studies SET state=state||jsonb_build_object('category_base',$3::jsonb),lease_until=now()+${LEASE},updated_at=now()
@@ -1397,7 +1406,7 @@ export async function signalStudyEvidenceReaderV1(database: Database, study: Sig
       CASE WHEN allowed.ok THEN m.source_author_label END AS author,voice.choice AS voice,
       COALESCE(a.country,upper(trim(m.country))) AS country,
       COALESCE(a.country_source,CASE WHEN m.country IS NOT NULL THEN 'provider' END) AS country_source,
-      a.category_focus,CASE WHEN totals.amount ~ '^[0-9]+([.][0-9]+)?$' THEN totals.amount::float8 END AS engagement
+      ${study.cut.studio_focus ? "r.category_focus" : "a.category_focus"} AS category_focus,CASE WHEN totals.amount ~ '^[0-9]+([.][0-9]+)?$' THEN totals.amount::float8 END AS engagement
     FROM signal_mass_labeling_items i
     JOIN mentions m ON m.workspace_id=i.workspace_id AND m.id=i.root_id
     LEFT JOIN signal_studio_roots r ON r.workspace_id=i.workspace_id AND r.root_id=i.root_id
