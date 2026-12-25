@@ -76,7 +76,7 @@ test("a base that is fixed is never written over: a second call with other lines
     : sql.startsWith("UPDATE signal_studies SET state=state||jsonb_build_object('category_base'") ? stored === null ? [{ base: stored = JSON.parse(params[2] as string) }] : []
     : sql.startsWith("SELECT state->'category_base' base FROM signal_studies") ? [{ base: stored }]
     // With a line on, the texts of its kind are read page by page: the category here has no article.
-    : sql.startsWith("SELECT item.ordinal,item.root_id::text root_id,COALESCE") ? [] : undefined);
+    : sql.startsWith("SELECT item.ordinal,item.root_id::text root_id,") ? [] : undefined);
   const first = await fixSignalStudyBaseV1(database(null).database, study());
   assert.deepEqual([first!.activation_digest, first!.exclusion], [null, {}]);
   const late = study(), second = await fixSignalStudyBaseV1(database(activation).database, late);
