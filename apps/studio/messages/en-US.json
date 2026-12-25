@@ -23,6 +23,7 @@
     "total": "{n, plural, one {# new mention} other {# new mentions}}",
     "query": "Current search",
     "progress": {
+      "formatFault": "This network is paused after repeated unreadable results. Check the provider response format.",
       "unavailable": "Search could not start. Check the connection for this period.",
       "collecting": "Collection is in progress. This count will update as mentions arrive.",
       "recover": "Retrying. We’ll retrieve the existing result before trying another search.",
@@ -31,7 +32,9 @@
       "paused": "Collection is paused. Select Continue to resume.",
       "review": "We couldn’t confirm the result. Check the options above before continuing.",
       "failed": "The search failed. Review the connection and search terms before trying again.",
-      "partial": "Part of the search failed. We kept the mentions already collected. Review the incomplete period.",
+      "service": "The connection is temporarily unavailable. We will retry this search automatically.",
+      "duplicates": "All results were already in Listening. No new mentions were added.",
+      "partial": "We kept the results received so far. Incomplete period",
       "received": "Collection finished. You can review the mentions in Listening.",
       "empty": "No mentions found. Review the terms or try another search."
     },

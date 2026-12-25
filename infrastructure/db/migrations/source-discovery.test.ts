@@ -119,3 +119,12 @@ test("the approved market drives sampling across networks, independently of the 
     assert.deepEqual(steps.map(s => s.language), [language, language], markets);
   }
 });
+
+test("automatic candidates need focus, brief language and a category or approved query anchor", () => {
+  const batch = ["about","about","passing","other_sense","about","about"].map((focus,i)=>({
+    focus,language:i>=4?"en":"es",text:"Nube "+(i<2?
+      "cosas vingadores joke logistics #Benito #nubehorno panadería hola":i<4?"#nubemuseo":"#nubeenglish")
+  }));
+  const {include}=vocabulary(batch,[],["Nube"],{language:"es",lexicon:["panadería","cosas"]});
+  assert.deepEqual(include.map(x=>x.term).sort(),["#nubehorno","panadería"]);
+});

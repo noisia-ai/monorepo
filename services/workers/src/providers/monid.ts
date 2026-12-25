@@ -199,7 +199,7 @@ function advance(i: ConnectorInput, p: Prepared, output: unknown) {
     state.token = next;
     return finish(JSON.stringify(state));
   }
-  if (state.phase === "posts" && end < until) {
+  if (state.phase === "posts" && !state.singleInterval && end < until) {
     return finish(JSON.stringify({ ...initial(end), backup: !!i.backup, parents: state.parents, seen: state.seen }));
   }
   if (state.phase !== "posts") state.parents.shift();
@@ -259,6 +259,14 @@ export function monidConnector(key: string, io: Transport = network) {
     count: false,
     leaseSeconds: 420,
     reserveMicroUsd,
+    splitCursor(input: ConnectorInput) {
+      const original=prepare(input);
+      const {state}=original;
+      // The forward pass owns the other parents and intervals.
+      const deferred=JSON.stringify({...state,singleInterval:true,
+        parents:state.phase==="posts"?[]:state.parents.slice(0,1)});
+      return {deferred,next:advance(input,original,[]).cursor};
+    },
     backupCursor(input: ConnectorInput) {
       const { state, plan } = prepare(input);
       if (state.backup || !plan.backup) return null;
@@ -347,10 +355,12 @@ export function monidConnector(key: string, io: Transport = network) {
       if (runId && !/^[a-zA-Z0-9_-]{1,200}$/.test(runId)) throw new Error("invalid_run");
       microUsd = saved?.microUsd ?? cost(data);
       if (runId && !saved) await checkpoint({ runId, microUsd });
+      if (first.status === 401 || first.status === 403)
+        throw new ProviderFailure("service", undefined, runId ? microUsd : microUsd ?? "0");
       if (first.status >= 500 && (runId || first.status !== 503 || microUsd !== "0"))
         throw new ProviderFailure("uncertain", undefined, microUsd, "download");
       if (![200, 202, 429, 503].includes(first.status)) {
-        if ([400, 401, 403, 404, 422].includes(first.status))
+        if ([400, 404, 422].includes(first.status))
           throw new ProviderFailure("rejected", undefined, microUsd ?? "0");
         throw new Error("unknown_response");
       }
@@ -377,13 +387,15 @@ export function monidConnector(key: string, io: Transport = network) {
         }
       }
       const providerError = object(data.error);
-      const upstream = data.status === "COMPLETED" ? Number(object(data.providerResponse).httpStatus) : NaN;
+      const upstream = ["COMPLETED", "FAILED"].includes(String(data.status)) ? Number(object(data.providerResponse).httpStatus) : NaN;
       const status = upstream >= 400 && upstream < 600 ? upstream :
         data.status === "FAILED" && first.status < 400
           ? Number(providerError.statusCode ?? providerError.status)
           : first.status;
       microUsd = cost(data) ?? microUsd;
       if (runId && microUsd !== undefined) await checkpoint({ runId, microUsd });
+      if (status === 401 || status === 403)
+        throw new ProviderFailure("service", undefined, microUsd);
       if (runId && status >= 500 && microUsd === undefined) throw new ProviderFailure("uncertain", undefined, undefined, "format");
       if (upstream >= 400 && (microUsd === undefined || (microUsd === "0" && cost(data) === undefined))) throw new ProviderFailure("uncertain", undefined, undefined, "format");
       if ((status === 429 || (status >= 500 && status < 600)) && (microUsd ?? "0") === "0") {
@@ -391,7 +403,7 @@ export function monidConnector(key: string, io: Transport = network) {
         const delay = plan.backoff[state.retry++];
         microUsd ??= "0";
         if (!delay || (state.retry === plan.backoff.length && (state.backup || !plan.backup)))
-          throw new ProviderFailure("rejected", undefined, microUsd);
+          throw new ProviderFailure("exhausted", undefined, microUsd);
         if (state.retry === plan.backoff.length) {
           state.retry = 0;
           state.backup = true;

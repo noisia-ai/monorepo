@@ -12,10 +12,15 @@ import {createSignalSentioneCsvIngester} from "../sentione-csv-ingest";
 import type { ConnectorAdapter } from "../signal-connector-contract";
 const sha=(value:string)=>"sha256:"+createHash("sha256").update(value).digest("hex");
 
-for(const scenario of ["legacyLicense","maps","inFlight","disabledQueue","noContext","badTerm","badTag","overlap","partialManual","legacyInvalid","invalidManual","retiredSlot","dailyHuman","human","draft","newerDraft","oldDraft","brandDraft","recovery","noAccount","manyAccounts","missingProfile","missingSnapshot","newPlan","sentione","monid","client","multiple","cadence","over","review","supersede","unverified","clientWait","running","rejected","oversized"] as const) {
+for(const scenario of ["authLong","weeklyGap","manualGap","circuit","legacyLicense","facebook","maps","inFlight","disabledQueue","noContext","badTerm","badTag","overlap","partialManual","legacyInvalid","invalidManual","retiredSlot","dailyHuman","human","draft","newerDraft","oldDraft","brandDraft","recovery","noAccount","manyAccounts","missingProfile","missingSnapshot","newPlan","sentione","monid","client","multiple","cadence","over","review","supersede","unverified","clientWait","running","rejected","oversized"] as const) {
 const human=scenario==="retiredSlot" || scenario==="dailyHuman" || scenario==="human" || scenario==="newerDraft" || scenario==="oldDraft" || scenario==="brandDraft" || scenario==="draft" || scenario==="recovery";
 const provider=human || scenario==="sentione"?"sentione":"monid";
 const cases={
+  authLong:"resume a free service outage after three retries and keep paid pages",
+  weeklyGap:"a weekly connector buys only the missing cursor once",
+  manualGap:"Continue repairs a sealed partial import without buying its first page",
+  circuit:"two paid format failures stop this network",
+  facebook:"a free failed week is deferred without losing or repurchasing later weeks",
   legacyLicense:"upgrade an immutable Monid license and reconnect historical imports",
   maps:"a saved English Maps probe reaches place discovery with the approved market",
   disabledQueue:"skip nine disabled brands before limiting recovery",
@@ -76,7 +81,7 @@ test(scenario+": "+cases[scenario],{
         const fixture=await seed(client);
         const {workspace,organization,actor,brand}=fixture;
         const revision=randomUUID(),source=randomUUID(),quality=randomUUID(),retention=randomUUID(),license=randomUUID();
-        const fresh=["maps","inFlight","disabledQueue","noContext","badTerm","badTag"].includes(scenario) || scenario==="invalidManual" || scenario==="legacyInvalid" || scenario==="newPlan" || scenario==="noAccount" || scenario==="manyAccounts" || scenario==="missingProfile" || scenario==="missingSnapshot" || scenario==="multiple" || scenario==="cadence";
+        const fresh=["facebook","maps","inFlight","disabledQueue","noContext","badTerm","badTag"].includes(scenario) || scenario==="invalidManual" || scenario==="legacyInvalid" || scenario==="newPlan" || scenario==="noAccount" || scenario==="manyAccounts" || scenario==="missingProfile" || scenario==="missingSnapshot" || scenario==="multiple" || scenario==="cadence";
         if(scenario==="multiple")await client.query("UPDATE brands SET industry='Retail',industry_sub='Grocery' WHERE id=$1",[brand]);
         if(!fresh){
         await client.query(`INSERT INTO data_sources(id,workspace_id,organization_id,brand_id,source_type,provider,
@@ -154,7 +159,7 @@ test(scenario+": "+cases[scenario],{
           data_source_id,provider_key,provider_syntax_version,provider_schema_version,query_text_private,structured_terms,query_hash,
           definition_hash,cadence,default_period_start,default_period_end,timezone,status,effective_from,origin_kind,created_by_user_id,
           creation_idempotency_key,request_digest) VALUES($1,$2,$3,$4,$5,1,$6,$9,$10,$11,'synthetic',
-          CASE WHEN $9='monid' THEN jsonb_build_object('network',$13::text) ELSE '{}'::jsonb END,$7,$7,'daily',current_date-(CASE WHEN $9='monid' THEN 120 ELSE 30 END),current_date,'UTC',$12,now(),'operator',$8,$7,$7)`,
+          CASE WHEN $9='monid' THEN jsonb_build_object('network',$13::text) ELSE '{}'::jsonb END,$7,$7,'${scenario==='weeklyGap'?'weekly':'daily'}',current_date-(CASE WHEN $9='monid' THEN 120 ELSE 30 END),current_date,'UTC',$12,now(),'operator',$8,$7,$7)`,
           [query,workspace,plan,slot,"query-sha256-"+sha("q").slice(7),source,sha("query"),actor,provider,
             monid?"keyword-v1":"lql-v2",monid?"monid-v1":"sentione-listen-v2",scenario==="dailyHuman"?"draft":"current",scenario==="partialManual"?"x":"tiktok"]);
         if(scenario==="overlap"){
@@ -241,6 +246,15 @@ test(scenario+": "+cases[scenario],{
             const {monidConnector}=await import("../../../services/workers/src/providers/monid");
             const engagement=randomUUID(),conversation=randomUUID();
             const s={...scope,brand,organization,engagement,revision:1};
+            // Synthetic classifier projection. The import and plan remain the
+            // real migrated tables. No classifier, embeddings or queue needed.
+            const focus=async()=>{
+              await client.query(`SET LOCAL search_path=pg_temp,public; CREATE TEMP TABLE signal_studio_roots(
+                workspace_id uuid,root_id uuid,category_focus text,lang text,metrics boolean,evidence boolean,
+                text_valid boolean,primary key(workspace_id,root_id)) ON COMMIT DROP`);
+              await client.query(`INSERT INTO pg_temp.signal_studio_roots
+                SELECT workspace_id,id,'about',language,true,true,true FROM mentions WHERE workspace_id=$1`,[workspace]);
+            };
             const owner=scenario==="client" || scenario==="multiple" || scenario==="clientWait"?randomUUID():actor;
             if(scenario==="unverified")await client.query("UPDATE signal_connector_connections SET coverage_verified=false WHERE query_id=$1",[query]);
             if(owner!==actor) {
@@ -252,7 +266,7 @@ test(scenario+": "+cases[scenario],{
               VALUES($1,$2,'brand_study','Synthetic engagement',$3)`,[engagement,brand,owner]);
             await client.query(`INSERT INTO brand_engagement_brief_revisions(id,engagement_id,revision,template_key,template_version,
               answers,content_digest,provenance,created_by_user_id) VALUES($1,$2,1,'synthetic',1,$3,$4,'human',$5)`,
-              [revision,engagement,scenario==="maps"?{networks:["google_maps"],markets:"México",keywords:"NUB, NUB México",history_months:["m1"]}:scenario==="badTag"?{keywords:"!!!"}:scenario==="badTerm"?{keywords:"one\u0001two",networks:["x"]}:
+              [revision,engagement,scenario==="facebook"?{networks:["facebook"],markets:"México",keywords:"Nube",history_months:["m1"]}:scenario==="maps"?{networks:["google_maps"],markets:"México",keywords:"NUB, NUB México",history_months:["m1"]}:scenario==="badTag"?{keywords:"!!!"}:scenario==="badTerm"?{keywords:"one\u0001two",networks:["x"]}:
                 {...(scenario==="review"?{markets:"México"}:{}),networks:scenario==="partialManual"?["x","tiktok"]:scenario==="legacyInvalid" || scenario==="invalidManual"?[]:scenario==="multiple"?["tiktok","x","instagram","facebook"]:["tiktok"],keywords:"Nube",history_months:["m3"]},sha("Nube"),owner]);
             await client.query(`INSERT INTO brand_onboarding_conversations(id,opened_by_user_id,brand_id,engagement_id,locale,linked_at)
               VALUES($1,$2,$3,$4,$5,now())`,[conversation,owner,brand,engagement,scenario==='maps'?'en-US':'es-MX']);
@@ -350,6 +364,39 @@ test(scenario+": "+cases[scenario],{
                 LEFT JOIN signal_connector_connections c ON c.query_id=q.id
                 WHERE q.workspace_id=$1 AND p.status='current' AND q.status='current' ORDER BY 1`,[workspace]);
               assert.deepEqual(rows,[{network:"tiktok",prior:null,active:true},{network:"x",prior:query,active:true}]);
+              return;
+            }
+            if(scenario==="facebook"){
+              const run=(await client.query("SELECT id,from_at,until_at FROM signal_connector_runs WHERE workspace_id=$1",[workspace])).rows[0];
+              assert.ok(run);
+              const dates:string[]=[];
+              const route=monidConnector(account,{sleep:async()=>{},send:async({init})=>{
+                const {startDate}=JSON.parse(String(init.body)).input.body;
+                dates.push(startDate);
+                const failed=dates.length===2 || dates.length===3;
+                return Response.json({runId:"s"+dates.length,status:"COMPLETED",cost:{value:failed?0:0.001},
+                  providerResponse:{httpStatus:failed?504:200},output:failed?null:{data:[{id:startDate,text:"Synthetic entry "+dates.length,
+                    createdAt:Date.parse(startDate)+86399000}]}});
+              }});
+              for(let n=0;n<15;n++){
+                await client.query("UPDATE signal_connector_runs SET due_at=now(),ceiling=200000 WHERE id=$1",[run.id]);
+                const job=(await dueConnectors(pool)).find(j=>j.id===run.id);
+                if(!job)break;
+                const attempt=await reserveConnector(pool,job,new Map([[route.format,route]]));
+                assert.ok(attempt);
+                await settleConnector(pool,attempt,await route.fetch(attempt.input).then(page=>({page}),e=>({error:e.kind,microUsd:e.microUsd})));
+                if(n===0){
+                  await client.query("UPDATE signal_source_plans SET next_check=now() WHERE revision_id=$1",[revision]);
+                  await advanceSourcePlans(pool);
+                }
+              }
+              const expected:string[]=[];
+              for(let d=Date.parse(run.from_at.toISOString().slice(0,10));d<+run.until_at;d+=7*86400000)
+                expected.push(new Date(d).toISOString().slice(0,10));
+              assert.ok(expected.length>=4);
+              assert.deepEqual(dates,[expected[0],expected[1],expected[1],...expected.slice(2),expected[1]]);
+              const closed=(await client.query("SELECT status,page,reason FROM signal_connector_runs WHERE id=$1",[run.id])).rows[0];
+              assert.deepEqual(closed,{status:"importing",page:expected.length,reason:null});
               return;
             }
             if(scenario==="maps"){
@@ -456,7 +503,7 @@ test(scenario+": "+cases[scenario],{
                 const failed=monidConnector(account,{sleep:async()=>{},send:async()=>Response.json({
                   runId:"reviews",status:"COMPLETED",cost:{value:0},output:null,providerResponse:{httpStatus:504}
                 })});
-                for(const route of [adapter,failed,failed]){
+                for(const route of [adapter,failed,failed,failed]){
                   await client.query("UPDATE signal_connector_runs SET due_at=now() WHERE id=$1",[id]);
                   const job=(await dueConnectors(pool)).find(j=>j.id===id);
                   assert.ok(job);
@@ -471,6 +518,34 @@ test(scenario+": "+cases[scenario],{
                 assert.deepEqual(channel.pending,["synthetic south"]);
                 assert.equal((await client.query("SELECT source_step->>'term' term FROM signal_connector_runs WHERE workspace_id=$1 AND status='queued'",[workspace])).rows[0]?.term,"synthetic south");
               } finally { await client.query("ROLLBACK"); requests.length=0; }
+              for (const status of [401,403]) {
+                await client.query("BEGIN");
+                try {
+                  await client.query("UPDATE signal_connector_runs SET status='empty' WHERE workspace_id=$1",[workspace]);
+                  await sourceTool(pool,s,"fuentes__probar",{red:"maps",consulta:"new sector"});
+                  const tick=async()=>{
+                    await client.query("UPDATE signal_source_plans SET next_check=now() WHERE revision_id=$1",[revision]);
+                    await advanceSourcePlans(pool);
+                  };
+                  await tick();
+                  const service=monidConnector(account,{sleep:async()=>{},send:async()=>status===401?
+                    Response.json({cost:{value:0}},{status}):Response.json({runId:"failed",cost:{value:0},status:"COMPLETED",providerResponse:{httpStatus:status}})});
+                  const job=(await dueConnectors(pool))[0]!;
+                  const held=await reserveConnector(pool,job,new Map([[service.format,service]]));
+                  assert.ok(held);
+                  await settleConnector(pool,held,await service.fetch(held.input).then(page=>({page}),e=>({error:e.kind,microUsd:e.microUsd})));
+                  await tick();
+                  const channel=(await sourcePanel(pool,workspace,actor))!.view.channels[0]!;
+                  assert.deepEqual(channel.pending,["new sector"]);
+                  const state=(await client.query("SELECT status,reason,due_at>now() deferred FROM signal_connector_runs WHERE id=$1",[job.id])).rows[0];
+                  assert.deepEqual(state,{status:"waiting",reason:"service",deferred:true});
+                  await client.query("UPDATE signal_connector_runs SET due_at=now() WHERE id=$1",[job.id]);
+                  const retry=await reserveConnector(pool,(await dueConnectors(pool))[0]!,new Map([[adapter.format,adapter]]));
+                  assert.ok(retry);
+                  assert.equal(retry.input.query,"new sector");
+                  await settleConnector(pool,retry,{page:await adapter.fetch(retry.input)});
+                } finally {await client.query("ROLLBACK");requests.length=0;}
+              }
               // A previously sealed English probe remains valid after the language fix.
               await client.query("UPDATE signal_connector_runs SET status='failed',reason='scope' WHERE workspace_id=$1",[workspace]);
               const {queueSourceStep}=await import("../signal-connectors");
@@ -543,7 +618,9 @@ test(scenario+": "+cases[scenario],{
                   assert.equal((await client.query("SELECT revision_id FROM signal_source_plans WHERE workspace_id=$1 AND NOT state?'cancelled'",[workspace])).rows[0].revision_id,revision);
                 }else await approveBrandEngagementBriefV1({...approval,revision:2});
                 }
-                if(!importing)await settleConnector(pool,held,{page:{...page,cursor:"no-more-pages"}});
+                if(phase==="serviceSend")await client.query("UPDATE signal_connector_runs SET cursor_private=$2 WHERE id=$1",
+                  [held.run.id,"monid-work-v1:"+JSON.stringify({current:null,pending:[{term:0,cursor:"pending"}],gaps:[],revisiting:false})]);
+                if(!importing)await settleConnector(pool,held,{page:{...page,cursor:phase==="serviceSend"?null:"no-more-pages"}});
                 if(phase==="humanLate"){
                   assert.deepEqual(
                     (await client.query("SELECT status,reason FROM signal_connector_runs WHERE id=$1",[held.run.id])).rows,
@@ -553,8 +630,8 @@ test(scenario+": "+cases[scenario],{
                   await client.query("ROLLBACK");
                   continue;
                 }
-                await complete(held.run.id,1,0);
-                assert.deepEqual((await client.query("SELECT status,page FROM signal_connector_runs WHERE source_revision_id=$1",[revision])).rows,[{status:"accepted",page:1}]);
+                await complete(held.run.id,1,0,true);
+                assert.deepEqual((await client.query("SELECT status,page FROM signal_connector_runs WHERE source_revision_id=$1",[revision])).rows,[{status:phase==="serviceSend"?"partial":"accepted",page:1}]);
                 await client.query("ROLLBACK");
               }
               return;
@@ -750,8 +827,60 @@ test(scenario+": "+cases[scenario],{
                 await client.query("UPDATE signal_connector_runs SET status='partial',reason='incomplete',until_at=$2 WHERE source_revision_id=$1",[revision,end]);
                 await scheduleConnectors(pool);
                 const continued=await client.query("SELECT from_at FROM signal_connector_runs WHERE workspace_id=$1 AND automatic",[workspace]);
-                assert.equal(+continued.rows[0]?.from_at,+end,"an incomplete historical import cannot permanently block daily capture");
+                assert.equal(continued.rowCount,1,"a gap cannot suppress the new daily window");
+                assert.equal(+continued.rows[0].from_at,+end,"daily starts after the attempted history, not over the hole");
                 await client.query("ROLLBACK");
+                await client.query("BEGIN");
+                try {
+                  await client.query("UPDATE signal_connector_runs SET status='empty',until_at=$2 WHERE source_revision_id=$1",[revision,end]);
+                  await scheduleConnectors(pool);
+                  const daily=(await client.query("SELECT * FROM signal_connector_runs WHERE workspace_id=$1 AND automatic",[workspace])).rows[0];
+                  const gapCursor=JSON.stringify({start:+end,phase:"posts",seen:[],dry:0,parents:[],taken:0,retry:0,backup:false,token:15,singleInterval:true});
+                  const work={current:null,revisiting:false,pending:[],gaps:[{term:1,cursor:gapCursor,retryable:true}]};
+                  await client.query(`UPDATE signal_connector_runs SET status='partial',reason='incomplete',cursor_private=$2,
+                    commanded_at=now()-interval '2 days',until_at=now()-interval '1 hour' WHERE id=$1`,[daily.id,"monid-work-v1:"+JSON.stringify(work)]);
+                  await scheduleConnectors(pool);
+                  await scheduleConnectors(pool);
+                  const jobs=(await client.query(`SELECT repair_of,from_at,daily_term FROM signal_connector_runs
+                    WHERE workspace_id=$1 AND status='queued'`,[workspace])).rows;
+                  assert.equal(jobs.length,2,"new daily work and one isolated gap");
+                  assert.equal(jobs.find(r=>r.repair_of===daily.id)?.daily_term,1);
+                  assert.ok(+jobs.find(r=>!r.repair_of).from_at > +end,"the daily window must not overlap the lost one");
+                  const view=(await sourcePanel(pool,workspace,actor))!.view;
+                  assert.equal(view.gaps[0]?.term,"Alba","an unresolved earlier period stays visible");
+                } finally {await client.query("ROLLBACK");}
+                await client.query("BEGIN");
+                try {
+                  const three=structuredClone(plan);
+                  decide(three.channels[0],{fresh:8,relevant:7,texts:[]},"Brisa","synthetic");
+                  await client.query("UPDATE signal_source_plans SET state=$2 WHERE revision_id=$1",[revision,three]);
+                  await client.query("UPDATE signal_connector_runs SET status='empty',until_at=$2 WHERE source_revision_id=$1",[revision,end]);
+                  await scheduleConnectors(pool);
+                  const run=(await client.query("SELECT id FROM signal_connector_runs WHERE workspace_id=$1 AND automatic",[workspace])).rows[0];
+                  const terms:string[]=[];
+                  const adapter=monidConnector(account,{sleep:async()=>{},send:async()=>{
+                    const failed=terms.length>1 && terms.length<=5;
+                    return Response.json({runId:"s"+terms.length,status:"COMPLETED",cost:{value:failed?0:0.001},
+                      providerResponse:{httpStatus:failed?504:200},output:failed?null:{data:[{id:"s"+terms.length,
+                        text:"Entry "+terms.length,createdAt:+end+60000}],cursor:terms.length===1?10:null}});
+                  }});
+                  for(let n=0;n<10;n++){
+                    await client.query("UPDATE signal_connector_runs SET due_at=now(),ceiling=90000 WHERE id=$1",[run.id]);
+                    const job=(await dueConnectors(pool)).find(j=>j.id===run.id);
+                    if(!job)break;
+                    const hold=await reserveConnector(pool,job,new Map([[adapter.format,adapter]]));
+                    assert.ok(hold);
+                    terms.push(hold.input.query);
+                    await settleConnector(pool,hold,await adapter.fetch(hold.input).then(page=>({page}),e=>({error:e.kind,microUsd:e.microUsd})));
+                  }
+                  assert.deepEqual(terms,["Nube","Nube","Nube","Nube","Nube","Alba","Brisa","Nube"]);
+                  const saved=(await client.query("SELECT status,reason,page FROM signal_connector_runs WHERE id=$1",[run.id])).rows[0];
+                  assert.deepEqual(saved,{status:"importing",reason:null,page:4});
+                  await client.query("UPDATE signal_connector_runs SET status='partial',reason='incomplete',commanded_at=now()-interval '2 days' WHERE id=$1",[run.id]);
+                  await scheduleConnectors(pool);
+                  assert.equal((await client.query("SELECT id FROM signal_connector_runs WHERE workspace_id=$1 AND automatic",[workspace])).rowCount,1,
+                    "an unresolved daily gap cannot trigger a full paid replay");
+                } finally {await client.query("ROLLBACK");}
                 await client.query("UPDATE signal_connector_runs SET status='empty',until_at=$2 WHERE source_revision_id=$1",[revision,end]);
                 await scheduleConnectors(pool);
                 const daily=(await client.query("SELECT * FROM signal_connector_runs WHERE workspace_id=$1 AND automatic",[workspace])).rows;
@@ -787,7 +916,7 @@ test(scenario+": "+cases[scenario],{
 
                 const sent:string[]=[];
                 const adapter=monidConnector(account,{send:async()=>Response.json({runId:"synthetic"+sent.length,cost:{value:0},
-                  output:{data:[{id:"new"+sent.length,text:"Alba #Nueva "+sent.length,language:"en",region:"PE",
+                  output:{data:[{id:"new"+sent.length,text:"Alba #albadulce "+sent.length,language:"es",region:"PE",
                     createdAt:+end+60000,url:"https://example.test/new"+sent.length}]}}),sleep:async()=>{}});
                 for(const term of ["Nube","Alba"]){
                   const job=(await dueConnectors(pool)).find(j=>j.id===daily[0].id);
@@ -801,6 +930,7 @@ test(scenario+": "+cases[scenario],{
                 }
                 assert.deepEqual(sent,["Nube","Alba"]);
                 await complete(daily[0].id,2,0);
+                await focus();
                 // Both mentions contain only the newly learned term. Restoring
                 // the brief before review must remove that anchor immediately.
                 await client.query("BEGIN");
@@ -824,12 +954,12 @@ test(scenario+": "+cases[scenario],{
                 assert.equal(reviewed.status,"accepted");
                 assert.ok(reviewed.source_reviewed_at,"Fuentes learns from the daily batch");
                 const vocabulary=await sourceTool(pool,s,"fuentes__vocabulario");
-                assert.equal((vocabulary as {tiktok:{include:{term:string}[]}}).tiktok.include[0]?.term,"#nueva");
+                assert.equal((vocabulary as {tiktok:{include:{term:string}[]}}).tiktok.include[0]?.term,"#albadulce");
                 await client.query("UPDATE signal_source_plans SET next_check=now() WHERE revision_id=$1",[revision]);
                 await advanceSourcePlans(pool);
                 const probes=await client.query("SELECT source_step FROM signal_connector_runs WHERE workspace_id=$1 AND source_step->>'probe'='candidate'",[workspace]);
                 assert.equal(probes.rowCount,1);
-                assert.equal(probes.rows[0].source_step.term,"#nueva");
+                assert.equal(probes.rows[0].source_step.term,"#albadulce");
                 assert.equal(probes.rows[0].source_step.dailyGrant,String(daily[0].daily_grant));
                 await setIngestion(pool,sw,false);
                 assert.equal((await client.query("SELECT source_revision_id FROM signal_connector_connections WHERE query_id=$1",[targets[0].id])).rows[0].source_revision_id,revision);
@@ -853,6 +983,25 @@ test(scenario+": "+cases[scenario],{
             }
             if(scenario==="review"){
               const {resolveSourceRun}=await import("../source-plans");
+              await client.query("BEGIN");
+              try {
+                await client.query(`INSERT INTO signal_connector_runs(workspace_id,connection_id,query_id,actor_id,business_key,
+                  authority_hash,mode,from_at,until_at,partial,ceiling,status,reason,source_revision_id,source_step,source_expiry,created_at)
+                  SELECT workspace_id,connection_id,query_id,actor_id,$2,authority_hash,mode,from_at,until_at,partial,ceiling,
+                    'failed','provider_exhausted',source_revision_id,jsonb_set(source_step,'{term}','"previous"'),source_expiry,
+                    created_at-interval '2 days' FROM signal_connector_runs WHERE workspace_id=$1 LIMIT 1`,[workspace,randomUUID()]);
+                const channel=async()=> (await sourcePanel(pool,workspace,actor))!.view.channels[0]!;
+                await client.query("UPDATE signal_connector_runs SET status='empty' WHERE workspace_id=$1 AND status='queued'",[workspace]);
+                assert.equal((await channel()).progress,"empty","an old failed search should not hide the latest success");
+                await client.query(`UPDATE signal_connector_runs SET status='accepted',source_summary='{"raw":8,"fresh":0}'
+                  WHERE workspace_id=$1 AND status='empty'`,[workspace]);
+                assert.equal((await channel()).progress,"duplicates");
+                const {rows:[window]}=await client.query(`UPDATE signal_connector_runs SET status='partial',reason='incomplete'
+                  WHERE workspace_id=$1 AND status='accepted' RETURNING from_at,until_at`,[workspace]);
+                const gap=await channel();
+                assert.equal(gap.progress,"partial");
+                assert.deepEqual(gap.incomplete,{from:window.from_at.toISOString(),until:window.until_at.toISOString()});
+              } finally {await client.query("ROLLBACK");}
               await client.query("BEGIN");
               const calls:string[]=[];
               let anchor=0;
@@ -1085,7 +1234,7 @@ test(scenario+": "+cases[scenario],{
               const jobs=await dueConnectors(pool);assert.equal(jobs.length,1);
               let when=0;
               const adapter=monidConnector(account,{send:async()=>Response.json({runId:"synthetic",cost:{value:"0.00038"},output:{data:
-                words.map((text,i)=>({id:term+i,text,language:"en",region:"PE",createdAt:when,
+                words.map((text,i)=>({id:term+i,text,language:"es",region:"PE",createdAt:when,
                   url:"https://example.test/"+term+(term==="Nube"?Math.min(i,1):i)}))}}),sleep:async()=>{}});
               const held=await reserveConnector(pool,jobs[0]!,new Map([[adapter.format,adapter]]));
               assert.ok(held);assert.equal(held.input.language,"es");assert.equal(held.input.query,term);assert.deepEqual(held.input.filters,{});
@@ -1121,8 +1270,8 @@ test(scenario+": "+cases[scenario],{
               await tick();
               return held.run.id;
             };
-            const run=await capture("Nube",["Nube #Alba 1","Nube #Alba 2","Nube #Alba duplicate URL"]);
-            async function complete(id:string,count:number,duplicates:number){
+            const run=await capture("Nube",[1,2,3].map(n=>"Nube cosas vingadores joke logistics #Alejandro #nubepan "+n));
+            async function complete(id:string,count:number,duplicates:number,mismatch=false){
               const sealed=(await client.query("SELECT id,worker_job_id,data_source_id FROM import_batches WHERE connector_run_id=$1",[id])).rows[0];
               const source=sealed?.data_source_id;
               assert.ok(sealed,"the last probe page is sealed without a second reservation");
@@ -1142,10 +1291,27 @@ test(scenario+": "+cases[scenario],{
                 [sealed.id,sealed.worker_job_id,imported.fileHash,stats.record_count,stats.included_count,stats.excluded_count,stats.duplicate_count,inspection.sizeBytes]);
               assert.ok(await inputRevision()>before);
               assert.equal((await client.query(`SELECT id FROM mentions WHERE workspace_id=$1 AND source_file_id=$2
-                AND country='PE' AND quality_flags->>'language_mismatch'='true'`,[workspace,sealed.id])).rowCount,count);
+                AND country='PE' AND quality_flags->>'language_mismatch'=$3`,[workspace,sealed.id,String(mismatch)])).rowCount,count);
               await dueConnectors(pool);
             }
             await complete(run,2,1);
+            await client.query("BEGIN");
+            try {
+              await tick(false);
+              assert.equal((await client.query("SELECT source_reviewed_at FROM signal_connector_runs WHERE id=$1",[run])).rows[0].source_reviewed_at,
+                null,"an unclassified batch must be revisited after category focus arrives");
+            } finally {await client.query("ROLLBACK");}
+            await focus();
+            for(const wrong of ["other_sense","passing","en"]){
+              await client.query("BEGIN");
+              try {
+                if(wrong==="en") await client.query("UPDATE mentions SET language='en' WHERE workspace_id=$1",[workspace]);
+                else await client.query("UPDATE signal_studio_roots SET category_focus=$1",[wrong]);
+                await tick(false);
+                assert.equal((await client.query("SELECT FROM signal_connector_runs WHERE workspace_id=$1 AND source_step->>'probe'='candidate'",[workspace])).rowCount,0,
+                  "no paid trial for "+wrong);
+              } finally {await client.query("ROLLBACK");}
+            }
             await client.query("BEGIN");
             await client.query(`INSERT INTO brand_engagement_brief_revisions(engagement_id,revision,template_key,template_version,
               answers,content_digest,provenance,created_by_user_id) VALUES($1,2,'synthetic',1,$2,$3,'human',$4)`,
@@ -1184,13 +1350,13 @@ test(scenario+": "+cases[scenario],{
             await client.query("ROLLBACK");
             await tick();
             assert.deepEqual(updates,[2],"the incremental pass runs before the candidate probe");
-            const candidateRun=await capture("#alba",Array.from({length:5},(_,i)=>"Nube #Alba "+(i+20)));
+            const candidateRun=await capture("#nubepan",Array.from({length:5},(_,i)=>"Nube #nubepan "+(i+20)));
             const panel=await sourcePanel(pool,workspace,actor);
-            assert.deepEqual(panel?.view.channels[0]?.versions.at(-1)?.terms,["Nube","#alba"]);
+            assert.deepEqual(panel?.view.channels[0]?.versions.at(-1)?.terms,["Nube","#nubepan"]);
             const change=panel?.view.channels[0]?.versions.at(-1);
             assert.ok(change?.changedAt && Number.isFinite(Date.parse(change.changedAt)));
             assert.match(change.reason,/^cooccurrence /);
-            assert.deepEqual(change.added,["#alba"]);
+            assert.deepEqual(change.added,["#nubepan"]);
             assert.equal(panel?.view.daily[0]?.count,2);
             await client.query("BEGIN");
             await complete(candidateRun,5,0);
@@ -1212,7 +1378,7 @@ test(scenario+": "+cases[scenario],{
               await settleConnector(pool,history,{page:await connector.fetch(history.input)});
               await tick();
             }
-            assert.deepEqual(periods,windows.slice(1).flatMap(w=>[[w.from,"Nube"],[w.from,"#alba"]]));
+            assert.deepEqual(periods,windows.slice(1).flatMap(w=>[[w.from,"Nube"],[w.from,"#nubepan"]]));
             assert.equal((await dueConnectors(pool)).length,0);
             await client.query("ROLLBACK");
             await sourceTool(pool,s,"fuentes__ajustar",{red:"tiktok",version:2,restaurar:1,motivo:"fixture"});
@@ -1273,6 +1439,67 @@ test(scenario+": "+cases[scenario],{
               assert.ok(held);
               return held;
             };
+            if(["authLong","weeklyGap","manualGap","circuit"].includes(scenario)){
+              await client.query("UPDATE signal_connector_runs SET ceiling=100000 WHERE id=$1",[id]);
+              const first=await take();
+              const cursor=JSON.stringify({start:Date.parse(first.input.from),phase:"posts",seen:[],dry:0,parents:[],taken:0,retry:0,backup:false,token:42});
+              const recorded=monidConnector(account,{sleep:async()=>{},send:async()=>Response.json({runId:"synthetic",cost:{value:0.001},output:{data:[
+                {id:"paid",text:"Synthetic paid entry",createdAt:quotedAt-3600000}
+              ]}})});
+              await settleConnector(pool,first,{page:{...await recorded.fetch(first.input),cursor}});
+              const current=async()=> (await client.query("SELECT status,reason FROM signal_connector_runs WHERE id=$1",[id])).rows[0];
+              if(scenario==="authLong"){
+                for(let i=0;i<4;i++)await settleConnector(pool,await take(),{error:"service",microUsd:"0"});
+                assert.equal((await current()).status,"importing","seal paid pages on a long outage");
+              } else if(scenario==="circuit"){
+                for(let i=0;i<2;i++) await settleConnector(pool,await take(),{error:"uncertain",terminal:true,microUsd:"100"});
+                assert.equal((await current()).reason,"format_fault","the circuit must break on the second charged malformed response");
+                assert.equal((await current()).status,"importing");
+                return;
+              } else {
+                for(let i=0;i<2;i++)await settleConnector(pool,await take(),{error:"exhausted",microUsd:"0"});
+                assert.equal((await current()).status,"importing");
+              }
+              const batch=(await client.query("SELECT * FROM import_batches WHERE connector_run_id=$1",[id])).rows[0];
+              assert.ok(batch,"paid pages saved before recovery");
+              await dispatchAndBegin(client,batch.id,batch.worker_job_id);
+              const reader=createSignalSentioneCsvIngester(pool);
+              const obj=await connectorObject(pool,batch.id,workspace,source);
+              const inspection=await reader.inspectSentioneCsvStream({connectorFormat:obj.format,stream:obj.stream});
+              const loaded=await reader.ingestSentioneCsvStream({workspaceId:workspace,dataSourceId:source,
+                importBatchId:batch.id,sourceFileName:"monid-v1",sourceTimezone:"UTC",connectorFormat:obj.format,
+                stream:(await connectorObject(pool,batch.id,workspace,source)).stream});
+              assert.equal(loaded.stats.record_count,1);
+              await client.query("SELECT * FROM complete_signal_workspace_import_v1($1,$2,$3,1,1,0,0,$4)",
+                [batch.id,batch.worker_job_id,loaded.fileHash,inspection.sizeBytes]);
+              await dueConnectors(pool);
+              assert.equal((await current()).status,"partial");
+              if(scenario==="manualGap"){
+                const offer=(await status()).quote;
+                assert.equal(offer?.resume,id,"manual Continue must be available");
+                const command={...cmd,resume:id,quote:offer!.quote,key:randomUUID()};
+                const repair=await connectorCommand(pool,scope,command);
+                assert.notEqual(repair,id);
+                assert.equal(await connectorCommand(pool,scope,command),repair);
+              }else{
+                if(scenario==="weeklyGap"){
+                  await client.query("UPDATE signal_connector_connections SET auto_actor=$2,auto_until=now()+interval '1 day' WHERE query_id=$1",[query,actor]);
+                  await client.query("UPDATE signal_connector_runs SET automatic=true,commanded_at=now()-interval '8 days' WHERE id=$1",[id]);
+                }
+                await scheduleConnectors(pool);
+                await scheduleConnectors(pool);
+              }
+              await client.query("UPDATE signal_connector_runs SET due_at=now() WHERE workspace_id=$1",[workspace]);
+              const jobs=(await dueConnectors(pool)).filter(j=>j.id!==id);
+              assert.equal(jobs.length,1,"one durable recovery job");
+              const rescue=await reserveConnector(pool,jobs[0]!,new Map([[adapter.format,adapter]]));
+              assert.equal(JSON.parse(rescue?.input.cursor??"{}").token,42,"recovery never starts at page one");
+              assert.equal(rescue!.input.until,first.input.until);
+              await settleConnector(pool,rescue!,{page:{rows:[],cursor:null,delivered:0,bytes:0,microUsd:"0"}});
+              await scheduleConnectors(pool);
+              assert.equal((await client.query("SELECT FROM signal_connector_runs WHERE workspace_id=$1 AND from_at=$2",[workspace,first.input.from])).rowCount,2);
+              return;
+            }
             const held=await take();
             if(scenario==="rejected") {
               await assert.rejects(adapter.fetch({...held.input,query:""}),{kind:"rejected"});
@@ -1286,6 +1513,21 @@ test(scenario+": "+cases[scenario],{
               assert.equal((await status()).status,"reconciliation_required");
               assert.equal((await client.query("SELECT FROM signal_connector_pages WHERE run_id=$1",[id])).rowCount,0);
             } else {
+              await client.query("BEGIN");
+              try {
+                await held.input.checkpoint!({runId:"known",microUsd:"10"});
+                // A deterministic close failure rolls back, then this same lease expires.
+                for(let n=0;n<10;n++){
+                  await client.query("UPDATE signal_connector_runs SET lease_until=now()-interval '1 second' WHERE id=$1",[id]);
+                  await dueConnectors(pool);
+                  if((await status()).status==="reconciliation_required")break;
+                  assert.equal((await take()).token,held.token);
+                }
+                for(let n=0;n<3;n++)await dueConnectors(pool);
+                const final=(await client.query("SELECT status,reason FROM signal_connector_runs WHERE id=$1",[id])).rows[0];
+                assert.deepEqual(final,{status:"reconciliation_required",reason:"settlement_failed"});
+                assert.equal((await client.query("SELECT FROM signal_connector_attempts WHERE run_id=$1",[id])).rowCount,1);
+              } finally {await client.query("ROLLBACK");}
               for(let n=0;n<=5;n++){
                 const attempt=n?await take():held;
                 assert.equal(attempt.token,held.token);
@@ -1305,12 +1547,12 @@ test(scenario+": "+cases[scenario],{
             const data = [{aweme_id:"first",create_time:Math.floor(quotedAt/1000)-3600,desc:"Synthetic paid historical entry"}];
             const responses = [
               {runId:"paid",status:"COMPLETED",cost:{value:0.00188},output:{search_item_list:data,cursor:2}},
-              ...Array.from({length:4},()=>partial
+              ...Array.from({length:5},()=>partial
                 ? {runId:"free",status:"COMPLETED",cost:{value:0},output:null,providerResponse:{httpStatus:504}}
                 : {runId:"end",status:"COMPLETED",cost:{value:0},output:{data:[]}})
             ];
             const adapter=monidConnector(account,{sleep:async()=>{},send:async()=>Response.json(responses.shift()!)});
-            for(let n=0;n<(partial?5:2);n++){
+            for(let n=0;n<(partial?6:2);n++){
               await client.query("UPDATE signal_connector_runs SET due_at=now() WHERE id=$1",[id]);
               const job=(await dueConnectors(pool)).find(j=>j.id===id);
               assert.ok(job);

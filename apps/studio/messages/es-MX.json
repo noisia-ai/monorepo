@@ -23,6 +23,7 @@
     "total": "{n, plural, one {# mención nueva} other {# menciones nuevas}}",
     "query": "Búsqueda actual",
     "progress": {
+      "formatFault": "Pausamos esta red tras varios resultados ilegibles. Revisa el formato del proveedor.",
       "unavailable": "La búsqueda no pudo iniciar. Revisa la conexión para este periodo.",
       "collecting": "La captura está en curso. El conteo se actualizará al llegar las menciones.",
       "recover": "Reintentando. Recuperaremos el resultado existente antes de probar otra búsqueda.",
@@ -31,7 +32,9 @@
       "paused": "La captura está en pausa. Elige Continuar para reanudarla.",
       "review": "No pudimos confirmar el resultado. Revisa las opciones de arriba antes de continuar.",
       "failed": "La búsqueda falló. Revisa la conexión y los términos antes de volver a intentarlo.",
-      "partial": "Parte de la búsqueda falló. Conservamos las menciones que ya llegaron. Revisa el periodo incompleto.",
+      "service": "La conexión no está disponible por el momento. Reintentaremos la búsqueda automáticamente.",
+      "duplicates": "Todos los resultados ya estaban en Escucha. No se agregaron menciones nuevas.",
+      "partial": "Conservamos los resultados recibidos. Periodo incompleto",
       "received": "La captura terminó. Ya puedes revisar las menciones en Escucha.",
       "empty": "No se encontraron menciones. Revisa los términos o prueba otra búsqueda."
     },

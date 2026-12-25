@@ -367,7 +367,7 @@ async function answerRound(database, cycle_id) {
   assert.equal(receipt.status, "completed");
 }
 
-async function listen(database, scope, map_id, count, fresh = count, grow = false) {
+async function listen(database, scope, map_id, count, fresh = count, grow = false, orphanCount = fresh) {
   const access = { database, workspace_id: scope.workspace, actor_user_id: scope.actor };
   // Reuse the settled per-root probabilities in one deterministic discovery round.
   const copied = await importSignalListeningLegacyAnswersV1({ ...access, map_id });
@@ -399,7 +399,7 @@ async function listen(database, scope, map_id, count, fresh = count, grow = fals
     const next = await stepSignalListeningCycleV1({
       database,
       cycle,
-      reviewer: grow ? (input) => discover(input, fresh) : async () => assert.fail("unexpected review"),
+      reviewer: grow ? (input) => discover(input, orphanCount) : async () => assert.fail("unexpected review"),
     });
     if (next === "done") break;
     if (next === "waiting") await answerRound(database, cycle_id);
@@ -455,7 +455,7 @@ export async function classify(db, scope, count, directory, discovery = false) {
   if (discovery) await assignments(db, scope, ["delivery", "service"]);
 }
 
-export async function extend(database, scope, before, count, { grow = false } = {}) {
+export async function extend(database, scope, before, count, { grow = false, orphanCount = count-before } = {}) {
   const parent = await database.query(
     "SELECT id FROM signal_mass_labeling_maps WHERE workspace_id=$1 AND root_count=$2",
     [scope.workspace, before],
@@ -492,7 +492,7 @@ export async function extend(database, scope, before, count, { grow = false } = 
   assert.equal(next.extension.new, count - before);
   assert.equal(next.extension.classification.carried, before);
   assert.equal(await label(database, scope, next.map_id, next), count - before);
-  await listen(database, scope, next.map_id, count, count - before, grow);
+  await listen(database, scope, next.map_id, count, count - before, grow, orphanCount);
   await serve(database, scope, count);
   await assignments(database, scope, ["delivery", "service", "basket_price"]);
 }

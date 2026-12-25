@@ -144,7 +144,10 @@ export function SourceDiscovery({ workspace, timezone }: { workspace: string; ti
             description={t("total", { n: counts.reduce((a, b) => a + b.count, 0) })}
           >
             <UiStack>
-              <UiMessage>{t("progress." + (c.progress ?? "collecting"))}</UiMessage>
+              <UiMessage>
+                {t("progress." + (c.progress ?? "collecting")) +
+                  (c.incomplete ? ` ${date.format(new Date(c.incomplete.from))} – ${date.format(new Date(c.incomplete.until))}` : "")}
+              </UiMessage>
               {c.network === "maps" && view.mapsScope ? <UiMessage>{t("mapsScope")}</UiMessage> : null}
               <UiProperties>
                 <UiProperty label={t("query")}>{current.terms.join(" · ")}</UiProperty>
@@ -159,6 +162,9 @@ export function SourceDiscovery({ workspace, timezone }: { workspace: string; ti
                   </UiProperty>
                 ))}
               </UiProperties>
+              {view.gaps?.filter(g=>g.network===c.network).map((g,i)=>(
+                <UiMessage key={i}>{t("incomplete")+" · "+g.term+" · "+date.format(new Date(g.from))+" – "+date.format(new Date(g.until))}</UiMessage>
+              ))}
               {counts.length ? (
                 <UiDisclosure title={t("daily")}>
                   <UiProperties>
