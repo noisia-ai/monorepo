@@ -992,6 +992,7 @@ test("migrated study references and readers on a classified synthetic brand",{
         await assert.rejects(startEdition(pool,{...updated,team:false},firstEdition.spec.id),/acceso_denegado/);
       });
       const frozen=async()=>{
+        assert.equal(await book.brandUpdating(),true);
         assert.deepEqual(await tool(request),expected);
         assert.deepEqual(await readCorpus(pool,scope,filters,"nada"),count);
         assert.deepEqual(await readSignals(pool,scope,filters,"red","sentiment"),signals);
@@ -1015,6 +1016,7 @@ test("migrated study references and readers on a classified synthetic brand",{
         await tool(request);
       });
       await maps.extend(async()=>{await t.test("B6d classified extension before projection refresh",frozen)});
+      assert.equal(await book.brandUpdating(),false);
       await book.finish(one,"done",1000);
       await client.query("UPDATE study_agent_units SET finished_at=now()-interval '3 minutes' WHERE key=$1",[one.key]);
       await t.test("B6d rescue legacy false denial under the original lease only once",async()=>{

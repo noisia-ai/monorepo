@@ -179,6 +179,9 @@ export function ledger(database: Database, s: Scope) {
   }
   return {
     state: () => scoped((db) => history(db, s)),
+    brandUpdating: () => scoped(async db => !!(await db.query(
+      "SELECT FROM signal_studio_pending WHERE workspace_id=$1 AND NOT coverage LIMIT 1",[s.workspace],
+    )).rowCount),
     // Older workers recorded projection lag as a terminal access denial.
     // Only release that legacy marker after rechecking scope, cut and lease.
     rescueProjection:(unit:Unit)=>scoped(async db=>{

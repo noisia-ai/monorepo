@@ -182,7 +182,7 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
             state==="running" && (last?.stale || last?.status!=="running")?["pausa"]:[];
           if(doc.success && doc.data.page.slides.some(slide=>slide.background==="tema"&&!slide.image&&
             slide.blocks.some(b=>b.component==="cover"||b.component==="chapter_divider")))pending.push("themeFallback");
-          if(state==="running" && (await pool.query("SELECT FROM signal_studio_pending WHERE workspace_id=$1 AND NOT coverage LIMIT 1",[bound.workspace])).rowCount)
+          if(state==="running" && await book.brandUpdating())
             pending.unshift("marca_actualizando");
           if(notice)pending.unshift(notice);
           const editable=done || state==="approval";
