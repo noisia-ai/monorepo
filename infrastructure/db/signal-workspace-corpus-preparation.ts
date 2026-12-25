@@ -494,10 +494,19 @@ export async function snapshotSignalWorkspaceCorpusPreparationV1(args:{database:
       FROM corpus_preparation_snapshot_roots r LEFT JOIN signal_corpus_preparation_items old
         ON old.workspace_id=$1 AND old.run_id=$4 AND old.root_id=r.root_id`,[run.workspace_id,run.id,SIGNAL_CORPUS_CHUNK_POLICY_V1,previous]);
     if(append){
-      const copied=await client.query(`INSERT INTO signal_corpus_preparation_items(workspace_id,run_id,root_id,asset_sha256,
+      // 0411 closes the append interval for every change to text, scope,
+      // provenance or inclusion. Only display metadata can move on a
+      // surviving root. Overlay the changed fields without rehashing it.
+      const copied=await client.query(`WITH edited AS MATERIALIZED (
+          SELECT id,jsonb_build_object('language',language,'country',country) fields FROM mentions
+          WHERE workspace_id=$1 AND id=ANY($4::uuid[])
+        ) INSERT INTO signal_corpus_preparation_items(workspace_id,run_id,root_id,asset_sha256,
           chunk_policy_version,disposition,root_metadata,provenance,semantic_eligible,fingerprint)
-        SELECT workspace_id,$2,root_id,asset_sha256,chunk_policy_version,disposition,root_metadata,provenance,semantic_eligible,fingerprint
-        FROM signal_corpus_preparation_items WHERE workspace_id=$1 AND run_id=$3`,[run.workspace_id,run.id,previous]);
+        SELECT i.workspace_id,$2,i.root_id,i.asset_sha256,i.chunk_policy_version,i.disposition,
+          CASE WHEN e.id IS NULL THEN i.root_metadata ELSE i.root_metadata||e.fields END,
+          i.provenance,i.semantic_eligible,i.fingerprint
+        FROM signal_corpus_preparation_items i LEFT JOIN edited e ON e.id=i.root_id
+        WHERE i.workspace_id=$1 AND i.run_id=$3`,[run.workspace_id,run.id,previous,append.metadata]);
       if(copied.rowCount!==append.total)return fail("corpus_preparation_source_incomplete",422);
     }
     // A new run/workspace is absent from old statistics. Refresh only the derived

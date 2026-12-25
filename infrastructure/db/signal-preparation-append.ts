@@ -29,26 +29,33 @@ export async function preparationAppend(
   `,[workspace,previous,limit])).rows[0];
   if(!prior?.batches?.length||linked<=prior.total||linked-prior.total>4096)return;
   // The same xid may include several transitions. A missing row, an old
-  // source that gained another link or a metadata correction is not a clean
+  // source that gained another link or an input correction is not a clean
   // append. Only the bounded set is inspected by the fast path.
-  const changed=await db.query(`WITH touched AS MATERIALIZED (
+  const changed=await db.query<{invalid:boolean;metadata:string[]}>(`WITH touched AS MATERIALIZED (
     SELECT root_id,kind FROM signal_root_changes WHERE workspace_id=$1
       AND kind IN ('mention','membership','input') AND writing_xid>=pg_snapshot_xmin($3::pg_snapshot)
       AND NOT pg_visible_in_snapshot(writing_xid,$3::pg_snapshot) LIMIT 12289
+    ), resolved AS MATERIALIZED (
+      SELECT t.*,m.id,m.canonical_mention_id,EXISTS(
+        SELECT FROM signal_corpus_preparation_items i WHERE i.run_id=$2 AND i.root_id=t.root_id
+      ) AS known
+      FROM touched t LEFT JOIN mentions m ON m.workspace_id=$1 AND m.id=t.root_id
     )
-    SELECT 1 WHERE (SELECT count(*) FROM touched)>12288 OR EXISTS (
-      SELECT FROM touched t LEFT JOIN mentions m ON m.workspace_id=$1 AND m.id=t.root_id
-      WHERE m.id IS NULL OR m.canonical_mention_id IS DISTINCT FROM m.id
-        OR EXISTS (SELECT FROM signal_corpus_preparation_items i WHERE i.run_id=$2 AND i.root_id=t.root_id)
+    SELECT (SELECT count(*) FROM touched)>12288 OR EXISTS (
+      SELECT FROM resolved t
+      WHERE t.id IS NULL OR t.canonical_mention_id IS DISTINCT FROM t.id
+        OR (t.known AND t.kind<>'mention')
         OR (t.kind='membership' AND EXISTS (SELECT FROM signal_mention_import_memberships path
           WHERE path.workspace_id=$1 AND path.mention_id=t.root_id AND path.import_batch_id<>ALL($4::uuid[])))
-    )`,[workspace,previous,prior.snapshot,prior.batches]);
-  if(changed.rows.length)return;
+    ) invalid,ARRAY(SELECT root_id FROM resolved WHERE known AND kind='mention') metadata`,
+    [workspace,previous,prior.snapshot,prior.batches]);
+  const edits=changed.rows[0];
+  if(!edits || edits.invalid || edits.metadata.length>4096)return;
   const fresh=(await db.query<{id:string;canonical:string;old:boolean}>(`
     SELECT DISTINCT m.id,m.canonical_mention_id canonical,EXISTS (
       SELECT FROM signal_corpus_preparation_items i WHERE i.run_id=$2 AND i.root_id=m.id) old
     FROM signal_mention_import_memberships path JOIN mentions m ON m.id=path.mention_id AND m.workspace_id=path.workspace_id
     WHERE path.workspace_id=$1 AND path.import_batch_id=ANY($3::uuid[]) LIMIT 4097`,[workspace,previous,prior.batches])).rows;
   if(fresh.length!==linked-prior.total||fresh.some(r=>r.old||r.id!==r.canonical))return;
-  return {batches:prior.batches,total:prior.total};
+  return {batches:prior.batches,total:prior.total,metadata:edits.metadata};
 }
