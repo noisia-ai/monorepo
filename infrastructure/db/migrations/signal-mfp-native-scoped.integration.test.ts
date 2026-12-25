@@ -20,11 +20,11 @@ test('MFP native scoped readers preserve 0259 and current serving history and wo
   const facets=(await c.query("SELECT pg_get_viewdef('signal_mention_facets_current_v1'::regclass,false) body")).rows[0].body as string;
   const shared=facets.includes('signal_corpus_manifest_v1');
   if(process.env.NOISIA_MFP_PG_CI==='true')assert.equal(shared,true);
-  const historical=await readFile(new URL('./0258_signal_membership_context_review.sql',import.meta.url),'utf8');
-  const before=historical.split('CREATE OR REPLACE VIEW signal_mention_facets_current_v1 AS')[1]!;
+  // Replaying 0258 from source now would expand r.* to columns added
+  // later. Use the frozen projection. The original migration validates
+  // the exact digest of the reconstructed view, including every column.
+  const before=facets.replace('signal_corpus_manifest_v1','signal_corpus_preparation_items');
   await c.query(`CREATE TEMP VIEW facets_before_0412 AS ${before}`);
-  const checked=(await c.query("SELECT pg_get_viewdef('pg_temp.facets_before_0412'::regclass,false) body")).rows[0].body;
-  assert.equal(facets.replace('signal_corpus_manifest_v1','signal_corpus_preparation_items'),checked);
   const history=original.replaceAll("'signal_mention_facets_current_v1'::regclass","'pg_temp.facets_before_0412'::regclass");
   const migration=shared?history.replace('JOIN signal_corpus_preparation_items i','JOIN signal_corpus_manifest_v1 i'):history;
   const workspace=process.env.NOISIA_MFP_NATIVE_SCOPED_WORKSPACE??(await c.query('SELECT gen_random_uuid() id')).rows[0].id;
