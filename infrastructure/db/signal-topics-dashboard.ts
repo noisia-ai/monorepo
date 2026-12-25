@@ -1,3 +1,4 @@
+import { publishedTopicFacts, publishedMap } from "./signal-topic-delta";
 import { studyReadLimits } from "./study-read-limits";
 import {mapStatusAfterAccess} from "./signal-map-status";
 import { topicAmountSql as amount, topicFactStamp, requestTopicFacts } from "./signal-topic-facts";
@@ -218,7 +219,7 @@ function topicCut(q: DashboardQuery, cached: boolean) {
    visible AS MATERIALIZED (
      SELECT kept.root_id,topic_keys AS keys,evidence,published_at,(published_at AT TIME ZONE $8)::date AS day,
        platform,country,lang,author,amount
-     FROM signal_topic_facts kept
+     FROM ${publishedTopicFacts} kept
      ${listeningSegmentJoin("kept.root_id")}
      WHERE kept.workspace_id=$1 AND kept.map_id=$2 AND metrics AND published_at IS NOT NULL
        AND ${condition}
@@ -528,7 +529,7 @@ export async function readTopicsDashboard(q: DashboardQuery, output?: {
       else
         await q.database.query(
           `UPDATE signal_topic_fact_states SET served_at=clock_timestamp()
-        WHERE workspace_id=$1 AND map_id=$2 AND served_at<now()-interval '1 hour'`,
+        WHERE workspace_id=$1 AND ${publishedMap("signal_topic_fact_states")}=$2 AND served_at<now()-interval '1 hour'`,
           [q.workspace_id, touch],
         );
     } catch {

@@ -1,3 +1,4 @@
+import { appendCovers } from "./signal-append-cut";
 import { createHash } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { SignalLabelingError } from "./signal-labeling-runs";
@@ -123,7 +124,34 @@ export const SIGNAL_AUTOMATIC_PROCESSING_CANDIDATES_SQL_V1 = `SELECT selection.w
   JOIN LATERAL (SELECT family.id,family.input_revision FROM signal_mass_labeling_maps family WHERE family.workspace_id=chosen.workspace_id
       AND COALESCE(family.family_map_id,family.id)=COALESCE(chosen.family_map_id,chosen.id)
     ORDER BY family.input_revision DESC,family.created_at DESC,family.id DESC LIMIT 1) latest ON true
-  JOIN signal_corpus_preparation_input_state state ON state.workspace_id=selection.workspace_id
+  JOIN signal_corpus_preparation_input_state head ON head.workspace_id=selection.workspace_id
+  -- Finish the selected child's listening before the next automatic load.
+  -- Otherwise finish paid work already admitted, then coalesce to the newest
+  -- prepared revision. Never change the real corpus revision to do this.
+  JOIN LATERAL (SELECT head.updated_at,coalesce(
+    CASE WHEN latest.id=selection.map_id AND chosen.extends_map_id IS NOT NULL
+      AND ${appendCovers("head","chosen.input_revision")}
+      AND EXISTS(SELECT FROM signal_automatic_processing_steps e WHERE e.workspace_id=head.workspace_id
+        AND e.step='extension' AND e.target=chosen.input_revision::text AND e.outcome='requested')
+      -- Discovery can have finished the selected map via a cycle instead
+      -- of a standalone pass. Do not pin that revision forever.
+      AND NOT EXISTS(SELECT FROM signal_listening_cycles cycle WHERE cycle.workspace_id=head.workspace_id
+        AND cycle.base_map_id=chosen.id AND cycle.status='completed')
+      AND NOT EXISTS(SELECT FROM signal_listening_runs l WHERE l.workspace_id=head.workspace_id
+        AND l.kind='listening' AND l.plan->>'map_id'=chosen.id::text)
+      AND NOT EXISTS(SELECT FROM signal_automatic_processing_steps l WHERE l.workspace_id=head.workspace_id
+        AND l.step='listening' AND l.target=chosen.id::text AND l.outcome='refused')
+      THEN chosen.input_revision END,
+    (SELECT p.input_revision FROM signal_corpus_preparation_runs p
+      LEFT JOIN signal_automatic_processing_steps admitted ON admitted.workspace_id=p.workspace_id
+        AND admitted.step='vectors' AND admitted.target=p.id::text AND admitted.outcome='requested'
+      WHERE p.workspace_id=head.workspace_id AND p.status='completed' AND p.input_revision>latest.input_revision
+        AND (p.policy_valid_until IS NULL OR p.policy_valid_until>now())
+        AND ${appendCovers("head","p.input_revision")}
+        AND NOT EXISTS(SELECT FROM signal_mass_labeling_extension_requests x WHERE x.workspace_id=p.workspace_id
+          AND x.input_revision=p.input_revision AND x.status='failed')
+      ORDER BY (admitted.reference_id IS NOT NULL) DESC,p.input_revision DESC LIMIT 1),
+    head.input_revision) input_revision) state ON true
   LEFT JOIN signal_automatic_processing_switches switch ON switch.workspace_id=selection.workspace_id
   LEFT JOIN signal_automatic_processing_turns turn ON turn.workspace_id=selection.workspace_id
   LEFT JOIN LATERAL (SELECT run.id FROM signal_corpus_preparation_runs run WHERE run.workspace_id=selection.workspace_id AND run.input_revision=state.input_revision
@@ -271,7 +299,7 @@ export async function advanceSignalAutomaticProcessingV1(args: { database: Datab
       if (await busy(CLASSIFICATION_BUSY, [workspace_id, candidate.served_map_id])) return result("extension", target, "waiting", "mass_labeling_run_active");
       await database.query(INTEND, [workspace_id, "extension", target, asks]);
       try {
-        const queued = await extension({ database, workspace_id, actor_user_id: asks, idempotency_key: signalAutomaticRequestKeyV1("extension", workspace_id, target) });
+        const queued = await extension({ database, workspace_id, actor_user_id: asks, target_revision:target, idempotency_key: signalAutomaticRequestKeyV1("extension", workspace_id, target) });
         return await requested("extension", target, queued.request_id);
       } catch (error) {
         const refused = code(error);

@@ -109,7 +109,7 @@ function worker(claimed: Record<string, unknown> | null) {
   const query = async (sql: string, params: unknown[] = []) => { calls.push({ sql, params }); return { rows: sql === MASS_LABELING_EXTENSION_CLAIM_SQL_V2 && claimed ? [claimed] : [] }; };
   return { calls, database: { query } as never, ends: () => calls.filter(call => call.sql.includes("completed_at=clock_timestamp()")) };
 }
-const taken = { id: request, workspace_id: workspace, actor_user_id: actor, idempotency_key: key, cap_micro_usd: null, attempts: 1, lease_token: again };
+const taken = { id: request, input_revision: "11", workspace_id: workspace, actor_user_id: actor, idempotency_key: key, cap_micro_usd: null, attempts: 1, lease_token: again };
 const made = { contract_version: "mass-labeling-extension-request-v2" as const, map_id: second, extends_map_id: first, family_map_id: first, root_count: 15,
   extension: {} as never, classification: "requested" as const, estimated_micro_usd: 100, cap_micro_usd: 300 };
 
@@ -120,7 +120,7 @@ test("the worker takes one request, extends and asks as the person who left it, 
   assert.deepEqual(await runMassLabelingExtensionRequestV2({ database: db.database, provider_available: true,
     parts: { request: async args => { asked.push(args); return made; } } }), { status: "completed", request_id: request, error_code: null });
   assert.deepEqual(asked.map(args => { const { database: _database, ...rest } = args as Record<string, unknown>; return rest; }),
-    [{ workspace_id: workspace, actor_user_id: actor, idempotency_key: key, provider_available: true }], "no ceiling of its own: the server sets it from the estimate");
+    [{ workspace_id: workspace, actor_user_id: actor, idempotency_key: key, target_revision: "11", provider_available: true }], "no ceiling of its own: the server sets it from the estimate");
   assert.deepEqual(db.ends().map(call => call.params), [[request, again, "completed", null, second, "requested"]]);
   assert.match(db.ends()[0]!.sql, /WHERE id=\$1 AND lease_token=\$2::uuid AND status='running'/u, "only the worker that holds it ends it");
   // A ceiling of the caller's is the one the classification is asked under.

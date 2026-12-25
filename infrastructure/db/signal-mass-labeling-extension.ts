@@ -1,3 +1,5 @@
+import { appendCovers } from "./signal-append-cut";
+import { provedAppend } from "./signal-extension-append";
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import { signalWorkspaceEmbeddingDigestV1 as digest } from "@noisia/query-engine";
@@ -153,7 +155,7 @@ export async function previewMassLabelingExtensionV1(client: Client, args: { wor
  * Extends the brand's map (the last one of the family of the map it listens on) to the revision its corpus has today.
  * Asking again for the same revision finds the extension already made. Refused while a pass or a loop of the listening is asking: they read the map they began on.
  */
-export async function extendMassLabelingMapV1(args: { database: LabelingDatabaseV1; workspace_id: string; actor_user_id: string; copy_page?: number;
+export async function extendMassLabelingMapV1(args: { target_revision?:string; database: LabelingDatabaseV1; workspace_id: string; actor_user_id: string; copy_page?: number;
   /** The parts that read the brand's context and that give each new mention its closest topics. They are the first
    * map's own; a test passes others in their place. */
   parts?: { context?: (client: Client, workspace_id: string) => Promise<{ digest: string }>;
@@ -188,6 +190,12 @@ export async function extendMassLabelingMapV1(args: { database: LabelingDatabase
     const state = (await client.query<{ input_revision: string }>("SELECT input_revision::text FROM signal_corpus_preparation_input_state WHERE workspace_id=$1",
       [args.workspace_id])).rows[0];
     if (!state) fail("mass_labeling_extension_corpus_required");
+    if(args.target_revision && state.input_revision!==args.target_revision){
+      const valid=await client.query(`SELECT FROM signal_corpus_preparation_input_state s WHERE workspace_id=$1
+        AND ${appendCovers("s","$2::bigint")}`, [args.workspace_id,args.target_revision]);
+      if(!valid.rows.length)fail("mass_labeling_extension_preparation_required");
+      state.input_revision=args.target_revision;
+    }
     const family_map_id = parent.family_map_id ?? parent.id;
     // Asked again for a load that already has its extension (and the brand is not on it yet): that one is the answer.
     if (parent.id !== chosen.id && parent.extends_map_id && parent.extension && BigInt(parent.input_revision) === BigInt(state.input_revision))
@@ -208,11 +216,16 @@ export async function extendMassLabelingMapV1(args: { database: LabelingDatabase
       : (await client.query<MapRow>(`SELECT ${MAP} FROM signal_mass_labeling_maps WHERE workspace_id=$1 AND id=$2`, [args.workspace_id, family_map_id])).rows[0];
     if (!family) fail("mass_labeling_extension_family_invalid");
     // What the corpus holds today against what the map it extends holds.
-    const counts = (await client.query<{ copied: number; changed: number; retired: number; fresh: number }>(COUNTS, [args.workspace_id, preparation.id, parent.id])).rows[0]!;
+    const fresh=await provedAppend(client,args.workspace_id,parent.id,preparation.id);
+    const counts = fresh ? {copied:parent.root_count,changed:0,retired:0,fresh:fresh.length} : (await client.query<{ copied: number; changed: number; retired: number; fresh: number }>(COUNTS, [args.workspace_id, preparation.id, parent.id])).rows[0]!;
     const asked = counts.fresh + counts.changed, root_count = counts.copied + asked;
     if (root_count < 1) fail("mass_labeling_extension_corpus_required");
     // What the mentions that are kept bring with them from the map it extends.
-    const carry = (await client.query<{ results: number; interests: number }>(CARRY, [args.workspace_id, preparation.id, parent.id])).rows[0]!;
+    const carry = fresh ? (await client.query<{results:number;interests:number}>(`SELECT
+      (SELECT count(*)::int FROM signal_mass_labeling_results WHERE workspace_id=$1 AND map_id=$2 AND status<>'error') results,
+      (SELECT count(*)::int FROM signal_mass_labeling_study_interest_results WHERE workspace_id=$1 AND map_id=$2) interests`,
+      [args.workspace_id,parent.id])).rows[0]! :
+      (await client.query<{ results: number; interests: number }>(CARRY, [args.workspace_id, preparation.id, parent.id])).rows[0]!;
     // What the brand says of itself and of the others it is told apart from (names, aliases, how to tell them apart) is
     // what its mentions were classified under. A map made under other words is not the map of today, and its
     // classification is not carried as if it were: the map is made again, as it is without a new load.
@@ -251,9 +264,10 @@ export async function extendMassLabelingMapV1(args: { database: LabelingDatabase
         JOIN signal_workspace_chunk_embeddings cache ON cache.workspace_id=item.workspace_id
           AND cache.config_digest=$3 AND cache.chunk_sha256=chunk.value->>'sha256'
         WHERE item.workspace_id=$1 AND item.run_id=$2 AND item.disposition='eligible'
+          ${fresh?"AND item.root_id=ANY($5::uuid[])":""}
           AND NOT EXISTS(SELECT 1 FROM signal_mass_labeling_items old WHERE old.workspace_id=$1 AND old.map_id=$4
             AND old.root_id=item.root_id AND old.root_fingerprint=item.fingerprint)`,
-        [args.workspace_id, preparation.id, parent.embedding_config_digest, parent.id]);
+        [args.workspace_id, preparation.id, parent.embedding_config_digest, parent.id,...(fresh?[fresh]:[])]);
       await client.query("CREATE UNIQUE INDEX mass_chunks_root ON mass_chunks(root_id,chunk_index)");
       // Every chunk of every one of them has its vector, or the map is not extended: a mention without one would be
       // left out without anybody knowing.
@@ -262,8 +276,9 @@ export async function extendMassLabelingMapV1(args: { database: LabelingDatabase
         JOIN signal_corpus_text_assets asset ON asset.workspace_id=item.workspace_id AND asset.text_sha256=item.asset_sha256
           AND asset.chunk_policy_version=item.chunk_policy_version
         WHERE item.workspace_id=$1 AND item.run_id=$2 AND item.disposition='eligible'
+          ${fresh?"AND item.root_id=ANY($4::uuid[])":""}
           AND NOT EXISTS(SELECT 1 FROM signal_mass_labeling_items old WHERE old.workspace_id=$1 AND old.map_id=$3
-            AND old.root_id=item.root_id AND old.root_fingerprint=item.fingerprint)`, [args.workspace_id, preparation.id, parent.id])).rows[0]!.chunks;
+            AND old.root_id=item.root_id AND old.root_fingerprint=item.fingerprint)`, [args.workspace_id, preparation.id, parent.id,...(fresh?[fresh]:[])])).rows[0]!.chunks;
       const held = (await client.query<{ chunks: number; roots: number }>("SELECT count(*)::int chunks,count(DISTINCT root_id)::int roots FROM mass_chunks")).rows[0]!;
       if (held.roots !== asked || held.chunks !== expected) fail("mass_labeling_vectors_incomplete");
       await client.query("ANALYZE mass_chunks");
@@ -277,8 +292,14 @@ export async function extendMassLabelingMapV1(args: { database: LabelingDatabase
       [args.workspace_id, parent.id])).rows[0]?.last ?? 0;
     let copied = 0;
     for (let at = 0; at < last; at += page) {
-      copied += (await client.query(familyCopySqlV1.items,
-        [args.workspace_id, parent.id, map_id, preparation.id, at, asked, copied, page])).rowCount ?? 0;
+      // Preserve 0271's physical keys for overrides, receipts and historical
+      // readers. A proved append preserves the predecessor's exact ordering.
+      const batch=fresh ? await client.query(`INSERT INTO signal_mass_labeling_items(${ITEM_COLUMNS})
+        SELECT workspace_id,$3,root_id,ordinal+$5::int,input_digest,root_fingerprint,chunk_index,chunk_sha256,text,candidates
+        FROM signal_mass_labeling_items WHERE workspace_id=$1 AND map_id=$2 AND ordinal>$4::int AND ordinal<=$4::int+$6::int`,
+        [args.workspace_id,parent.id,map_id,at,asked,page]) :
+        await client.query(familyCopySqlV1.items,[args.workspace_id,parent.id,map_id,preparation.id,at,asked,copied,page]);
+      copied+=batch.rowCount??0;
     }
     if (copied !== counts.copied) fail("mass_labeling_extension_incomplete");
     await client.query("SET LOCAL lock_timeout='5s'");
@@ -310,10 +331,31 @@ export async function extendMassLabelingMapV1(args: { database: LabelingDatabase
         OR a.attrelid='public.signal_mass_labeling_study_interest_results'::regclass AND g.tgname='mass_labeling_inherited_interest_check')`)).rows[0]?.ready;
     const copy=deployed?familyCopySqlV1:legacyCopy;
     let carried = 0, interests = 0;
-    for (let at = 0; at < last; at += page) {
+    // For an exact append every settled result has a matching child item.
+    // Walk the result PK directly. The migrated statement guard still checks
+    // both items and the original receipt for every row. Return one cursor
+    // per page, never the old responses. Keep the join for reconciliations.
+    const direct=fresh && deployed;
+    if(direct) {
+      let cursor:string|null=null;
+      while(carried<carry.results) {
+        const moved:{n:number;last:string|null}=(await client.query(`WITH inherited_rows AS (
+          INSERT INTO signal_mass_labeling_results(workspace_id,map_id,root_id,run_id,call_id,status,probabilities,error_code,created_at,inherited)
+          SELECT workspace_id,$3,root_id,run_id,call_id,result.status,result.probabilities,error_code,created_at,true
+          FROM signal_mass_labeling_results result WHERE workspace_id=$1 AND map_id=$2 AND status<>'error'
+            AND ($4::uuid IS NULL OR root_id>$4::uuid)
+          ORDER BY root_id LIMIT $5 RETURNING root_id
+        ) SELECT count(*)::int n,max(root_id::text COLLATE "C") last FROM inherited_rows`,
+          [args.workspace_id,parent.id,map_id,cursor,page])).rows[0]!;
+        if(!moved.n||!moved.last)fail("mass_labeling_extension_incomplete");
+        cursor=moved.last;
+        carried+=moved.n;
+      }
+    }
+    for (let at = 0; at < last && (!direct || carry.interests>0); at += page) {
       const range = [args.workspace_id, parent.id, map_id, at, page];
-      carried += (await client.query(copy.results, range)).rowCount ?? 0;
-      interests += (await client.query(copy.interests, range)).rowCount ?? 0;
+      if(!direct)carried += (await client.query(copy.results, range)).rowCount ?? 0;
+      if(carry.interests)interests += (await client.query(copy.interests, range)).rowCount ?? 0;
     }
     if (carried !== carry.results || interests !== carry.interests) fail("mass_labeling_extension_incomplete");
     await analyzeExtensionV1(client);

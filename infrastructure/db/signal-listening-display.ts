@@ -1,3 +1,4 @@
+import { publishedTopicFacts } from "./signal-topic-delta";
 import {mapStatusAfterAccess} from "./signal-map-status";
 import { topicFactStamp } from "./signal-topic-facts";
 import type { Pool, PoolClient } from "pg";
@@ -166,7 +167,7 @@ async function resolveEdit(client: Queryable, workspace: string, map: FinalMap, 
     default: {
       const from = topic(edit.operation === "move_label" ? edit.from_topic_key : edit.topic_key);
       if ((await topicFactStamp(client, workspace, map))?.current) {
-        const match = await client.query<{root_id:string}>(`SELECT root_id FROM signal_topic_facts
+        const match = await client.query<{root_id:string}>(`SELECT root_id FROM ${publishedTopicFacts} AS published
           WHERE workspace_id=$1 AND map_id=$2 AND metrics AND evidence AND $3=ANY(topic_keys)
           AND 'm'||left(encode(sha256(convert_to($1::uuid::text||':m:'||root_id::text,'UTF8')),'hex'),32)=$4`,
           [workspace,map.base_map_id,from,edit.root_id]);
