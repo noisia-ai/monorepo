@@ -104,7 +104,7 @@ export async function GET(
     return signalJsonResponse(request, {
       ...view,
       serving_scope: servingScope
-    }, {
+    }, { contract: "GET topics-narratives/insights",
       team: loaded.isInternalUser,
       etagSeed: signalModuleServingEtagSeedV1(etagSeed, servingScope),
       state: payload.state

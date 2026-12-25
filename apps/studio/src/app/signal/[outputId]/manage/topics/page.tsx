@@ -1,3 +1,5 @@
+import { cookies } from "next/headers";
+import { previewCookie } from "@/lib/navigation/listening-preview";
 import { Pulse } from "@phosphor-icons/react/dist/ssr";
 import { getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
@@ -20,7 +22,8 @@ export default async function ClientBrandTopicsPage({ params }: { params: Promis
   const entry = await loadClientBrandWorkspaceEntryV1(session.appUser, outputId);
   if (!entry) notFound();
   await redirectLegacyBrand(session.appUser, entry.brandId, "knowledge-setup");
-  const initial = await loadSignalTopicsManagementProductV1({ workspace: entry.workspace, actor: session.appUser });
+  const preview = (await cookies()).get(previewCookie(entry.workspaceId))?.value === "1";
+  const initial = await loadSignalTopicsManagementProductV1({ preview, workspace: entry.workspace, actor: session.appUser });
   const [mfpEnabled, massLabelingEnabled] = await Promise.all([
     signalWorkspaceFeatureEnabledV1({queryable:pool,workspace_id:entry.workspaceId,feature:"concept_membership"}),
     signalWorkspaceFeatureEnabledV1({queryable:pool,workspace_id:entry.workspaceId,feature:"mass_labeling"})

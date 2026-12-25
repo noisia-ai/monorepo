@@ -1,3 +1,4 @@
+import { teamReader, clientFields } from "@/lib/data-os/client-reader";
 import { z } from "zod";
 
 import {
@@ -32,10 +33,11 @@ export async function GET(
 ) {
   const access = await resolveAccess(context);
   if ("response" in access) return access.response;
+  if (new URL(_request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
   const latest = await readMonthlyInsightRun(pool, access.workspace.id, SIGNAL_MONTHLY_INSIGHT_METRIC_GROUP_KEY);
   const team = isInternalRole(access.session.appUser.primaryRole);
   return Response.json(
-    { ok: true, run: latest && (team ? latest : { status: latest.status }) },
+    clientFields("GET signal-v2/[outputId]/monthly-insights", { ok: true, run: latest && (team ? latest : { status: latest.status }) }, teamReader(_request, access.session.appUser)),
     { headers: { "Cache-Control": "private, no-store" } }
   );
 }

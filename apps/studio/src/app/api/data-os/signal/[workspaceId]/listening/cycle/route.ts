@@ -1,3 +1,4 @@
+import { previewRequested } from "@/lib/navigation/listening-preview";
 import { operationResponse as topicResponse } from "@/lib/api/operation-view";
 import { continueSignalListeningCycleForWorkspaceV1, getSignalListeningCycleStateV1, requestSignalListeningCycleV1 } from "@noisia/db";
 import { isSignalListeningEnabled, listeningCycleInputSchemaV1, readsWholeListeningSetup } from "@/lib/data-os/signal-listening-api";
@@ -22,6 +23,8 @@ async function access(context: Context) {
 export async function GET(_request: Request, context: Context) {
   const resolved = await access(context);
   if ("response" in resolved) return resolved.response;
+  if (previewRequested(_request, (await context.params).workspaceId)) return Response.json({ error: "forbidden" }, { status: 403 });
+  if (new URL(_request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
   try { return topicResponse(await getSignalListeningCycleStateV1(resolved.access)); }
   catch (error) { return topicError(error, "listening_cycle_unavailable"); }
 }
@@ -30,6 +33,8 @@ export async function GET(_request: Request, context: Context) {
 export async function POST(request: Request, context: Context) {
   const resolved = await access(context);
   if ("response" in resolved) return resolved.response;
+  if (previewRequested(request, (await context.params).workspaceId)) return Response.json({ error: "forbidden" }, { status: 403 });
+  if (new URL(request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
   try {
     const input = listeningCycleInputSchemaV1.parse(await request.json());
     if (input.action === "continue") {

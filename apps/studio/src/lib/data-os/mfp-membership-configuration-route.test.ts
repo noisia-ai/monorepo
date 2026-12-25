@@ -1,3 +1,4 @@
+import { previewRequested } from "../navigation/listening-preview";
 import { operationResponse } from "../api/operation-view";
 import './map-edits.test';
 import assert from 'node:assert/strict';
@@ -10,6 +11,7 @@ class Failure extends Error{constructor(readonly code:string,readonly status=409
 function harness(denied=false,failure?:Failure){
  const calls:Array<unknown>=[];
  const dependencies:Record<string,unknown>={
+  '@/lib/navigation/listening-preview':{previewRequested},
   '@/lib/api/operation-view':{operationResponse},
   '@/lib/navigation/app-navigation':{appSessionAudience:()=> 'team'},
   '../../topics/_lib':{loadSignalWorkspaceContextForTopics:async()=>denied?{response:Response.json({error:'forbidden'},{status:403})}:{workspace:{id:workspace},session:{appUser:{id:'authenticated-actor'}}}},
@@ -71,7 +73,7 @@ test('clients cannot read internal populations or operate membership processing'
   for (const primaryRole of ['client_admin', 'client_viewer']) {
    const handlers: Record<string, Handler> = {};
    const dependencies = {
-    appSessionAudience, SignalLabelingError: Failure,
+    previewRequested, appSessionAudience, SignalLabelingError: Failure,
     loadSignalWorkspaceContextForTopics: async () => ({
      workspace: { id: workspace }, session: { appUser: { id: 'reader', userType: 'client', primaryRole } }
     })

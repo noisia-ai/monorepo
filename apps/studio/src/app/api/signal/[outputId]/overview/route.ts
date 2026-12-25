@@ -1,3 +1,4 @@
+import { teamReader, clientFields } from "@/lib/data-os/client-reader";
 import { z } from "zod";
 
 import { unauthorized, validationError } from "@/lib/api/responses";
@@ -27,6 +28,7 @@ const querySchema = z.object({
 export async function GET(request: Request, context: { params: Promise<{ outputId: string }> }) {
   const session = await getAuthenticatedAppUser();
   if (!session) return unauthorized();
+  if (new URL(request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
 
   const { outputId } = await context.params;
   const output = await getSignalOutputForUser(session.appUser, outputId);
@@ -39,6 +41,7 @@ export async function GET(request: Request, context: { params: Promise<{ outputI
   if (!parsed.success) return validationError(parsed.error);
 
   if (!output.snapshotId || !output.tbAnalysisId) {
+    if (!teamReader(request, session.appUser)) return Response.json({ error: "signal_serving_not_ready" }, { status: 409 });
     return Response.json(
       {
         error: "signal_serving_contract_missing",
@@ -51,6 +54,7 @@ export async function GET(request: Request, context: { params: Promise<{ outputI
   try {
     const declaredContractVersion = getSignalServingContractVersion(output.manifest);
     if (declaredContractVersion && declaredContractVersion !== SIGNAL_SERVING_CONTRACT_VERSION) {
+      if (!teamReader(request, session.appUser)) return Response.json({ error: "signal_serving_not_ready" }, { status: 409 });
       return Response.json(
         {
           error: "signal_serving_contract_outdated",
@@ -72,6 +76,8 @@ export async function GET(request: Request, context: { params: Promise<{ outputI
       });
       const assessment = assessSignalServingReadiness(readiness);
       if (!assessment.ready) {
+        if (!teamReader(request, session.appUser)) return Response.json({ error: "signal_serving_not_ready" },
+          { status: 409, headers: { "Cache-Control": "private, no-store" } });
         return Response.json(
           {
             error: "signal_serving_not_ready",
@@ -96,9 +102,9 @@ export async function GET(request: Request, context: { params: Promise<{ outputI
       dateTo: parsed.data.dateTo || undefined
     });
 
-    return Response.json(overview, { headers: { "Cache-Control": "no-store" } });
+    return Response.json(clientFields("GET signal/[outputId]/overview", overview, teamReader(request, session.appUser)), { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     if (!isUndefinedTableError(error)) throw error;
-    return Response.json({ ok: false, unavailable: true, reason: "signal_serving_schema_missing" }, { status: 503 });
+    return Response.json(clientFields("GET signal/[outputId]/overview", { ok: false, unavailable: true, reason: "signal_serving_schema_missing" }, teamReader(request, session.appUser)), { status: 503 });
   }
 }

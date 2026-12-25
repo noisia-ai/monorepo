@@ -1,3 +1,5 @@
+import { previewRequested } from "@/lib/navigation/listening-preview";
+import { clientFields } from "@/lib/data-os/client-reader";
 import { publishedStudyRows } from "@noisia/db/study-revisions";
 import { teamStudyRead } from "@/lib/data-os/study-visibility";
 import { featureEnabled } from "@/lib/business-features";
@@ -16,6 +18,7 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
   if (!isSignalListeningEnabled()) return topicResponse({ error: "listening_not_enabled" }, 404);
   const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
   if ("response" in loaded) return loaded.response;
+  if (new URL(request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
   if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu.test(studyId)) return topicResponse({ error: "study_request_invalid" }, 422);
   try {
     const result = await readSignalStudiesV1({ database: pool, workspace_id: workspaceId, actor_user_id: loaded.session.appUser.id, study_id: studyId });
@@ -25,7 +28,7 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
       workspace: workspaceId, organization: organizationId, brand: subject.type === "brand" ? subject.id : null,
     }, result.studies);
     const visible = team ? teamStudies(result) : finishedStudiesForClient(result.studies);
-    return visible.studies.length ? topicResponse(visible) : topicResponse({ error: "study_unavailable" }, 404);
+    return visible.studies.length ? topicResponse(clientFields("GET studies/[studyId]", visible, team)) : topicResponse(clientFields("GET studies/[studyId]", { error: "study_unavailable" }, team), 404);
   } catch (error) { return topicError(error, "study_unavailable"); }
 }
 
@@ -35,6 +38,8 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
   if (!isSignalListeningEnabled()) return topicResponse({ error: "listening_not_enabled" }, 404);
   const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
   if ("response" in loaded) return loaded.response;
+  if (previewRequested(request, (await context.params).workspaceId)) return Response.json({ error: "forbidden" }, { status: 403 });
+  if (new URL(request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
   if (!readsWholeListeningSetup(loaded.session.appUser)) return topicResponse({ error: "studies_forbidden" }, 403);
   try {
     const input = studyActionInputSchemaV1.parse(await request.json());

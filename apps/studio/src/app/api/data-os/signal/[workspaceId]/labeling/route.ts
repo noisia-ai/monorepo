@@ -1,3 +1,4 @@
+import { previewRequested } from "@/lib/navigation/listening-preview";
 import { operationResponse as topicResponse } from "@/lib/api/operation-view";
 import { readsWholeListeningSetup } from "@/lib/data-os/signal-listening-api";
 import { continueMassLabelingV1, enableMassLabelingProductV2, loadMassLabelingProductStatusV2, requestMassLabelingProductV2,
@@ -19,6 +20,8 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
   const { workspaceId } = await context.params;
   const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
   if ("response" in loaded) return loaded.response;
+  if (previewRequested(request, (await context.params).workspaceId)) return Response.json({ error: "forbidden" }, { status: 403 });
+  if (new URL(request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
   if (!readsWholeListeningSetup(loaded.session.appUser)) return topicResponse({ error: "mass_labeling_forbidden" }, 403);
   if (new URL(request.url).search) return topicResponse({ error: "mass_labeling_request_invalid" }, 422);
   try {
@@ -34,6 +37,8 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
   const { workspaceId } = await context.params;
   const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
   if ("response" in loaded) return loaded.response;
+  if (previewRequested(request, (await context.params).workspaceId)) return Response.json({ error: "forbidden" }, { status: 403 });
+  if (new URL(request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
   if (!readsWholeListeningSetup(loaded.session.appUser)) return topicResponse({ error: "mass_labeling_forbidden" }, 403);
   try {
     const body = studyLabelingRequestSchemaV2.parse(await request.json());

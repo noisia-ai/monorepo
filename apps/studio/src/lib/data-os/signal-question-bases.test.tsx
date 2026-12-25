@@ -61,12 +61,16 @@ for (const locale of ["en-US","es-MX"] as const) {
           return line.nextElementSibling?.textContent;
         };
         const topic = element.querySelector('[data-plot="stacked"]')!.nextElementSibling?.textContent;
-        if (scenario === "topic") return assert.match(topic!, /Delivery 20% · Pickup 13[.,]3%$/);
+        const unclear = locale === "es-MX" ? "Sin señal clara" : "No clear signal";
+        if (scenario === "topic") {
+          assert.equal(topic!.replaceAll(",", "."), "Delivery 20% · Pickup 13.3% · " + unclear + " 66.7%");
+          return;
+        }
         if (scenario === "team") assert.match(topic!, /Delivery 60% · Pickup 40%$/);
         const readings = [await read("ArrowLeft"), await read("ArrowRight")];
         const expected = scenario === "team" ? ["Delivery 40% · Pickup 60%", "Delivery 40% · Pickup 60%"]
           : scenario === "missing" ? ["Delivery 20 · Pickup 30", "Delivery 40 · Pickup 60"]
-          : ["Delivery 20% · Pickup 30%", "Delivery 20% · Pickup 30%"];
+          : Array(2).fill("Delivery 20% · Pickup 30% · " + unclear + " 50%");
         assert.deepEqual(readings, [`2026-11 · ${expected[0]}`, `2026-12 · ${expected[1]}`]);
       } finally {
         if(root) await act(async()=>root!.unmount());

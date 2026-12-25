@@ -1,3 +1,4 @@
+import { previewRequested } from "@/lib/navigation/listening-preview";
 import { appSessionAudience } from "@/lib/navigation/app-navigation";
 import { z } from "zod";
 import { conceptForJudgeSchemaV1 } from "@noisia/query-engine";
@@ -35,6 +36,8 @@ export async function GET(request: Request, context: Context) {
     (await context.params).workspaceId,
   );
   if ("response" in loaded) return loaded.response;
+  if (previewRequested(request, (await context.params).workspaceId)) return Response.json({ error: "forbidden" }, { status: 403 });
+  if (new URL(request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
   if (appSessionAudience(loaded.session.appUser) !== "team") return Response.json({ error: "membership_forbidden" }, { status: 403, headers });
   const id = z
     .string()
@@ -63,6 +66,8 @@ export async function POST(request: Request, context: Context) {
     (await context.params).workspaceId,
   );
   if ("response" in loaded) return loaded.response;
+  if (previewRequested(request, (await context.params).workspaceId)) return Response.json({ error: "forbidden" }, { status: 403 });
+  if (new URL(request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
   if (appSessionAudience(loaded.session.appUser) !== "team") return Response.json({ error: "membership_forbidden" }, { status: 403, headers });
   const body = bodySchema.safeParse(await request.json().catch(() => null));
   if (!body.success)

@@ -670,8 +670,7 @@ for (const width of [1440, 390])
     assert.deepEqual(errors, []);
     // A neutral majority must paint a visible ring even when the centre label renders correctly.
     const ring = page.locator(".signal-v2-sentiment__donut canvas").first();
-    await ring.scrollIntoViewIfNeeded();
-    await page.waitForFunction(() => {
+    const waitForRing = () => page.waitForFunction(() => {
       const canvas = document.querySelector(".signal-v2-sentiment__donut canvas");
       if (!canvas?.width || !canvas.height) return false;
       const pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
@@ -681,13 +680,22 @@ for (const width of [1440, 390])
         if (gray && pixels[i] < 149 && pixels[i + 3] > 245) visibleNeutral++;
       }
       // ECharts sizes the ring relative to the shorter edge, even in a very wide card.
-      return visibleNeutral > Math.min(canvas.width, canvas.height) ** 2 * 0.1;
+      if (visibleNeutral <= Math.min(canvas.width, canvas.height) ** 2 * 0.1) return false;
+      // Wait for the same painted area on consecutive frames before capturing either audience.
+      const stable = canvas.dataset.neutral === String(visibleNeutral);
+      canvas.dataset.neutral = String(visibleNeutral);
+      return stable;
     }, null, { timeout: 5000 });
+    await ring.scrollIntoViewIfNeeded();
+    await waitForRing();
     const center = page.locator(".signal-v2-sentiment__center strong");
     assert.equal(await center.innerText(), "34,802");
     const labels = page.locator(".signal-v2-sentiment__legend button");
-    assert.deepEqual(await labels.locator("strong").allTextContents(), ["2,722", "30,403", "1,600"]);
+    assert.deepEqual(await labels.locator("strong").allTextContents(), ["2,722", "30,403", "1,600", "77"]);
+    assert.match(await labels.last().innerText(), /Sin señal clara/);
     assert.doesNotMatch(await page.locator(".signal-v2-sentiment").innerText(), /34,?725/);
+    const centerChart = () => page.locator(".signal-v2-sentiment").first().evaluate(el => el.scrollIntoView({block:"center"}));
+    await centerChart();
     await shot("sentiment");
     await labels.first().focus();
     await page.keyboard.press("Enter");
@@ -698,6 +706,16 @@ for (const width of [1440, 390])
     await labels.first().blur();
     assert.equal(await center.innerText(), "34,802");
     console.log("STUDIO_CLS knowledge", width, await page.evaluate(() => window.studioCheck.cls));
+    await page.goto(origin + "/brands/demo/listening?team");
+    await ring.scrollIntoViewIfNeeded();
+    await page.evaluate(() => document.fonts.ready);
+    assert.equal(await center.innerText(), "34,725");
+    assert.deepEqual(await labels.locator("strong").allTextContents(), ["2,722", "30,403", "1,600"]);
+    await checkStudio(page);
+    await centerChart();
+    await waitForRing();
+    await shot("sentiment-team");
+    assert.deepEqual(errors, []);
   });
 
 checkStudyPreview({browser,studio,output,css,origin});

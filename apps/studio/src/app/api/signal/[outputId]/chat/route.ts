@@ -1,3 +1,4 @@
+import { teamReader, clientFields } from "@/lib/data-os/client-reader";
 import { z } from "zod";
 
 import { unauthorized, validationError } from "@/lib/api/responses";
@@ -28,6 +29,7 @@ export async function POST(
 ) {
   const session = await getAuthenticatedAppUser();
   if (!session) return unauthorized();
+  if (new URL(request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
 
   const { outputId } = await context.params;
   const output = await getSignalOutputForUser(session.appUser, outputId);
@@ -47,17 +49,17 @@ export async function POST(
 
   if (!retrieval.embeddingAvailable) {
     return Response.json(
-      {
+      clientFields("POST signal/[outputId]/chat", {
         answer: "La busqueda semantica aun no esta disponible porque falta configurar un proveedor de embeddings.",
         evidence: [],
         status: "missing_embeddings_provider"
-      },
+      }, teamReader(request, session.appUser)),
       { status: 503 }
     );
   }
 
   if (!isSignalChatLlmEnabled()) {
-    return Response.json({
+    return Response.json(clientFields("POST signal/[outputId]/chat", {
       answer: buildFallbackAnswer(retrieval.matches),
       evidence: retrieval.matches.map((match) => ({
         source_type: match.source_type,
@@ -69,7 +71,7 @@ export async function POST(
       })),
       status: "llm_disabled",
       reason: `Signal chat LLM is disabled. Set ${SIGNAL_CHAT_LLM_FLAG}=true only after QA.`
-    });
+    }, teamReader(request, session.appUser)));
   }
 
   const answer = await answerWithClaude({
@@ -80,7 +82,7 @@ export async function POST(
     matches: retrieval.matches
   });
 
-  return Response.json({
+  return Response.json(clientFields("POST signal/[outputId]/chat", {
     answer,
     evidence: retrieval.matches.map((match) => ({
       source_type: match.source_type,
@@ -90,7 +92,7 @@ export async function POST(
       similarity: Number(match.similarity.toFixed(3)),
       text: match.text.slice(0, 360)
     }))
-  });
+  }, teamReader(request, session.appUser)));
 }
 
 async function answerWithClaude(args: {

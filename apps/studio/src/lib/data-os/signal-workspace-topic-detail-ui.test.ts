@@ -52,6 +52,12 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.match(unclassified, locale === "es-MX" ? /Sin sentimiento disponible: 12/ : /Sentiment unavailable: 12/);
     assert.match(unclassified, locale === "es-MX" ? /No hay menciones compartidas/ : /No shared mentions/);
     assert.doesNotMatch(unclassified, /signal-v2-tn__sentiment-legend/);
+    const { topicDetailForReaderV1 } = await import("./signal-consumer-signal-reader");
+    const client = await render(topicDetailForReaderV1({ ...detail, sentiment: {
+      ...detail.sentiment, positive: 0, neutral: 0, negative: 0, unclassified: 12
+    } }, false));
+    assert.match(client, locale === "es-MX" ? /Sin señal clara/ : /No clear signal/);
+    assert.doesNotMatch(client, /Sin sentimiento disponible|Sentiment unavailable/);
   });
 }
 

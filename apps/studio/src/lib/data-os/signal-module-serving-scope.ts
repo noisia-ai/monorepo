@@ -131,7 +131,11 @@ export function signalClientServingViewFromRequestV1(
       { field: forbidden, reason: "client_serving_authority_not_allowed" }
     );
   }
-  return requireClientServingViewKey(params.get("view") ?? "brand");
+  const views = params.getAll("view");
+  if (views.length > 1) {
+    throw new SignalBackendContractError("invalid_filter", "Use a single view.", { field: "view", reason: "duplicate_view" });
+  }
+  return requireClientServingViewKey(views[0] ?? "brand");
 }
 
 export async function resolveSignalModuleServingScopeV1(

@@ -530,8 +530,9 @@ for (const locale of ["en-US","es-MX"]) {
       const doc=new Window().document;
       doc.body.innerHTML=html;
       assert.equal(doc.querySelector(".signal-v2-sentiment__center strong")?.textContent,"3,849");
-      assert.deepEqual([...doc.querySelectorAll(".signal-v2-sentiment__legend strong")].map(el=>el.textContent),["615","820","275"]);
-      assert.doesNotMatch(html,/1,?710|2,?139|1,?637|1,?643|1,?827|1,?673/);
+      assert.deepEqual([...doc.querySelectorAll(".signal-v2-sentiment__legend strong")].map(el=>el.textContent),["615","820","275","2,139"]);
+      assert.match(html, locale === "es-MX" ? /Sin señal clara/ : /No clear signal/);
+      assert.doesNotMatch(html,/1,?710|1,?637|1,?643|1,?827|1,?673/);
     });
   }
 }
@@ -572,7 +573,8 @@ for (const locale of ["es-MX", "en-US"] as const) {
       assert.equal(center(), "615");
       await React.act(async () => button.click());
       assert.equal(center(), "3,849");
-      assert.doesNotMatch(element.textContent!, /1,?710|2,?139/);
+      assert.match(element.textContent!, /2,?139/);
+      assert.doesNotMatch(element.textContent!, /1,?710/);
     } finally {
       await React.act(async () => root.unmount());
       element.remove();

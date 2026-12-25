@@ -1,4 +1,4 @@
-import { signalReaderResponse } from "@/lib/data-os/signal-reader-payload";
+import { signalReaderResponse, validReaderView } from "@/lib/data-os/signal-reader-payload";
 import { previewRequested } from "@/lib/navigation/listening-preview";
 import { readsConsumerSignalV1 } from "@/lib/data-os/signal-consumer-signal-reader";
 
@@ -35,6 +35,7 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
       scoped.response?.headers.set("Cache-Control", "private, no-store");
       return scoped.response;
     }
+    if (!validReaderView(request, "mentions")) return Response.json({ error: "invalid_view" }, { status: 422 });
     try {
       const native = await loadNativeSignalMentionsV1({ workspace_id: scoped.workspace.id,
         actor_user_id: scoped.session.appUser.id, timezone: scoped.workspace.timezone,
@@ -42,7 +43,7 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
         team: readsConsumerSignalV1(scoped.session.appUser, request, workspaceId),
         imported_fallback: allowImportedSignalFallbackV1(scoped.workspace) }, params);
       if (native) {
-        const response = signalReaderResponse(request, scoped, native);
+        const response = signalReaderResponse(request, scoped, "GET mentions?view=all_conversations", native);
         response.headers.set("Server-Timing", `signal-visible;dur=${Math.round(performance.now() - routeStarted)}`);
         return response;
       }
@@ -103,7 +104,7 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
         filter,
         comparison,
         ...(servingScope ? { serving_scope: servingScope } : {})
-      }, {
+      }, { contract: "GET mentions",
         team: loaded.isInternalUser,
         etagSeed: `${servingScope ? signalServingScopeIdentityHashV1(servingScope) : "legacy"}:${record.subject_id}:${record.occurred_at}`,
         state: "fresh"
@@ -151,7 +152,7 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
       filter,
       comparison,
       ...(servingScope ? { serving_scope: servingScope } : {})
-    }, {
+    }, { contract: "GET mentions",
       team: loaded.isInternalUser,
       etagSeed: `${servingScope ? signalServingScopeIdentityHashV1(servingScope) : "legacy"}:${payload.filters_hash}:${payload.page.next_cursor ?? "last"}:${payload.records.map((record) => record.subject_id).join(",")}`,
       state: "fresh"

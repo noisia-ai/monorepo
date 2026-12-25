@@ -10,11 +10,12 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
   const { workspaceId, termKey } = await context.params;
   const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
   if ("response" in loaded) return loaded.response;
+  if (new URL(request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
   const idempotencyKey = requireIdempotencyKey(request);
   if (!idempotencyKey) return topicResponse({ error: "idempotency_key_required",
     message: "Idempotency-Key is required." }, 400);
   try {
-    return signalReaderResponse(request, loaded, await updateSignalTopicProductV1({ workspace: loaded.workspace,
+    return signalReaderResponse(request, loaded, "POST topics/[termKey]", await updateSignalTopicProductV1({ workspace: loaded.workspace,
       actor: loaded.session.appUser, idempotencyKey, termKey, input: await request.json() }));
   } catch (error) {
     return topicError(error, "topic_update_rejected");

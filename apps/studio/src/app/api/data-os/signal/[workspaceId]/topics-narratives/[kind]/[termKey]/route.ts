@@ -1,4 +1,4 @@
-import { signalReaderResponse } from "@/lib/data-os/signal-reader-payload";
+import { signalReaderResponse, validReaderView } from "@/lib/data-os/signal-reader-payload";
 import { clientTerm } from "@/lib/data-os/legacy-listening-reader";
 import { loadSignalWorkspaceContextForTopics, topicError, topicResponse } from "../../../topics/_lib";
 import { readsConsumerSignalV1, topicDetailForReaderV1 } from "@/lib/data-os/signal-consumer-signal-reader";
@@ -36,10 +36,11 @@ export async function GET(
     if (kind !== "topic" && kind !== "narrative") return topicResponse({ error: "workspace_topic_not_found" }, 404);
     const scoped = await loadSignalWorkspaceContextForTopics(workspaceId);
     if ("response" in scoped) return scoped.response;
+    if (!validReaderView(request, "topics-narratives/[kind]/[termKey]")) return Response.json({ error: "invalid_view" }, { status: 422 });
     try {
       const detail = await loadNativeSignalTopicDetailV1({ workspace_id: workspaceId,
       actor_user_id: scoped.session.appUser.id, timezone: scoped.workspace.timezone }, termKey, params, kind);
-      return signalReaderResponse(request, scoped, topicDetailForReaderV1(detail, readsConsumerSignalV1(scoped.session.appUser, request, workspaceId)));
+      return signalReaderResponse(request, scoped, "GET topics-narratives/[kind]/[termKey]?view=all_conversations", topicDetailForReaderV1(detail, readsConsumerSignalV1(scoped.session.appUser, request, workspaceId)));
     }
     catch (error) { return topicError(error, "workspace_topic_detail_unavailable"); }
   }
@@ -73,7 +74,7 @@ export async function GET(
       ]);
     const response = signalJsonResponse(request, servingScope
       ? { ...payload, serving_scope: servingScope }
-      : payload, {
+      : payload, { contract: "GET topics-narratives/[kind]/[termKey]",
       team,
       etagSeed: signalModuleServingEtagSeedV1(etagSeed, servingScope),
       state: payload.state

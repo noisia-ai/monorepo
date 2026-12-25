@@ -2625,6 +2625,7 @@
         "previous": "Previous 30 days",
         "mentions": "Mentions in this conversation",
         "sentiment": {
+          "unclear": "No clear signal",
           "positive": "Positive",
           "neutral": "Neutral",
           "negative": "Negative"
@@ -2980,6 +2981,7 @@
       }
     },
     "sentiment": {
+      "unclear": "No clear signal",
       "positive": "Positive",
       "negative": "Negative",
       "neutral": "Neutral",
@@ -4080,6 +4082,7 @@
       },
       "definedInterestSelection": {
         "title": "Defined interest with reviewed classification",
+        "readyPublic": "Ready to show in Signal.",
         "ready": "Current classification: {count, plural, one {# approved mention} other {# approved mentions}}. You can choose whether it appears in Signal.",
         "notReady": "Classification with approved decisions is not ready for this interest. Search affinity does not establish membership.",
         "processing": "Classification is in progress. Refresh when it finishes.",

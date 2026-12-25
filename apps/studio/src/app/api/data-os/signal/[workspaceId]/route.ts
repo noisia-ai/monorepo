@@ -41,7 +41,7 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
       : null;
     return signalJsonResponse(request, servingScopes
       ? { ...payload, serving_scopes: servingScopes }
-      : payload, {
+      : payload, { contract: "GET home",
       team: loaded.isInternalUser,
       etagSeed: JSON.stringify([
         servingScopes

@@ -1,3 +1,4 @@
+import { clientFields } from "@/lib/data-os/client-reader";
 import { enqueueExport, exportStatus } from "@noisia/db/conversation-exports";
 import { pool } from "@/lib/db";
 import { exportSpec } from "@/lib/data-os/conversation-export";
@@ -23,6 +24,7 @@ async function access(request: Request, context: Context) {
 export async function POST(request: Request, context: Context) {
   const loaded = await access(request, context);
   if ("response" in loaded) return loaded.response;
+  if (new URL(request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
   if (
     request.headers.get("sec-fetch-site") !== "same-origin" ||
     request.headers.get("x-studio-export") !== "1" ||
@@ -41,7 +43,7 @@ export async function POST(request: Request, context: Context) {
     const result = await enqueueExport(pool, loaded.scope, spec);
     if (!result) return denied();
     return "ticket" in result
-      ? topicResponse({ ticket: result.ticket }, 202)
+      ? topicResponse(clientFields("POST conversation-exports", { ticket: result.ticket }), 202)
       : topicResponse({ error: "export_busy" }, 429);
   } catch {
     return topicResponse({ error: "export_request_invalid" }, 422);
@@ -50,6 +52,7 @@ export async function POST(request: Request, context: Context) {
 export async function GET(request: Request, context: Context) {
   const loaded = await access(request, context);
   if ("response" in loaded) return loaded.response;
+  if (new URL(request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
   const params = new URL(request.url).searchParams;
   try {
     const ticket = params.get("ticket") ?? "";
@@ -76,7 +79,7 @@ export async function GET(request: Request, context: Context) {
         },
       });
     }
-    return file ? denied() : topicResponse(result);
+    return file ? denied() : topicResponse(clientFields("GET conversation-exports", result));
   } catch {
     return denied();
   }

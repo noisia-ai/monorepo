@@ -228,7 +228,7 @@ test("a kept Monitoring view leaves for a client the same way a computed one doe
   assert.equal(monitoringOverviewForReaderV1(kept, true), kept);
   // The route cuts what the loader gave it, and the loader is the one place that reads a kept row: there is no other way out.
   const route = await readFile(new URL("../../app/api/data-os/signal/[workspaceId]/topics-narratives/monitoring/route.ts", import.meta.url), "utf8");
-  assert.match(route, /const bundle = await loadNativeSignalTopicsPageV1\([\s\S]*?\{ surface: "monitoring" \}\);\s+return bundle \? signalReaderResponse\(request, scoped, monitoringOverviewForReaderV1\(bundle\.overview, readsConsumerSignalV1\(scoped\.session\.appUser, request, workspaceId\)\)\)/u);
+  assert.match(route, /const bundle = await loadNativeSignalTopicsPageV1\([\s\S]*?\{ surface: "monitoring" \}\);\s+return bundle \? signalReaderResponse\(request, scoped, "GET topics-narratives\/monitoring", monitoringOverviewForReaderV1\(bundle\.overview, readsConsumerSignalV1\(scoped\.session\.appUser, request, workspaceId\)\)\)/u);
   const serving = await readFile(new URL("../../../../../infrastructure/db/signal-workspace-topics-serving.ts", import.meta.url), "utf8");
   assert.equal((serving.match(/FROM signal_workspace_monitoring_aggregates/gu) ?? []).length >= 1, true);
   assert.equal((serving.match(/SELECT payload\b/gu) ?? []).length, 1, "a kept row is read in one place");

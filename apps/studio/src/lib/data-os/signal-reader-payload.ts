@@ -2,53 +2,30 @@ import { readsConsumerSignalV1 } from "./signal-consumer-signal-reader";
 import type { SignalTopicsNarrativesOverviewV1 } from "@noisia/query-engine";
 import { clientTaxonomy } from "./legacy-listening-reader";
 
-// Operational measures can also occur inside persisted cards, records and lineage.
-// Keep the typed projections for fields whose meaning depends on the surface.
-const privateFields = new Set([
-  "classified_mentions", "unclassified_mentions", "processed_mentions", "pending_mentions",
-  "rejected_mentions", "analyzed_mentions", "coded_mentions_total", "share_of_classified",
-  "share_of_findings_pct", "classified_sentiment", "tag_assertions", "source_coverage",
-  "membership_population", "interpretation_coverage", "assigned_unique", "evidence_visible_total",
-  "evidence_constituent_count", "evidence_withheld_count", "evidence_visible_count", "metric_denominator_count",
-  "classified", "unclassified", "emotion_classified", "sentiment_known", "measured_mentions",
-  "classification_processed_roots", "classification_total_roots", "processed_roots", "classified_roots",
-  "pending_roots", "rejected_roots", "answered", "analyzed_roots", "sentiment_denominator"
-]);
+import { clientFields } from "./client-reader";
+import type { ClientContract } from "./client-contracts";
+export { validReaderView } from "./client-reader";
 
-type Row = Record<string, unknown>;
-function record(value: unknown): value is Row {
-  return value !== null && typeof value === "object" && !Array.isArray(value) && !(value instanceof Date);
+function record(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-type Sample = "label" | "volume" | "chart";
-function publicFields(value: unknown, sample?: Sample): unknown {
-  if (Array.isArray(value)) return value.map(item => publicFields(item, sample));
-  if (!record(value)) return value;
-  const entries: [string, unknown][] = [];
-  for (const [key, item] of Object.entries(value)) {
-    // Null placeholders on the native overview mean "not measured".
-    if (item != null && (privateFields.has(key) || (key === "coverage" && typeof item === "number"))) continue;
-    // In a breakdown sample_size is the count of a label. On legacy charts
-    // clientMonitoring has already replaced both fields with that same count.
-    if (key === "sample_size" && sample !== "label" && sample !== "volume"
-      && !(sample === "chart" && item === value.value)) continue;
-    if (key === "denominator" && record(item) && String(item.key).startsWith("mentions_classified_by_")) {
-      entries.push([key, { kind: "count", key: "included_mentions", description: "Included mentions in this filter." }]);
-    } else {
-      let child: Sample | undefined;
-      if (sample === "chart") child = "chart";
-      if (key === "buckets" && typeof value.metric_key === "string") child = "label";
-      if (key === "points" && (value.metric_key === "conversation.volume" || value.metric_key === "conversation.velocity")) child = "volume";
-      entries.push([key, publicFields(item, child)]);
-    }
-  }
-  return Object.fromEntries(entries);
+function decisionForClient(row: Record<string, unknown>) {
+  const failed = row.status === "ready" && row.manifest_complete && Number(row.terminal_failed_roots) > 0
+    && Number(row.accepted_roots) + Number(row.terminal_failed_roots) >= Number(row.expected_roots)
+    && row.unknown_batches === 0 && row.unsettled_calls === 0;
+  const phase = row.status === "completed"
+    ? row.classification_status === "ready" && row.generation_status === "ready" ? "complete"
+      : row.classification_status === "failed" ? "materializationFailed" : "materializing"
+    : failed ? "technicalFailed" : row.status;
+  return { status: row.status, owner_id: row.owner_id, phase };
 }
 
 const classifiedTotals = new Set(["topic.volume", "narrative.volume", "governed_entity.volume"]);
-export function signalReaderPayload(payload: unknown, team: boolean, collected?: number | null): unknown {
+export function signalReaderPayload(payload: unknown, team: boolean, collected?: number | null, contract?: ClientContract): unknown {
   if (team) return payload;
-  if (!record(payload)) return publicFields(payload);
+  if (!contract || !record(payload)) return {};
+  if (contract === "GET topics/[termKey]/decision") return clientFields(contract, decisionForClient(payload));
   const result = { ...payload };
   if (result.topics_narratives) {
     result.topics_narratives = clientTaxonomy(result.topics_narratives as SignalTopicsNarrativesOverviewV1);
@@ -80,14 +57,32 @@ export function signalReaderPayload(payload: unknown, team: boolean, collected?:
       }
     }
   }
-  return publicFields(result, "conversation_structure" in result ? "chart" : undefined);
+  if (contract === "GET series" && metric !== "conversation.volume" && metric !== "conversation.velocity"
+    && Array.isArray(result.points)) {
+    result.points = result.points.map(point => ({ ...point, sample_size: undefined, denominator: null }));
+  }
+  // Metric definitions describe the public base, even when storage uses another one.
+  const output = clientFields(contract, result) as Record<string, unknown>;
+  for (const groups of [output.groups, output.metric_groups]) {
+    if (Array.isArray(groups)) {
+      for (const group of groups) {
+        if (!Array.isArray(group.metrics)) continue;
+        for (const item of group.metrics) {
+          if (String(item.denominator?.key).startsWith("mentions_classified_by_")) {
+            item.denominator = { kind: "count", key: "included_mentions", description: "Included mentions in this filter." };
+          }
+        }
+      }
+    }
+  }
+  return output;
 }
 
 /** Non-cacheable routes use the same projection after tenant authorization. */
 export function signalReaderResponse(request: Request, context: {
   session: { appUser: { userType: string; primaryRole: string } };
   workspace: { id: string };
-}, payload: unknown, status = 200) {
+}, contract: ClientContract, payload: unknown, status = 200) {
   const team = readsConsumerSignalV1(context.session.appUser, request, context.workspace.id);
-  return Response.json(signalReaderPayload(payload, team), { status, headers: { "Cache-Control": "private, no-store" } });
+  return Response.json(signalReaderPayload(payload, team, undefined, contract), { status, headers: { "Cache-Control": "private, no-store" } });
 }

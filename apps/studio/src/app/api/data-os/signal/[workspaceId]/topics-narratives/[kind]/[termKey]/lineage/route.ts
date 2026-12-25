@@ -51,7 +51,7 @@ export async function GET(
       ]);
     const response = signalJsonResponse(request, servingScope
       ? { ...payload, serving_scope: servingScope }
-      : payload, {
+      : payload, { contract: "GET topics-narratives/[kind]/[termKey]/lineage",
       team: loaded.isInternalUser,
       etagSeed: signalModuleServingEtagSeedV1(etagSeed, servingScope),
       state: signalWorstResponseStateV1(

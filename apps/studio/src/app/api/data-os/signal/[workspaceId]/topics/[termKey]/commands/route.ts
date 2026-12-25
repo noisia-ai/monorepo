@@ -1,3 +1,4 @@
+import { teamReader, clientFields } from "@/lib/data-os/client-reader";
 import { signalReaderResponse } from "@/lib/data-os/signal-reader-payload";
 import { operationResponse } from "@/lib/api/operation-view";
 import { signalTopicCommandSchemaV1 } from "@noisia/query-engine";
@@ -20,9 +21,10 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
   const { workspaceId, termKey } = await context.params;
   const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
   if ("response" in loaded) return loaded.response;
+  if (new URL(request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
   const key = new URL(request.url).searchParams.get("idempotency_key") ?? undefined;
   if (key !== undefined && (key.length < 8 || key.length > 200)) return topicResponse({ error: "topic_command_invalid" }, 422);
-  try { return signalReaderResponse(request, loaded, await loadNativeTopicSelectionV1({ workspace_id: workspaceId, actor_user_id: loaded.session.appUser.id, timezone: loaded.workspace.timezone }, termKey, key)); }
+  try { return signalReaderResponse(request, loaded, "GET topics/[termKey]/commands", await loadNativeTopicSelectionV1({ workspace_id: workspaceId, actor_user_id: loaded.session.appUser.id, timezone: loaded.workspace.timezone }, termKey, key)); }
   catch (error) { return topicError(error, "topic_selection_unavailable"); }
 }
 
@@ -30,6 +32,7 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
   const { workspaceId, termKey } = await context.params;
   const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
   if ("response" in loaded) return loaded.response;
+  if (new URL(request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
   let command, reference: unknown;
   try {
     const body = await request.json();
@@ -40,7 +43,7 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
         const selection = { selected: input.selected, expected_selection_revision: input.expected_selection_revision,
           expected_definition_revision: input.expected_definition_revision, expected_definition_digest: input.expected_definition_digest,
           generation_id: input.generation_id, idempotency_key: input.idempotency_key };
-        return signalReaderResponse(request, loaded, await selectNativeTopicSignalV1({ workspace_id: workspaceId,
+        return signalReaderResponse(request, loaded, "POST topics/[termKey]/commands", await selectNativeTopicSignalV1({ workspace_id: workspaceId,
           actor_user_id: loaded.session.appUser.id, timezone: loaded.workspace.timezone }, termKey, selection));
       } catch (error) { return topicError(error, "topic_selection_rejected"); }
     }
@@ -59,7 +62,7 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
       return topicResponse({ error: "topic_not_found", message: "The topic is not available." }, 404);
     }
     if (command.action === "archive" || command.action === "restore") {
-      return signalReaderResponse(request, loaded, await setSignalTopicLifecycleProductV1({
+      return signalReaderResponse(request, loaded, "POST topics/[termKey]/commands", await setSignalTopicLifecycleProductV1({
         workspace: loaded.workspace, actor: loaded.session.appUser,
         idempotencyKey: command.idempotency_key, termKey,
         lifecycle: command.action === "archive" ? "archived" : "draft",
@@ -81,12 +84,12 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
     if (paid && (!latest.embedding_reference || reference !== latest.embedding_reference)) {
       return topicResponse({ error: "topic_embedding_preflight_failed" }, 409);
     }
-    return operationResponse(await startSignalTopicCatalogExecutionProductV1({
+    return operationResponse(clientFields("POST topics/[termKey]/commands", await startSignalTopicCatalogExecutionProductV1({
       workspace: loaded.workspace, actor: loaded.session.appUser,
       idempotencyKey: command.idempotency_key, intent,
       publishWhenReady,
       embeddingCostCapMicroUsd: paid ? limit : undefined
-    }), 202);
+    }), teamReader(request, loaded.session.appUser, loaded.workspace.id)), 202);
   } catch (error) {
     return topicError(error, "topic_command_rejected");
   }

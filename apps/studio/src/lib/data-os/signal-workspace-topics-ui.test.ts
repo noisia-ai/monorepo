@@ -869,7 +869,7 @@ test("Signal keeps the same primary and comparison series in every chart", async
 });
 
 for (const locale of ["en-US","es-MX"]) {
-  test(locale+" partial topic sentiment excludes the unclassified count from JSON, hydration and HTML", async()=>{
+  test(locale+" partial topic sentiment computes the remainder locally without publishing internal counts", async()=>{
     const {bundleForReaderV1}=await import("./signal-consumer-signal-reader");
     const {SignalWorkspaceTopicDetailMetrics}=await import("../../components/signal-v2/SignalWorkspaceTopicDetail");
     const source=structuredClone(initialBundle);
@@ -882,7 +882,10 @@ for (const locale of ["en-US","es-MX"]) {
     const html=renderToStaticMarkup(createElement(NextIntlClientProvider,
       {locale,messages,timeZone:"UTC"} as React.ComponentProps<typeof NextIntlClientProvider>,
       createElement(SignalWorkspaceTopicDetailMetrics,{detail,onSelect:()=>undefined})));
-    for(const output of [html,JSON.stringify(bundle),JSON.stringify({initialNativeTopicBundle:bundle})]){
+    assert.match(html,locale==="es-MX" ? /Sin señal clara/ : /No clear signal/);
+    assert.match(html,/2,?139/);
+    assert.doesNotMatch(html,/1,?710/);
+    for(const output of [JSON.stringify(bundle),JSON.stringify({initialNativeTopicBundle:bundle})]){
       assert.doesNotMatch(output,/2,?139|1,?710/);
       assert.match(output,/615/);
     }

@@ -1,3 +1,4 @@
+import { clientFields } from "@/lib/data-os/client-reader";
 import { applySignalDisplayEditV1 } from "@noisia/db/signal-listening-display";
 import { isSignalListeningEnabled, listeningMapEditSchemaV1 } from "@/lib/data-os/signal-listening-api";
 import { pool } from "@/lib/db";
@@ -12,10 +13,11 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
   if (!isSignalListeningEnabled()) return topicResponse({ error: "listening_not_enabled" }, 404);
   const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
   if ("response" in loaded) return loaded.response;
+  if (new URL(request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
   try {
     // The retry key of the mutation hook travels with the correction: the same attempt sent twice is recorded once.
     const { idempotency_key, ...edit } = listeningMapEditSchemaV1.parse(await request.json());
-    return topicResponse({ contract_version: "signal-listening-map-edit-v1", ...await applySignalDisplayEditV1({ database: pool, workspace_id: workspaceId,
-      actor_user_id: loaded.session.appUser.id, edit, ...(idempotency_key ? { intent_key: idempotency_key } : {}) }) });
+    return topicResponse(clientFields("POST listening/map/edits", { contract_version: "signal-listening-map-edit-v1", ...await applySignalDisplayEditV1({ database: pool, workspace_id: workspaceId,
+      actor_user_id: loaded.session.appUser.id, edit, ...(idempotency_key ? { intent_key: idempotency_key } : {}) }) }));
   } catch (error) { return topicError(error, "listening_edit_rejected"); }
 }

@@ -1,3 +1,4 @@
+import { clientFields } from "@/lib/data-os/client-reader";
 import { signalReaderResponse } from "@/lib/data-os/signal-reader-payload";
 import { offerExport } from "@noisia/db/conversation-exports";
 import { previewRequested } from "@/lib/navigation/listening-preview";
@@ -19,6 +20,7 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
   if (!isSignalListeningEnabled()) return topicResponse({ error: "listening_not_enabled" }, 404);
   const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
   if ("response" in loaded) return loaded.response;
+  if (new URL(request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
   const query = new URL(request.url).searchParams;
   if (query.get("dashboard") === "1") {
     const allowed = ["dashboard","auto","preview","desde","hasta","comparar","inicioRef","finRef","red","pais","idioma","autor","paso","detail","offset","sort"];
@@ -38,7 +40,7 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
         networks:query.getAll("red"),countries:query.getAll("pais"),language:query.get("idioma")??"",author:query.get("autor")??"",
         passing:query.get("paso")==="1",sort,preview:preview??undefined,detail:detail??undefined,offset:Number(query.get("offset")??0)
       });
-      return signalReaderResponse(request, loaded, {...dashboard, can_export:!previewRequested(request, workspaceId) &&
+      return signalReaderResponse(request, loaded, "GET listening/map?dashboard=1", {...dashboard, can_export:!previewRequested(request, workspaceId) &&
         await offerExport(pool,{workspace_id:workspaceId,actor_id:loaded.session.appUser.id})});
     } catch (error) {
       const status=error instanceof Error && "status" in error ? Number(error.status) : 500;
@@ -54,11 +56,11 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
       const stats = await readSignalTopicDetailStatsV1({ database: pool, workspace_id: workspaceId, actor_user_id: loaded.session.appUser.id, detail,
         period: { date_from: query.get("start"), date_to: query.get("end"), timezone: query.get("tz") ?? "UTC" }, segment, attributes });
       // This share uses assigned roots, not the collected conversation of the cut.
-      return topicResponse(readsConsumerSignalV1(loaded.session.appUser, request, workspaceId)
-        ? stats : { total: stats.total, daily: stats.daily, platforms: stats.platforms, shareOfMap: null });
+      return topicResponse(clientFields("GET listening/map?detail", readsConsumerSignalV1(loaded.session.appUser, request, workspaceId)
+        ? stats : { total: stats.total, daily: stats.daily, platforms: stats.platforms, shareOfMap: null }, readsConsumerSignalV1(loaded.session.appUser, request, workspaceId)));
     }
     // Only the team reads the map's own quality marks; the reader's cut is made here, where who asks is known.
-    return topicResponse(listeningMapForReaderV1(await readSignalDisplayMapV1({ team: readsConsumerSignalV1(loaded.session.appUser, request, workspaceId), database: pool, workspace_id: workspaceId, actor_user_id: loaded.session.appUser.id,
-      period: { date_from: query.get("start"), date_to: query.get("end"), timezone: query.get("tz") ?? "UTC" }, segment, attributes }), readsConsumerSignalV1(loaded.session.appUser, request, workspaceId)));
+    return topicResponse(clientFields("GET listening/map", listeningMapForReaderV1(await readSignalDisplayMapV1({ team: readsConsumerSignalV1(loaded.session.appUser, request, workspaceId), database: pool, workspace_id: workspaceId, actor_user_id: loaded.session.appUser.id,
+      period: { date_from: query.get("start"), date_to: query.get("end"), timezone: query.get("tz") ?? "UTC" }, segment, attributes }), readsConsumerSignalV1(loaded.session.appUser, request, workspaceId)), readsConsumerSignalV1(loaded.session.appUser, request, workspaceId)));
   } catch (error) { return topicError(error, "listening_map_unavailable"); }
 }

@@ -123,6 +123,7 @@ for (const locale of ["es-MX", "en-US"] as const) test(locale+" published study 
   const ts=await import("typescript");
   const dependencies:Record<string,unknown>={
     "@noisia/db/study-revisions":{publishedStudyRows:async()=>[row]},
+    "@/lib/data-os/client-reader":await import("./client-reader"),
     "@/lib/data-os/study-visibility":await import("./study-visibility"),
     "@noisia/db":{readSignalStudiesV1:async()=>({studies:[row]})},
     "@/lib/data-os/signal-listening-api":{isSignalListeningEnabled:()=>true,readsWholeListeningSetup:()=>false},

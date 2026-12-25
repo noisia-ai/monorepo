@@ -54,6 +54,7 @@ async function fixture() {
     });
   const dependencies = {
     "@/lib/api/operation-quote": await import("../api/operation-quote"),
+    "@/lib/data-os/client-reader": await import("./client-reader"),
     "@/lib/api/operation-view": await import("../api/operation-view"),
     "zod": await import("zod"), "@noisia/query-engine": queryEngine,
     "@/app/api/data-os/_lib/load-import": imported,

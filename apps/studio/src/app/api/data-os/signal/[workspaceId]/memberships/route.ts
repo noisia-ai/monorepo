@@ -1,3 +1,5 @@
+import { previewRequested } from "@/lib/navigation/listening-preview";
+import { clientFields } from "@/lib/data-os/client-reader";
 import { appSessionAudience } from "@/lib/navigation/app-navigation";
 import { z } from "zod";
 import { loadSignalWorkspaceContextForTopics } from "../topics/_lib";
@@ -90,6 +92,8 @@ export async function GET(request: Request, context: Context) {
     (await context.params).workspaceId,
   );
   if ("response" in loaded) return loaded.response;
+  if (previewRequested(request, (await context.params).workspaceId)) return Response.json({ error: "forbidden" }, { status: 403 });
+  if (new URL(request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
   if (appSessionAudience(loaded.session.appUser) !== "team") return Response.json({ error: "membership_forbidden" }, { status: 403, headers });
   const query = querySchema.safeParse(
     Object.fromEntries(new URL(request.url).searchParams),
@@ -117,6 +121,8 @@ export async function POST(request: Request, context: Context) {
     (await context.params).workspaceId,
   );
   if ("response" in loaded) return loaded.response;
+  if (previewRequested(request, (await context.params).workspaceId)) return Response.json({ error: "forbidden" }, { status: 403 });
+  if (new URL(request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
   if (appSessionAudience(loaded.session.appUser) !== "team") return Response.json({ error: "membership_forbidden" }, { status: 403, headers });
   const raw = await request.json().catch(() => null);
   const confirmation = confirmationSchema.safeParse(raw);
@@ -156,6 +162,8 @@ export async function PATCH(request: Request, context: Context) {
     (await context.params).workspaceId,
   );
   if ("response" in loaded) return loaded.response;
+  if (previewRequested(request, (await context.params).workspaceId)) return Response.json({ error: "forbidden" }, { status: 403 });
+  if (new URL(request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
   const actor = loaded.session.appUser;
   const team = appSessionAudience(actor) === "team";
   if (!team && !(actor.userType === "client" && actor.primaryRole === "client_admin"))
@@ -175,10 +183,10 @@ export async function PATCH(request: Request, context: Context) {
       if (!team && body.data.overrides.some(row => row.decided_via !== "human_ui"))
         return Response.json({ error: "memberships_override_invalid" }, { status: 400, headers });
       const { updated } = await overrideMembershipsForActorV1({ ...access, ...body.data });
-      return Response.json({ updated }, { headers });
+      return Response.json(clientFields("PATCH memberships", { updated }, team), { headers });
     }
     const result = await selectMembershipForActorV1({ ...access, ...body.data });
-    return Response.json(team ? result : { selected: result.selected, selection_revision: result.selection_revision }, { headers });
+    return Response.json(clientFields("PATCH memberships", team ? result : { selected: result.selected, selection_revision: result.selection_revision }, team), { headers });
   } catch (e) {
     if (!team) return Response.json({ error: "membership_edit_rejected" },
       { status: e instanceof SignalLabelingError ? e.status : 503, headers });

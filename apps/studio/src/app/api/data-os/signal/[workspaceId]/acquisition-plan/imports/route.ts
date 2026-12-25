@@ -1,3 +1,4 @@
+import { teamReader, clientFields } from "@/lib/data-os/client-reader";
 import {publicImport,publicSummary} from "@/lib/data-os/import-receipt-projection";
 import {
   SIGNAL_ACQUISITION_IMPORT_CONTRACT_VERSION,
@@ -27,6 +28,7 @@ export async function GET(
   const { workspaceId } = await context.params;
   const loaded = await loadSignalWorkspaceContextForImport(workspaceId);
   if ("response" in loaded) return loaded.response;
+  if (new URL(request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
   const params = new URL(request.url).searchParams;
   const sourceKey = params.get("source_key");
   const requestedSlotKey = params.get("slot_key");
@@ -42,13 +44,13 @@ export async function GET(
       workspaceId: loaded.workspace.id,sourceId: source?.id ?? null,slotKey,
       ...parseWorkspaceImportHistoryPageV1(params)
     });
-    return Response.json({
+    return Response.json(clientFields("GET acquisition-plan/imports", {
       contract_version: WORKSPACE_ASYNC_IMPORT_CONTRACT_VERSION,
       acquisition_contract_version: SIGNAL_ACQUISITION_IMPORT_CONTRACT_VERSION,
       source_key: source?.source_key ?? null,slot_key: slotKey,
       next_cursor:history.next_cursor,summary:publicSummary(history.summary,loaded.session.appUser),
       imports:history.imports.map(item=>publicImport(item,loaded.session.appUser))
-    },{ headers: PRIVATE_HEADERS });
+    }, teamReader(request, loaded.session.appUser, loaded.workspace.id)),{ headers: PRIVATE_HEADERS });
   } catch (error) {
     if (error instanceof WorkspaceAsyncImportError) return operatorError(error.code,error.status);
     return operatorError("import_history_unavailable",503);
@@ -62,6 +64,7 @@ export async function POST(
   const { workspaceId } = await context.params;
   const loaded = await loadSignalWorkspaceContextForImport(workspaceId);
   if ("response" in loaded) return loaded.response;
+  if (new URL(request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
   const idempotencyKey = request.headers.get("Idempotency-Key")?.trim() ?? "";
   if (idempotencyKey.length<8 || idempotencyKey.length>500) {
     return operatorError("idempotency_key_required",400);
@@ -93,7 +96,7 @@ export async function POST(
       }
     });
     const url = new URL(request.url);
-    return Response.json({
+    return Response.json(clientFields("POST acquisition-plan/imports", {
       contract_version: WORKSPACE_ASYNC_IMPORT_CONTRACT_VERSION,
       acquisition_contract_version: SIGNAL_ACQUISITION_IMPORT_CONTRACT_VERSION,
       source_key: input.source_key,
@@ -110,7 +113,7 @@ export async function POST(
       } : null,
       polling_url: `${url.pathname}/${created.batch.id}`,
       replayed: created.replayed
-    },{ status: 202,headers: PRIVATE_HEADERS });
+    }, teamReader(request, loaded.session.appUser, loaded.workspace.id)),{ status: 202,headers: PRIVATE_HEADERS });
   } catch (error) {
     if (error instanceof WorkspaceAsyncImportError) return operatorError(error.code,error.status);
     if (error instanceof WorkspaceImportStorageError) return operatorError(error.code,503);

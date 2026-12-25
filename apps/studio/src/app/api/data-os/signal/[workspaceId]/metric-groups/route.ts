@@ -28,7 +28,7 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
     const etagSeed = `${payload.filters_hash}:${JSON.stringify(payload.groups)}`;
     return signalJsonResponse(request, servingScope
       ? { ...payload, serving_scope: servingScope }
-      : payload, {
+      : payload, { contract: "GET metric-groups",
       team: loaded.isInternalUser,
       etagSeed: signalModuleServingEtagSeedV1(etagSeed, servingScope),
       state: payload.state

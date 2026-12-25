@@ -2786,7 +2786,7 @@ export function SentimentDonut({
       ...buckets.map((bucket) => bucket.key),
       ...previousBuckets.map((bucket) => bucket.key)
     ]));
-    return keys.map((key) => {
+    const slices = keys.map((key) => {
       const current = currentByKey.get(key);
       const previous = previousByKey.get(key);
       const count = current?.sample_size ?? 0;
@@ -2800,7 +2800,14 @@ export function SentimentDonut({
         color: sentimentColor(key)
       };
     });
-  }, [buckets, previousBuckets, t]);
+    const count = Math.max(0, total - slices.reduce((sum, item) => sum + item.count, 0));
+    const previousCount = Math.max(0, (previousTotal ?? 0) - slices.reduce((sum, item) => sum + item.previousCount, 0));
+    if (count || (hasComparison && previousCount)) {
+      slices.push({ key: "unclear", label: t("sentiment.unclear"), count, previousCount,
+        delta: previousTotal === null ? null : comparisonDelta(count, previousCount), color: sentimentColor("unclear") });
+    }
+    return slices;
+  }, [buckets, previousBuckets, t, total, previousTotal, hasComparison]);
   const labelled = items.reduce((sum, item) => sum + item.count, 0);
   const activeKey = hoveredKey ?? selectedKey;
   const activeItem = items.find((item) => item.key === activeKey);

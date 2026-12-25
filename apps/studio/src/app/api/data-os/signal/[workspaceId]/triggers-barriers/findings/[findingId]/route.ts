@@ -18,6 +18,7 @@ export async function GET(
   const { workspaceId, findingId } = await context.params;
   const loaded = await loadSignalWorkspaceContext(workspaceId, request);
   if ("response" in loaded) return loaded.response;
+  if (new URL(request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
   try {
     const searchParams = new URL(request.url).searchParams;
     const legacyStudy = searchParams.get("study")?.trim();
@@ -36,7 +37,7 @@ export async function GET(
       dateTo: searchParams.get("end")
     });
     if (!payload) return notAvailable("finding");
-    return signalJsonResponse(request, payload, {
+    return signalJsonResponse(request, payload, { contract: "GET triggers-barriers/findings/[findingId]",
       team: loaded.isInternalUser,
       etagSeed: JSON.stringify([
         cut.analysis_id,

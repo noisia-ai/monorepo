@@ -1,3 +1,4 @@
+import { teamReader } from "@/lib/data-os/client-reader";
 import { signalReaderResponse } from "@/lib/data-os/signal-reader-payload";
 import { z } from "zod";
 import { pool } from "@/lib/db";
@@ -20,6 +21,7 @@ export async function POST(req: Request, context: { params: Promise<{ workspaceI
   const { workspaceId, studyId } = await context.params;
   const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
   if ("response" in loaded) return loaded.response;
+  if (new URL(req.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
   const unavailable = () => topicResponse({ error: "study_unavailable" }, 404);
   const {
     workspace,
@@ -40,13 +42,13 @@ export async function POST(req: Request, context: { params: Promise<{ workspaceI
         actor: appUser.id,
         brand: workspace.subject.id,
         organization: workspace.organizationId,
-        team: readsWholeListeningSetup(appUser),
+        team: readsWholeListeningSetup(appUser) && teamReader(req, appUser, workspaceId),
       },
       token,
       link,
       studyId,
     );
-    return signalReaderResponse(req, loaded, { items });
+    return signalReaderResponse(req, loaded, "POST studies/[studyId]/drill", { items });
   } catch {
     return unavailable();
   }

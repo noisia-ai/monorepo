@@ -1,3 +1,4 @@
+import { previewRequested } from "@/lib/navigation/listening-preview";
 import { operationResponse } from "@/lib/api/operation-view";
 import { appSessionAudience } from "@/lib/navigation/app-navigation";
 import {z} from 'zod';
@@ -16,6 +17,8 @@ function errorResponse(error:unknown){
 export async function GET(_request:Request,context:Context){
  const loaded=await loadSignalWorkspaceContextForTopics((await context.params).workspaceId);
  if('response' in loaded)return loaded.response;
+  if (previewRequested(_request, (await context.params).workspaceId)) return Response.json({ error: "forbidden" }, { status: 403 });
+  if (new URL(_request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
   if (appSessionAudience(loaded.session.appUser) !== "team") return Response.json({ error: "membership_forbidden" }, { status: 403, headers });
  try{return operationResponse(await loadMembershipConfigurationForActorV1({workspace_id:loaded.workspace.id,actor_user_id:loaded.session.appUser.id}));}
  catch(error){return errorResponse(error);}
@@ -23,6 +26,8 @@ export async function GET(_request:Request,context:Context){
 export async function PATCH(request:Request,context:Context){
  const loaded=await loadSignalWorkspaceContextForTopics((await context.params).workspaceId);
  if('response' in loaded)return loaded.response;
+  if (previewRequested(request, (await context.params).workspaceId)) return Response.json({ error: "forbidden" }, { status: 403 });
+  if (new URL(request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
   if (appSessionAudience(loaded.session.appUser) !== "team") return Response.json({ error: "membership_forbidden" }, { status: 403, headers });
  const body=schema.safeParse(await request.json().catch(()=>null));
  if(!body.success)return Response.json({error:'membership_configuration_invalid'},{status:400,headers});

@@ -1,3 +1,4 @@
+import { validReaderView, clientFields } from "@/lib/data-os/client-reader";
 import { operationResponse as topicResponse } from "@/lib/api/operation-view";
 import { previewRequested } from "@/lib/navigation/listening-preview";
 import { settleListeningDeliveryV1, estimateSignalListeningV1, getSignalListeningStateV1, requestSignalListeningV1, saveSignalListeningQuestionsV1 } from "@noisia/db";
@@ -25,16 +26,16 @@ async function access(context: Context) {
 export async function GET(request: Request, context: Context) {
   const resolved = await access(context);
   if ("response" in resolved) return resolved.response;
+  if (!validReaderView(request, "listening")) return Response.json({ error: "invalid_view" }, { status: 422 });
   const whole = resolved.whole && !previewRequested(request, resolved.access.workspace_id);
   const view = new URL(request.url).searchParams.get("view");
-  if (view !== null && view !== "estimate") return topicResponse({ error: "listening_request_invalid" }, 422);
   // What a pass would cost is the team's to see.
   if (view === "estimate" && !whole) return topicResponse({ error: "listening_forbidden" }, 403);
   try {
     if (view === "estimate") return topicResponse(await estimateSignalListeningV1(resolved.access));
     const state = await getSignalListeningStateV1(resolved.access);
     // A person of the client is sent what their screen paints, not the setup behind it.
-    return topicResponse(whole ? state : clientListeningStateV1(state));
+    return topicResponse(clientFields("GET listening", whole ? state : clientListeningStateV1(state), whole));
   } catch (error) { return topicError(error, "listening_unavailable"); }
 }
 
@@ -42,6 +43,8 @@ export async function GET(request: Request, context: Context) {
 export async function PUT(request: Request, context: Context) {
   const resolved = await access(context);
   if ("response" in resolved) return resolved.response;
+  if (previewRequested(request, (await context.params).workspaceId)) return Response.json({ error: "forbidden" }, { status: 403 });
+  if (new URL(request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
   if (!resolved.whole) return topicResponse({ error: "listening_forbidden" }, 403);
   try {
     const input = listeningSaveInputSchemaV1.parse(await request.json());
@@ -53,6 +56,8 @@ export async function PUT(request: Request, context: Context) {
 export async function POST(request: Request, context: Context) {
   const resolved = await access(context);
   if ("response" in resolved) return resolved.response;
+  if (previewRequested(request, (await context.params).workspaceId)) return Response.json({ error: "forbidden" }, { status: 403 });
+  if (new URL(request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
   if (!resolved.whole) return topicResponse({ error: "listening_forbidden" }, 403);
   try {
     const body=await request.json();

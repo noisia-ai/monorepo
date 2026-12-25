@@ -1,3 +1,5 @@
+import { readerViews, validReaderView, teamReader } from "@/lib/data-os/client-reader";
+import { operationView } from "@/lib/api/operation-view";
 import { signalReaderResponse } from "@/lib/data-os/signal-reader-payload";
 import { loadSignalWorkspaceContextForTopics } from "../topics/_lib";
 import {
@@ -49,7 +51,7 @@ async function getServingFacets(
     return signalJsonResponse(
       request,
       servingScope ? { ...payload, serving_scope: servingScope } : payload,
-      {
+      { contract: "GET facets",
         team: loaded.isInternalUser,
         etagSeed: signalModuleServingEtagSeedV1(etagSeed, servingScope),
         state: "fresh",
@@ -90,12 +92,17 @@ export async function GET(
   request: Request,
   context: { params: Promise<{ workspaceId: string }> },
 ) {
-  if (!["labeling", "mentions"].includes(new URL(request.url).searchParams.get("view") ?? ""))
+  const views = new URL(request.url).searchParams.getAll("view");
+  if (!readerViews.facets.some(value => value === views[0]))
     return getServingFacets(request, context);
   const loaded = await loadSignalWorkspaceContextForTopics(
     (await context.params).workspaceId,
   );
   if ("response" in loaded) return loaded.response;
+  if (!validReaderView(request, "facets"))
+    return Response.json({ error: "facets_filter_invalid" }, { status: 400, headers });
+  if (!teamReader(request, loaded.session.appUser, loaded.workspace.id))
+    return Response.json({ error: "facets_forbidden" }, { status: 403, headers });
   try {
     const query = new URL(request.url).searchParams;
     if (query.get("view") === "mentions") {
@@ -103,15 +110,22 @@ export async function GET(
         value:z.string().max(200).optional(),root_id:z.string().uuid().optional(),cursor:z.string().uuid().optional(),limit:z.coerce.number().int().min(1).max(100).optional()
       }).safeParse(Object.fromEntries([...query].filter(([key]) => key !== "view")));
       if (!parsed.success) return Response.json({error:"facets_filter_invalid"},{status:400,headers});
-      return signalReaderResponse(request, loaded, await loadMentionFacetBrowserForActorV1({workspace_id:loaded.workspace.id,
-        actor_user_id:loaded.session.appUser.id,...parsed.data}, request.signal));
+      return Response.json(await loadMentionFacetBrowserForActorV1({workspace_id:loaded.workspace.id,
+        actor_user_id:loaded.session.appUser.id,...parsed.data}, request.signal), { headers });
     }
     const status = await loadMentionFacetsStatusForActorV1({
         workspace_id: loaded.workspace.id,
         actor_user_id: loaded.session.appUser.id,
       }, request.signal);
     const availability = await loadMentionFacetsAvailabilityV1(loaded.workspace.id);
-    return signalReaderResponse(request, loaded, {...status, ...availability});
+    const { latest } = status;
+    return Response.json({
+      contract_version: status.contract_version, counts: status.counts, pending: status.pending,
+      entity_context_digest: status.entity_context_digest, stale_count: status.stale_count,
+      affected_mode: status.affected_mode, enabled: availability.enabled, provider_available: availability.provider_available,
+      latest: latest && { id: latest.id, status: latest.status, counts: latest.counts,
+        waiting_full_confirmation: latest.waiting_full_confirmation, error_code: latest.error_code }
+    }, { headers });
   } catch (error) { return errorResponse(error); }
 }
 export async function POST(
@@ -122,6 +136,7 @@ export async function POST(
     (await context.params).workspaceId,
   );
   if ("response" in loaded) return loaded.response;
+  if (new URL(request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
   const raw = await request.json().catch(() => null);
   const confirmation = z
     .object({
@@ -132,13 +147,12 @@ export async function POST(
     .safeParse(raw);
   if (confirmation.success) {
     try {
-      return signalReaderResponse(request, loaded,
-        await confirmMentionFacetsForActorV1({
+      return signalReaderResponse(request, loaded, "POST facets", operationView(await confirmMentionFacetsForActorV1({
           workspace_id: loaded.workspace.id,
           actor_user_id: loaded.session.appUser.id,
           run_id: confirmation.data.confirm_run_id,
           entity_context_digest: confirmation.data.entity_context_digest,
-        })
+        }))
       );
     } catch (error) {
       return errorResponse(error);
@@ -151,12 +165,11 @@ export async function POST(
       { status: 400, headers },
     );
   try {
-    return signalReaderResponse(request, loaded,
-      await requestMentionFacetsForActorV1({
+    return signalReaderResponse(request, loaded, "POST facets", operationView(await requestMentionFacetsForActorV1({
         workspace_id: loaded.workspace.id,
         actor_user_id: loaded.session.appUser.id,
         ...body.data,
-      }),
+      })),
       202
     );
   } catch (error) {
@@ -167,11 +180,12 @@ export async function POST(
 export async function PATCH(request: Request, context: {params:Promise<{workspaceId:string}>}) {
   const loaded = await loadSignalWorkspaceContextForTopics((await context.params).workspaceId);
   if ("response" in loaded) return loaded.response;
+  if (new URL(request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
   const body = z.object({overrides:z.array(z.object({root_id:z.string().uuid(),
     dimension:z.enum(["entities","unrelated_reason","voice","act","spam_or_bot","language","asunto"]),value:z.unknown()}).strict()).min(1).max(500)}).strict()
     .safeParse(await request.json().catch(()=>null));
   if (!body.success) return Response.json({error:"facets_override_invalid"},{status:400,headers});
-  try { return signalReaderResponse(request, loaded, await overrideMentionFacetsForActorV1({workspace_id:loaded.workspace.id,
+  try { return signalReaderResponse(request, loaded, "PATCH facets", await overrideMentionFacetsForActorV1({workspace_id:loaded.workspace.id,
     actor_user_id:loaded.session.appUser.id,overrides:body.data.overrides.map(p=>({...p,value:p.value}))})); }
   catch(error) {
     const code = error instanceof Error ? error.message : "";

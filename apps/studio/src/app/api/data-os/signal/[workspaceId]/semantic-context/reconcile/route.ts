@@ -1,3 +1,5 @@
+import { previewRequested } from "@/lib/navigation/listening-preview";
+import { clientFields } from "@/lib/data-os/client-reader";
 import {
   SIGNAL_SEMANTIC_CONTEXT_RECONCILIATION_REASONS,
   type SignalSemanticContextReconciliationReasonV1
@@ -46,6 +48,8 @@ export async function POST(request: Request,
   // make the client branch below unreachable.
   const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
   if ("response" in loaded) return loaded.response;
+  if (previewRequested(request, (await context.params).workspaceId)) return Response.json({ error: "forbidden" }, { status: 403 });
+  if (new URL(request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
   const idempotencyKey = requireIdempotencyKey(request);
   if (!idempotencyKey) return semanticContextResponse({ error: "idempotency_key_required",
     message: "Idempotency-Key is required." }, 400);
@@ -89,11 +93,11 @@ export async function POST(request: Request,
   try {
     if (loaded.session.appUser.userType === "client") {
       if (reason === "terminal_provider_run") return semanticContextResponse({ error: "forbidden" }, 403);
-      return semanticContextResponse(await reconcileClientBrandContextForWorkspaceV1({
+      return semanticContextResponse(clientFields("POST semantic-context/reconcile", await reconcileClientBrandContextForWorkspaceV1({
         workspaceId,
         actor: loaded.session.appUser,
         idempotencyKey
-      }));
+      })));
     }
     if (reason !== "terminal_provider_run") {
       if (loaded.workspace.subject.type !== "brand") {

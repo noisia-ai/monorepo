@@ -205,6 +205,7 @@ for(const locale of ["es-MX","en-US"]) test(locale+" map detail does not publish
   const stats={total:615,shareOfMap:615/1710,daily:[],platforms:[]};
   let team=false;
   const deps:Record<string,unknown>={
+    "@/lib/data-os/client-reader":await import("./client-reader"),
     "@noisia/db/signal-listening-display":{readSignalTopicDetailStatsV1:async()=>stats},
     "@/lib/data-os/signal-listening-api":{isSignalListeningEnabled:()=>true,signalListeningAttributesV1:()=>({})},
     "@/lib/data-os/signal-consumer-signal-reader":{readsConsumerSignalV1:()=>team},

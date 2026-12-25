@@ -85,3 +85,14 @@ test("malformed progress never enables the paid start control", () => {
   assert.equal(validDefinedInterestDecisionStatusV1({ ...status("ready"),
     technical_error_code: 7 }), false);
 });
+
+test("a client phase needs no operational counters and never renders zero progress", () => {
+  const row = { phase: "materializing", status: "completed" };
+  assert.ok(validDefinedInterestDecisionStatusV1(row));
+  const view = definedInterestDecisionViewV1(row, false, false, null);
+  assert.equal(view.showProgress, false);
+  assert.equal(view.shouldPoll, true);
+  assert.equal(view.phase, "materializing");
+  assert.equal(definedInterestDecisionViewV1({ ...row, phase: "complete" }, false, false, null).shouldPoll, false);
+  assert.equal(validDefinedInterestDecisionStatusV1({ ...row, phase: "not_started" }), false);
+});

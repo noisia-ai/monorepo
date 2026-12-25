@@ -1,3 +1,4 @@
+import { teamReader, clientFields } from "@/lib/data-os/client-reader";
 import {publicImport,teamReceipt} from "@/lib/data-os/import-receipt-projection";
 import { SIGNAL_ACQUISITION_IMPORT_CONTRACT_VERSION } from "@noisia/query-engine";
 
@@ -22,17 +23,18 @@ export async function GET(
   const { workspaceId,importBatchId } = await context.params;
   const loaded = await loadSignalWorkspaceContextForImport(workspaceId);
   if ("response" in loaded) return loaded.response;
+  if (new URL(_request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
   const source = await resolveWorkspaceImportConnectorV1(loaded.workspace.id,importBatchId);
   if (!source) return operatorError("not_found",404);
   const item = await loadWorkspaceImportV1({
     workspaceId: loaded.workspace.id,sourceId: source.id,importBatchId
   });
   if (!item) return operatorError("not_found",404);
-  return Response.json({
+  return Response.json(clientFields("GET acquisition-plan/imports/[importBatchId]", {
     contract_version: WORKSPACE_ASYNC_IMPORT_CONTRACT_VERSION,
     acquisition_contract_version: SIGNAL_ACQUISITION_IMPORT_CONTRACT_VERSION,
     source_key: source.source_key,import: publicImport(item,loaded.session.appUser)
-  },{ headers: PRIVATE_HEADERS });
+  }, teamReader(_request, loaded.session.appUser, loaded.workspace.id)),{ headers: PRIVATE_HEADERS });
 }
 
 export async function POST(
@@ -42,6 +44,7 @@ export async function POST(
   const { workspaceId,importBatchId } = await context.params;
   const loaded = await loadSignalWorkspaceContextForImport(workspaceId);
   if ("response" in loaded) return loaded.response;
+  if (new URL(request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
   const source = await resolveWorkspaceImportConnectorV1(loaded.workspace.id,importBatchId);
   if (!source) return operatorError("not_found",404);
   const idempotencyKey = request.headers.get("Idempotency-Key")?.trim() ?? "";
@@ -72,12 +75,12 @@ export async function POST(
     }
     const targetId = String(result.batch.id);
     const base = new URL(request.url).pathname.slice(0,-importBatchId.length);
-    return Response.json({
+    return Response.json(clientFields("POST acquisition-plan/imports/[importBatchId]", {
       contract_version: WORKSPACE_ASYNC_IMPORT_CONTRACT_VERSION,
       acquisition_contract_version: SIGNAL_ACQUISITION_IMPORT_CONTRACT_VERSION,
       source_key: source.source_key,import: publicImport(result.batch,loaded.session.appUser),
       ...(teamReceipt(loaded.session.appUser)?{job_id:result.jobId??null}:{}),polling_url: `${base}${targetId}`,replayed: result.replayed
-    },{ status: body.action==="fail-upload" ? 200 : 202,headers: PRIVATE_HEADERS });
+    }, teamReader(request, loaded.session.appUser, loaded.workspace.id)),{ status: body.action==="fail-upload" ? 200 : 202,headers: PRIVATE_HEADERS });
   } catch (error) {
     if (error instanceof WorkspaceAsyncImportError) return operatorError(error.code,error.status);
     return operatorError("queue_unavailable",503);

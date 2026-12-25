@@ -1,3 +1,5 @@
+import { previewRequested } from "@/lib/navigation/listening-preview";
+import { clientFields } from "@/lib/data-os/client-reader";
 import { publishedStudyRows } from "@noisia/db/study-revisions";
 import { teamStudyRead } from "@/lib/data-os/study-visibility";
 import { availableStudies } from "@noisia/db/study-revisions";
@@ -32,6 +34,7 @@ async function access(context: Context) {
 export async function GET(request: Request, context: Context) {
   const resolved = await access(context);
   if ("response" in resolved) return resolved.response;
+  if (new URL(request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
   try {
     const team = teamStudyRead(request, resolved.access.workspace_id, resolved.team);
     const result = await readSignalStudiesV1({...resolved.access,include_language:team});
@@ -39,7 +42,7 @@ export async function GET(request: Request, context: Context) {
       result.studies = await publishedStudyRows(pool, {
         workspace: resolved.access.workspace_id, organization: resolved.organization, brand: resolved.brandId,
       }, result.studies);
-      return topicResponse(finishedStudiesForClient(result.studies));
+      return topicResponse(clientFields("GET studies", finishedStudiesForClient(result.studies)));
     }
     // `latest` tells the page to keep reading while a study is still working.
     let book_quote = null;
@@ -63,6 +66,8 @@ export async function GET(request: Request, context: Context) {
 export async function POST(request: Request, context: Context) {
   const resolved = await access(context);
   if ("response" in resolved) return resolved.response;
+  if (previewRequested(request, (await context.params).workspaceId)) return Response.json({ error: "forbidden" }, { status: 403 });
+  if (new URL(request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
   if (!resolved.team) return topicResponse({ error: "studies_forbidden" }, 403);
   try {
     const { engagement, ...input } = studyCreateInputSchemaV1.parse(await request.json());

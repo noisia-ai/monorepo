@@ -395,11 +395,12 @@ function LegacySignalV2TopicsNarratives({
   );
   const sentimentOption = useMemo(
     () => buildSentimentOption(detail, {
+      unclear: common("sentiment.unclear"),
       negative: t("sentiment.negative"),
       neutral: t("sentiment.neutral"),
       positive: t("sentiment.positive")
     }),
-    [detail, t]
+    [detail, t, common]
   );
   const conversationMapOption = useMemo(
     () => buildConversationMapOption(section.terms, selectedTermKey, locale, {
@@ -923,11 +924,13 @@ function LegacySignalV2TopicsNarratives({
                     />
                     <SignalTopicSentimentLegend
                       counts={{
+                        unclear: formatUnclear(detail, locale),
                         positive: formatNumber(detail.sentiment.positive_mentions, locale),
                         neutral: formatNumber(detail.sentiment.neutral_mentions, locale),
                         negative: formatNumber(detail.sentiment.negative_mentions, locale)
                       }}
                       labels={{
+                        unclear: common("sentiment.unclear"),
                         positive: t("sentiment.positive"),
                         neutral: t("sentiment.neutral"),
                         negative: t("sentiment.negative")
@@ -1220,9 +1223,15 @@ function buildTrendOption(
   })), seriesName);
 }
 
+function formatUnclear(detail: SignalTaxonomyTermDetailV1, locale: string) {
+  const { positive_mentions, neutral_mentions, negative_mentions } = detail.sentiment;
+  const gap = detail.term.mention_count - positive_mentions - neutral_mentions - negative_mentions;
+  return gap > 0 ? formatNumber(gap, locale) : undefined;
+}
+
 function buildSentimentOption(
   detail: SignalTaxonomyTermDetailV1 | null,
-  labels: { negative: string; neutral: string; positive: string }
+  labels: { negative: string; neutral: string; positive: string; unclear: string }
 ): EChartsCoreOption {
   const sentiment = detail?.sentiment;
   return buildSignalTopicSentimentOption({
