@@ -1,3 +1,4 @@
+import { liveExtension } from "./signal-append-cut";
 import { prepareMassLabelingMapScoresV1, insertMassLabelingMapItemsV1 } from "./signal-mass-labeling-map-sql";
 import { loadMassLabelingPendingInputV1 } from "./signal-mass-labeling-product-estimate";
 import {loadMassLabelingStudyPolicyWithClientV1,massLabelingStudyInterestDigestV1} from "./signal-mass-labeling-study-policy";
@@ -65,7 +66,7 @@ export const MASS_LABELING_MAP_ANALYSIS_STANDS_SQL_V1 = "engine.status='ready' A
 export async function mapCurrent(client: Pick<PoolClient, "query">, workspace: string, mapId: string): Promise<MassLabelingMapV1> {
   const row = (await client.query<MassLabelingMapV1>(`SELECT map.* FROM signal_mass_labeling_maps map
     JOIN signal_corpus_preparation_input_state state ON state.workspace_id=map.workspace_id
-      AND state.input_revision=map.input_revision
+      AND (state.input_revision=map.input_revision OR ${liveExtension("state","map")})
     JOIN signal_corpus_preparation_runs prep ON prep.workspace_id=map.workspace_id AND prep.id=map.preparation_run_id
       AND prep.status='completed' AND (prep.policy_valid_until IS NULL OR prep.policy_valid_until>now())
     JOIN signal_topic_catalog_executions engine ON engine.workspace_id=map.workspace_id AND engine.id=map.source_engine_execution_id
