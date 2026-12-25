@@ -1,3 +1,4 @@
+import { publishedTopicFacts } from "./signal-topic-delta";
 import type { Pool, PoolClient } from "pg";
 import { compileSignalListeningConfigurationV1, SIGNAL_LISTENING_CONSUMER_CUT_V1 } from "@noisia/query-engine";
 import { signalListeningInternalsV1 as shared } from "./signal-listening-configuration";
@@ -94,7 +95,7 @@ async function topics(db: PoolClient, job: ExportJob, mapId: string) {
   if (!cached) await db.query(SIGNAL_LISTENING_VALID_JOIN_SETTING_V1);
   const result = await db.query<{ root_id: string; topics: string[] }>(
     cached
-      ? "SELECT root_id,topic_keys AS topics FROM signal_topic_facts WHERE workspace_id=$1 AND map_id=$2 AND evidence AND metrics"
+      ? `SELECT root_id,topic_keys AS topics FROM ${publishedTopicFacts} AS published WHERE workspace_id=$1 AND map_id=$2 AND evidence AND metrics`
       : `WITH ${edits.EFFECTIVE} SELECT root_id,array_agg(DISTINCT topic_key ORDER BY topic_key) AS topics FROM effective GROUP BY root_id`,
     cached ? [w, mapId] : [w, mapId, map.round_id, map.policy.approval, ...edits.pairs(map.merged)],
   );
