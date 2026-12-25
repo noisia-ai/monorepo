@@ -153,7 +153,8 @@ test("A15 | visibility from the new import to the authorized dashboard",{
               CASE WHEN i<=${n} THEN 'synthetic observation' ELSE 'synthetic addition '||i END,
               '2026-12-02 03:00Z','CA','en','Web' FROM generate_series(${offset+1},${offset+size}) i RETURNING id)
           INSERT INTO signal_mention_import_memberships SELECT '${w}','${id}','${w}',id FROM added;
-          UPDATE signal_corpus_preparation_input_state SET input_revision=${offset?2:1};`);
+          UPDATE signal_corpus_preparation_input_state SET input_revision=${offset?2:1},
+            append_from=1,append_through=${offset?2:1};`);
       }
       async function snapshot(id:string) {
         await q("INSERT INTO signal_corpus_preparation_runs(id,workspace_id,actor_user_id,worker_job_id) VALUES($1,$2,$3,$4)",[id,w,actor,id]);
@@ -166,8 +167,10 @@ test("A15 | visibility from the new import to the authorized dashboard",{
           if(result.done)break;
         }
         assert.equal((await store.finishSignalWorkspaceCorpusPreparationV1({database,lease})).status,"completed");
+        const computed=(await q("SELECT count(*)::int n FROM pg_temp.corpus_preparation_snapshot_roots")).rows[0].n;
         // The wrapper holds the outer transaction for rollback.
         await q("DROP TABLE pg_temp.corpus_preparation_snapshot_sources,pg_temp.corpus_preparation_snapshot_roots");
+        return computed;
       }
       const acceptAnswers=async(map:string,limit:number)=>{
         // Fixed local answers for the same questions, never a provider request.
@@ -215,13 +218,17 @@ test("A15 | visibility from the new import to the authorized dashboard",{
       await load(batch,n,100);
       await q("INSERT INTO signal_root_changes SELECT workspace_id,mention_id,'mention',pg_current_xact_id() FROM signal_mention_import_memberships WHERE import_batch_id=$1",[batch]);
       mark("import");
-      await snapshot(prep);
+      const resolved=await snapshot(prep);
+      console.log("A15 snapshot roots",n,resolved);
+      assert.equal(resolved,100);
       mark("preparation");
       const quote=await quoteSignalWorkspaceEmbeddingsStoreV1({...access,profile});
       assert.equal(quote.preparation_run_id,prep);
       assert.equal(quote.missing_asset_chunks,100);
+      mark("quote");
       const pending=await stageEmbeddingGaps(raw,randomUUID(),quote);
       assert.equal(pending.chunks,100);
+      mark("reservation");
       await q(`INSERT INTO signal_workspace_chunk_embeddings SELECT t.workspace_id,'${profile.config_digest}',
           t.chunks->'chunks'->g.chunk_index->>'sha256',array_fill(1::real,ARRAY[1024])::vector(1024)
           FROM signal_embedding_gaps g JOIN signal_corpus_text_assets t ON t.text_sha256=g.asset_sha256 AND t.workspace_id=g.workspace_id`);
@@ -264,6 +271,20 @@ test("A15 | visibility from the new import to the authorized dashboard",{
       await q("DELETE FROM pg_temp.signal_topic_fact_states");
       await publish();
       assert.deepEqual(await readTopicsDashboard(args),visible);
+      // Repeat the preparation without an append checkpoint, then compare
+      // the complete immutable payload, including rights and attribution.
+      await q("UPDATE pg_temp.signal_corpus_preparation_input_state SET append_from=NULL,append_through=NULL");
+      const control=randomUUID(),cold=performance.now();
+      assert.equal(await snapshot(control),n+100);
+      console.log("A15 full preparation",n,Math.round(performance.now()-cold));
+      const diff=await q(`WITH a AS (SELECT * FROM signal_corpus_preparation_items WHERE run_id=$1),
+          b AS (SELECT * FROM signal_corpus_preparation_items WHERE run_id=$2)
+        SELECT FROM a FULL JOIN b USING(root_id) WHERE
+          (a.workspace_id,a.asset_sha256,a.chunk_policy_version,a.disposition,a.root_metadata,a.provenance,a.semantic_eligible,a.fingerprint)
+          IS DISTINCT FROM
+          (b.workspace_id,b.asset_sha256,b.chunk_policy_version,b.disposition,b.root_metadata,b.provenance,b.semantic_eligible,b.fingerprint)
+        LIMIT 1`,[prep,control]);
+      assert.equal(diff.rowCount,0);
       await q("ROLLBACK");
     }
   } finally {await q("ROLLBACK");raw.release();await pool.end();}

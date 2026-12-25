@@ -1,3 +1,4 @@
+import {preparationAppend} from "./signal-preparation-append";
 import { appendOnlyCut } from "./signal-embedding-gaps";
 import type { Pool, PoolClient } from "pg";
 import { createHash, randomUUID } from "node:crypto";
@@ -428,6 +429,9 @@ export async function snapshotSignalWorkspaceCorpusPreparationV1(args:{database:
         'sha256:'||encode(sha256(convert_to(evidence::text,'UTF8')),'hex');
       ANALYZE corpus_preparation_snapshot_sources`);
     const chunkLimit=await readSignalWorkspaceCorpusChunkLimitV1(client,run.workspace_id,true);
+    const previous=(await client.query<{id:string}>(`SELECT id FROM signal_corpus_preparation_runs WHERE workspace_id=$1::uuid
+      AND status='completed' ORDER BY completed_at DESC,id DESC LIMIT 1`,[run.workspace_id])).rows[0]?.id??null;
+    const append=await preparationAppend(client,run.workspace_id,run.id,previous,chunkLimit,readiness.projection.linked_roots);
     await client.query(`CREATE TEMP TABLE corpus_preparation_snapshot_roots ON COMMIT DROP AS
       WITH paths AS (
         SELECT origin.canonical_mention_id root_id,membership.import_batch_id,membership.data_source_id,
@@ -439,6 +443,7 @@ export async function snapshotSignalWorkspaceCorpusPreparationV1(args:{database:
         JOIN LATERAL (SELECT id,workspace_id,canonical_mention_id FROM mentions
           WHERE id=membership.mention_id OFFSET 0) origin ON origin.workspace_id=$1::uuid
         WHERE membership.workspace_id=$1::uuid
+          ${append?"AND membership.import_batch_id=ANY($3::uuid[])":""}
         GROUP BY origin.canonical_mention_id,membership.import_batch_id,membership.data_source_id
       ), keys AS (
         SELECT root_id,import_batch_id,data_source_id,bool_or(has_path) has_path,bool_or(authorized) authorized,
@@ -474,12 +479,10 @@ export async function snapshotSignalWorkspaceCorpusPreparationV1(args:{database:
         text_clean,published_at,language,country,platform,url FROM mentions WHERE id=roots.root_id OFFSET 0) root
         ON root.workspace_id=$1::uuid AND root.id=root.canonical_mention_id
       CROSS JOIN LATERAL (SELECT ${SIGNAL_CORPUS_KEPT_TEXT_SQL_V1("root.text_clean")} text) kept`,
-      [run.workspace_id,chunkLimit]);
+      [run.workspace_id,chunkLimit,...(append?[append.batches]:[])]);
     await client.query(`INSERT INTO signal_corpus_text_assets(workspace_id,text_sha256,chunk_policy_version,full_text)
       SELECT DISTINCT $1::uuid,asset_sha256,$2,full_text FROM corpus_preparation_snapshot_roots
       WHERE asset_sha256 IS NOT NULL ON CONFLICT(workspace_id,text_sha256,chunk_policy_version) DO NOTHING`,[run.workspace_id,SIGNAL_CORPUS_CHUNK_POLICY_V1]);
-    const previous=(await client.query<{id:string}>(`SELECT id FROM signal_corpus_preparation_runs WHERE workspace_id=$1::uuid
-      AND status='completed' ORDER BY completed_at DESC,id DESC LIMIT 1`,[run.workspace_id])).rows[0]?.id??null;
     await client.query(`INSERT INTO signal_corpus_preparation_items(workspace_id,run_id,root_id,asset_sha256,
       chunk_policy_version,disposition,root_metadata,provenance,semantic_eligible,fingerprint)
       SELECT $1::uuid,$2::uuid,r.root_id,r.asset_sha256,$3,r.disposition,r.root_metadata,r.provenance,r.semantic_eligible,
@@ -490,6 +493,13 @@ export async function snapshotSignalWorkspaceCorpusPreparationV1(args:{database:
           'asset',r.asset_sha256,'disposition',r.disposition,'semantic',r.semantic_eligible)::text,'UTF8')),'hex') END
       FROM corpus_preparation_snapshot_roots r LEFT JOIN signal_corpus_preparation_items old
         ON old.workspace_id=$1 AND old.run_id=$4 AND old.root_id=r.root_id`,[run.workspace_id,run.id,SIGNAL_CORPUS_CHUNK_POLICY_V1,previous]);
+    if(append){
+      const copied=await client.query(`INSERT INTO signal_corpus_preparation_items(workspace_id,run_id,root_id,asset_sha256,
+          chunk_policy_version,disposition,root_metadata,provenance,semantic_eligible,fingerprint)
+        SELECT workspace_id,$2,root_id,asset_sha256,chunk_policy_version,disposition,root_metadata,provenance,semantic_eligible,fingerprint
+        FROM signal_corpus_preparation_items WHERE workspace_id=$1 AND run_id=$3`,[run.workspace_id,run.id,previous]);
+      if(copied.rowCount!==append.total)return fail("corpus_preparation_source_incomplete",422);
+    }
     // A new run/workspace is absent from old statistics. Refresh only the derived
     // lookup columns once after materialization, never full text, JSONB, or each page.
     await client.query("ANALYZE signal_corpus_text_assets (workspace_id,text_sha256,chunk_policy_version)");
@@ -502,7 +512,8 @@ export async function snapshotSignalWorkspaceCorpusPreparationV1(args:{database:
       count(*) FILTER(WHERE disposition='missing_text')::text missing_text_roots
       FROM signal_corpus_preparation_items WHERE run_id=$1::uuid`,[run.id])).rows[0]!;
     if(Number(counted.total_roots)!==readiness.projection.linked_roots)return fail("corpus_preparation_source_incomplete",422);
-    const delta=(await client.query<Record<string,string>>(`WITH compared AS (
+    const delta=append?{reused_roots:append.total,new_roots:Number(counted.total_roots)-append.total,
+      changed_roots:0,removed_roots:0}:(await client.query<Record<string,string>>(`WITH compared AS (
       SELECT root_id,bool_or(is_current) current,bool_or(NOT is_current) previous,count(DISTINCT fingerprint) versions
       FROM (SELECT root_id,fingerprint,true is_current FROM signal_corpus_preparation_items WHERE run_id=$1::uuid
         UNION ALL SELECT root_id,fingerprint,false FROM signal_corpus_preparation_items WHERE run_id=$2::uuid) items GROUP BY root_id

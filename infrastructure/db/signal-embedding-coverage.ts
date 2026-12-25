@@ -46,8 +46,13 @@ export const embeddingAssets = (profile:string) => `
     ) item
     WHERE NOT EXISTS (SELECT FROM signal_corpus_preparation_items old WHERE old.run_id=prior.id
         AND old.workspace_id=prior.workspace_id AND old.root_id=r.root_id OFFSET 0)
-      AND NOT EXISTS (SELECT FROM signal_corpus_preparation_items old WHERE old.run_id=prior.id
-        AND old.workspace_id=prior.workspace_id AND old.disposition='eligible' AND old.asset_sha256=item.asset_sha256 OFFSET 0)
+      -- On a corpus with one highly repeated text, an equality test
+      -- predicts almost every row matches. Seek the first key >= this
+      -- hash instead. A miss must not read the whole parent.
+      AND item.asset_sha256 IS DISTINCT FROM (
+        SELECT old.asset_sha256 FROM signal_corpus_preparation_items old WHERE old.run_id=prior.id
+          AND old.workspace_id=prior.workspace_id AND old.disposition='eligible' AND old.asset_sha256>=item.asset_sha256
+        ORDER BY old.asset_sha256 LIMIT 1)
     LIMIT 4097
   ), covered AS MATERIALIZED (
     SELECT * FROM prior WHERE added=(SELECT count(*) FROM incoming)

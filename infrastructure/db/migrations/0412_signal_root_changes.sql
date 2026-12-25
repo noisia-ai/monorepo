@@ -12,6 +12,8 @@ CREATE TABLE IF NOT EXISTS public.signal_root_changes (
 CREATE INDEX IF NOT EXISTS signal_root_changes_since ON public.signal_root_changes(workspace_id,kind,writing_xid,root_id);
 ALTER TABLE public.signal_root_changes ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.signal_root_changes FROM PUBLIC;
+ALTER TABLE public.signal_corpus_preparation_runs ADD COLUMN IF NOT EXISTS manifest_snapshot pg_snapshot,
+  ADD COLUMN IF NOT EXISTS manifest_chunk_limit integer;
 -- Set defaults separately. Old coverage receipts must have no proof.
 ALTER TABLE public.signal_listening_runs ADD COLUMN IF NOT EXISTS input_snapshot pg_snapshot;
 ALTER TABLE public.signal_listening_runs ALTER COLUMN input_snapshot SET DEFAULT pg_current_snapshot();
