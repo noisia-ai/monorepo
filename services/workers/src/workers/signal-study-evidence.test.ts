@@ -68,3 +68,27 @@ test("all declared markets plus the five largest have independent three-quote po
   assert.deepEqual(result.CO, []);
   assert.deepEqual(countryQuotes(pool.reverse(), markets), Object.entries(result));
 });
+
+test("the brief language and market come before engagement, including country quotes and marked fallback", () => {
+  const samples = [
+    ["en", "MX", 500], ["es", "CO", 400], ["es-MX", "MX", 4], ["es", "MX", 1]
+  ] as const;
+  const pool = samples.map(([language,country,engagement], i) =>
+    candidate({ language, country, engagement, root_id: String(i), text: source.text + " Sample " + i })!);
+  const preferences = { language: "es-MX" as const, countries: ["MX"] };
+  const ranked = selectQuotes(pool, 4, preferences);
+  assert.deepEqual(ranked.map(item => item.engagement), [4,1,400,500]);
+  assert.equal(ranked[3]!.language_fallback, true);
+  assert.equal(ranked[0]!.language_fallback, undefined);
+  assert.deepEqual(selectQuotes(pool, 2, preferences).map(item => item.engagement), [4,1]);
+  assert.deepEqual(countryQuotes(pool, ["MX"], preferences)[0]![1].map(item => item.engagement), [4,1,500]);
+  assert.deepEqual(selectQuotes(pool, 2).map(item => item.engagement), [500,400]);
+});
+
+test("a minority direction cannot displace a full set of quotes in the brief language", () => {
+  const spanish = Array.from({length:12}, (_,i) => candidate({language:"es",root_id:"es"+i,text:source.text+" ejemplo "+i})!);
+  const pool = [...spanish, candidate({language:"en", engagement:999}, "barrier")!];
+  const selected = selectQuotes(pool, 12, {language:"es-MX",countries:["MX"]});
+  assert.equal(selected.length,12);
+  assert.ok(selected.every(q => q.language==="es"));
+});

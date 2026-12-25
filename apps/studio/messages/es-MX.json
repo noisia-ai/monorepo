@@ -6131,7 +6131,7 @@
     "status": "Estado",
     "previousVersions": "Versiones anteriores ({count})",
     "ready": "Listo para redactar",
-    "reviewPlan": "Tu plan está listo para revisar",
+    "reviewPlan": "Estudio en pausa. Revisa el plan para continuar.",
     "review": "Revisar plan",
     "registry": "Informes estratégicos",
     "team": "Sólo equipo", "classification": "Clasificación actual de la marca",
@@ -6146,9 +6146,11 @@
     "method": "Motivadores y barreras"
   },
   "Studies": {
+    "fallbackSource": "Idioma distinto o sin identificar",
     "priorityHint": "La prioridad sobre 100 combina el peso, qué tan propio es el motivo de la marca y cuánto se puede cambiar. Ajusta la selección en la tabla.",
     "selectPriority": "Seleccionar motivos sugeridos",
     "plan": {
+      "waiting": "Estudio en pausa. Revisa los motivos y elige «Medir plan» para continuar. Guardar una versión mantiene el estudio en pausa.",
       "additions": "Motivos nuevos · {names}",
       "similarity": "Similitud",
       "similarityHint": "Palabras en común en las definiciones guardadas. Guarda los cambios para actualizar la comparación.",
@@ -6288,6 +6290,7 @@
       "no_permission": "Fuera del alcance de la marca"
     },
     "form": {
+      "guidedHelp": "El estudio se pondrá en pausa cuando el plan esté listo. Revísalo y elige «Medir plan» para continuar.",
       "reference": "Listo para procesar.",
       "title": "Nuevo estudio de Triggers & Barriers",
       "brief": "Arranca de un brief",

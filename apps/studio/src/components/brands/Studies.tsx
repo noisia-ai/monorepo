@@ -2,7 +2,7 @@
 import {UiNotice} from "../ui/UiFeedback";
 import { StudyPlan } from "./StudyPlan";
 import { UiQuote } from "../ui/UiQuote";
-import { UiChipRow } from "../ui/UiTag";
+import { UiChipRow, UiTag } from "../ui/UiTag";
 import { UiSheet, UiSection, UiStack, UiFieldset, UiDisclosure } from "../ui/UiSheet";
 import { UiLabeledInput } from "../ui/UiField";
 import { Toggle, UiSelectField } from "../ui/primitives/inputs";
@@ -27,7 +27,7 @@ type StudyOutput = { priorities?:Array<{key:string;score:number}>;status: string
   layers: Array<{ layer: string; permission: string; motives: number; mentions: number; share_of_directed: number }>;
   motives: Array<{ motive_key: string; wording: { original: Wording; en: Wording; es: Wording }; layer: string; permission: string; mentions: number;
     share_of_directed: number; mentions_with_trigger_signal: number; mentions_with_barrier_signal: number; mentions_with_tension: number;
-    verbatims: Array<{ quote: string; url: string; platform: string | null; published_at: string | null }> }> };
+    verbatims: Array<{ language_fallback?: boolean; quote: string; url: string; platform: string | null; published_at: string | null }> }> };
 type List = { default_language?:"es-MX"|"en-US"; guidedEnabled?:boolean; book_available?:boolean; contract_version: "signal-studies-v1"; workspace_id: string; can_edit: boolean; can_run: boolean; studies: StudyRow[];
   promotions: Array<{ motive_key: string; defined_topic_key: string }>; latest?: { status: string } | null;
   /** The last study of the brand that finished: what it spent and how many mentions its cut had. */
@@ -114,7 +114,7 @@ export function Studies({
   const editionCopy=useTranslations("StudyExample");
   const [chosenLanguage,setLanguage]=useState<"es-MX"|"en-US">();
   const [briefLanguage,setBriefLanguage]=useState<{id:string;revision:number;language?:string}>();
-  const [guidedChoice,setGuided]=useState(mode==="create");
+  const [guidedChoice,setGuided]=useState(false);
   const [form, setForm] = useState({
     name: "",
     kind: "category" as (typeof KINDS)[number],
@@ -299,7 +299,7 @@ export function Studies({
               <UiStack narrow>
               <UiFieldset disabled={create.busy} title={t("form.title")}>
                 <UiNotice>
-                  {t("form.help")}
+                  {t(guided ? "form.guidedHelp" : "form.help")}
                 </UiNotice>
                 {briefs.length > 0 ? (
                   <UiSelectField
@@ -325,7 +325,7 @@ export function Studies({
                   value={language} onChange={value=>setLanguage(value==="es-MX"?"es-MX":"en-US")}
                   options={[{value:"es-MX",label:"Español (México)"},
                     {value:"en-US",label:"English (US)"}]}/>
-                {list.guidedEnabled && (mode!=="create"||list.last_completed)?<UiSelectField segmented label={t("plan.method")} value={guided?"guided":"classic"}
+                {list.guidedEnabled && (list.book_available || guided) ?<UiSelectField segmented label={t("plan.method")} value={guided?"guided":"classic"}
                   options={["classic","guided"].map(value=>({value,label:t("plan."+value)}))}
                   onChange={value=>setGuided(value==="guided")}/>:null}
                 {field("name", 200)}
@@ -465,6 +465,7 @@ function StudyReport({
                   <UiNotice>{motive.wording[language].definition}</UiNotice>
                   {motive.verbatims.map((item) => (
                     <UiQuote key={item.url + item.quote} href={item.url} source={t("source")}
+                      actions={item.language_fallback ? <UiTag>{t("fallbackSource")}</UiTag> : undefined}
                       platform={item.platform ? signalPlatformNameV1(item.platform) : null}
                       date={item.published_at ? signalPublishedDayV1(item.published_at, locale) : null}>
                       {item.quote}

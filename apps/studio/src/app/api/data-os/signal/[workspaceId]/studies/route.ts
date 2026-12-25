@@ -8,7 +8,7 @@ import { featureEnabled } from "@/lib/business-features";
 import { studyBookEstimate, SIGNAL_STUDY_AGENT_TEMPLATE_V1 as recipe } from "@noisia/query-engine";
 import { brandBriefRevisionForStudyV1, linkStudyToBrandEngagementV1, loadBrandEngagementV1, readSignalStudiesV1, requestSignalStudyV1 } from "@noisia/db";
 import { isSignalListeningEnabled, readsWholeListeningSetup } from "@/lib/data-os/signal-listening-api";
-import { studyBriefLanguage,teamStudies,finishedStudiesForClient, studyCreateInputSchemaV1 } from "@/lib/data-os/signal-study-api";
+import { studyQuoteMarkets, studyBriefLanguage,teamStudies,finishedStudiesForClient, studyCreateInputSchemaV1 } from "@/lib/data-os/signal-study-api";
 import { pool } from "@/lib/db";
 import { loadSignalWorkspaceContextForTopics, topicError, topicResponse } from "../topics/_lib";
 
@@ -81,7 +81,7 @@ export async function POST(request: Request, context: Context) {
       return topicResponse({error:"study_quote_changed"},409);
     const ceiling=process.env.NOISIA_STUDY_CAP_MICRO_USD;
     const created = await requestSignalStudyV1({ ...resolved.access, ...options,
-      language:options.language ?? brief?.language,
+      language:options.language ?? brief?.language, quoteCountries: brief?.quoteCountries,
       ...(ceiling===undefined?{}:{cap_micro_usd:Number(ceiling)}),
       ...(guided ? {template:{...recipe,author:{...recipe.author,...(brief?.context?{brief:brief.context}:{})}}}:{} ) });
     const linked = brief ? await linkStudyToBrandEngagementV1({ ...brief.scope, study_id: created.study_id, brief_revision: brief.revision })
@@ -108,5 +108,5 @@ async function briefOfStudy(
   const objective=String(answers?.decision??"").trim().slice(0,600);
   const questions=[answers?.business_question,answers?.research_question,answers?.recurring_questions]
     .flatMap(value=>typeof value==="string" && value.trim()?[value.trim().slice(0,400)]:[]);
-  return { scope, revision: engagement.revision,language:studyBriefLanguage(answers),context:questions.length?{objective:objective||questions[0],questions}:null } as const;
+  return { scope, revision: engagement.revision,language:studyBriefLanguage(answers),quoteCountries:studyQuoteMarkets(answers),context:questions.length?{objective:objective||questions[0],questions}:null } as const;
 }

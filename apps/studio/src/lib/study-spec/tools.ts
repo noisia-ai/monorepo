@@ -23,7 +23,7 @@ export const mentionSchema = evidence.extend({
 });
 export const quoteSchema = evidence.extend({
   id: quoteIdSchema, translation: z.string().optional(), url: z.string().url(), motive: name,
-  direction, verified: z.literal(true), why: z.string().min(1),
+  direction, verified: z.literal(true), language_fallback: z.literal(true).optional(), why: z.string().min(1),
 });
 export type Mention = z.infer<typeof mentionSchema>;
 export type Quote = z.infer<typeof quoteSchema>;

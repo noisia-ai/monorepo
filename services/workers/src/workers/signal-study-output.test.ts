@@ -11,7 +11,7 @@ test("checked study to private v1 output and both existing Studio projections, w
     id: "study", lease_token: "lease", status: "running", step: "checked", workspace_id: "workspace", base_map_id: "map",
     configuration_id: "configuration", lexicon_revision: 1, methodology: SIGNAL_STUDY_DEFAULT_TEMPLATE_V1,
     subject: { kind: "own_brand", name: "One", own_brand: "One", category: "food", competitors: ["Two", "Three"], alternatives: [] },
-    cut: { voice: "individual", promotion_max: .5, start_at: null, end_at: null },
+    cut: { language: "es-MX", quote_countries: ["MX"], voice: "individual", promotion_max: .5, start_at: null, end_at: null },
     state: { layer_sources: [{ motive: keys[0], layer: "personal", proof, root_id: "0" }] }, spent_micro_usd: 0,
   };
   const motives = keys.map(name => {
@@ -23,7 +23,7 @@ test("checked study to private v1 output and both existing Studio projections, w
     root_id: String(i), target: i === 60 ? "competitor_brand_s02" : i === 61 ? "competitor_brand_s03" : "own_brand",
     direction: i < 30 || i === 60 ? "trigger" : "barrier", use: "literal", direction_probability: 1,
     author: "private person", engagement: i, category_focus: "about", country_source: "provider", country: i % 2 ? "MX" : "CL",
-    language: "en", voice: "individual", url: "https://example.test/post/" + i, platform: "Web", published_at: "2026-12-01T00:00:00Z",
+    language: i <= 3 ? "es" : "en", voice: "individual", url: "https://example.test/post/" + i, platform: "Web", published_at: "2026-12-01T00:00:00Z",
     text: "I can still pick up food after dinner because the shop stays open late on the way home from stop " + i
   }));
   const memberships = roots.map(({ root_id }, i) => ({ root_id, motive_key: keys[i < 60 ? Math.floor(i / 15) : 0] }));
@@ -60,6 +60,8 @@ test("checked study to private v1 output and both existing Studio projections, w
   assert.equal(first.by_subject.s02.trigger, 1);
   assert.equal(first.by_subject.s03.barrier, 1);
   assert.equal(first.layer_proofs[0].url, roots[0]!.url);
+  assert.deepEqual(first.verbatims.slice(0,4).map((v: {engagement:number}) => v.engagement), [3,1,2,0]);
+  assert.equal(first.verbatims[4].language_fallback, true);
   assert.equal(first.verbatims[0].author, "private person");
   assert.equal(output.verbatims_by_country.MX.delivery[0].country, "MX");
   assert.equal(output.topic_direction[0].trigger, 30);
