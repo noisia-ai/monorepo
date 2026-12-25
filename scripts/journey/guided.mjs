@@ -206,7 +206,9 @@ export async function guided(db,team,base,engagement,run){
   ]);
   assert.equal(navigation.resourceType(),"document");
   await page.waitForURL(u=>u.pathname===path+"/online" && u.searchParams.get("study")===id);
-  await team.main.getByText(/There is not enough verified evidence for two chapters/).waitFor();
+  // A pending projection cannot turn a verified study into a denial.
+  await button("Continue").waitFor();
+  await team.main.getByRole("radiogroup",{name:"Edition language"}).waitFor();
   await snap("07-open-finished");
   return result;
 }

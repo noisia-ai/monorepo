@@ -1,3 +1,4 @@
+import { requireDescendant } from "./study-map";
 import { readMentionCut } from "../signal-workspace-topics-serving";
 import { lexicalSql,queryMode } from "../mention-search";
 import { focusLabels, voiceCut, type Filters } from "./data-corpus";
@@ -52,13 +53,13 @@ export function readMentions(database:Database,s:StudyScope,f:Search) {
 }
 
 async function queryMentions(database:Database,s:StudyScope,f:Search,stratum?:Stratum) {
-  const {timezone,map:base} = await scoped(database,s,async (_,ctx)=>ctx);
+  const {timezone,map:base,measurement} = await scoped(database,s,async (_,ctx)=>ctx);
   const args:Parameters<typeof readMentionCut>[0] = {
     studyMap:s.study ? async(db,current)=>{
       const ctx=await authorizeStudyScope(db,s);
-      if(current!==ctx.currentMap) deny();
       const pinned=await requireMap(db,s,ctx);
-      if(base!==pinned) deny();
+      if(current!==ctx.currentMap)await requireDescendant(db,s.workspace,pinned,current);
+      if(base!==pinned || measurement!==ctx.measurement) deny();
       return pinned;
     } : undefined,
     database,studyLimits:true,workspace_id:s.workspace,actor_user_id:s.actor,timezone,imported_fallback:true,with_attributes:true,
@@ -78,7 +79,7 @@ async function queryMentions(database:Database,s:StudyScope,f:Search,stratum?:St
     if (!map || (s.study ? base : await requireMap(db,s,await authorizeStudyScope(db,s)))!==map) deny();
     const bind = (v:unknown)=>"$"+params.push(v);
     const voice = await voiceCut(db,s,map,f.voz,bind);
-    const study = studyFilter ? await answerCut(db,s,bind,!!f.motive) : null;
+    const study = studyFilter ? await answerCut(db,{...s,study:measurement??s.study},bind,!!f.motive) : null;
     const rank = f.orden==="fecha" ? "m.published_at" : f.orden==="engagement" ? "r.interactions" : study!.probability;
     // Isolate the period's GIN search from the canonical-id equality. Pushing
     // that equality into the scan makes Postgres underestimate matches and

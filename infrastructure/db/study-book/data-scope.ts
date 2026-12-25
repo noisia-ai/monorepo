@@ -7,10 +7,10 @@ import { authorized } from "../study-revisions";
 import { studyMapReady } from "./study-map";
 
 export type Database = Pick<Pool,"connect">;
-export type StudyScope = PublicationScope & { study?: string; token?: string };
+export type StudyScope = PublicationScope & { study?: string; token?: string; update?:string };
 export type Context = {
   language?:StudyLanguage; market?:string[]; name: string; countries: string[]; timezone: string; today: string;
-  currentMap: string | null; mapVersion?: string | null; map: string | null; start: string | null; end: string | null;
+  measurement?:string; currentMap: string | null; mapVersion?: string | null; map: string | null; start: string | null; end: string | null;
 };
 export function deny(): never { throw Error("acceso_denegado"); }
 type Filter = "periodo"|"pais"|"foco"|"red"|"voz"|"idioma"|"marca"|"agrupar_por"|"motivo"|"topico"|
@@ -38,26 +38,37 @@ export async function authorizeStudyScope(db: PoolClient, s: StudyScope, lock = 
   const row = (await db.query<Context>(`SELECT coalesce(nullif(b.display_name,''),b.name) name,
     coalesce(b.countries,'{}') countries,w.timezone,(now() AT TIME ZONE w.timezone)::date::text today,
     (sm.xmin::text || ':' || sm.ctid::text) AS "mapVersion",
-    sm.map_id "currentMap",coalesce(st.base_map_id,sm.map_id) map,st.cut#>'{market,countries}' market,
+    measured.id measurement,sm.map_id "currentMap",coalesce(measured.base_map_id,st.base_map_id,sm.map_id) map,st.cut#>'{market,countries}' market,
     coalesce(st.cut->>'language',
       (SELECT u.language FROM study_agent_units u WHERE u.workspace_id=w.id AND u.study_id=st.id ORDER BY u.started_at,u.key LIMIT 1),
       (SELECT rev.document#>>'{edition,language}' FROM study_spec_revisions rev
         WHERE rev.workspace_id=w.id AND rev.study_id=st.id ORDER BY rev.revision DESC LIMIT 1)) language,
-    ((st.cut->>'start_at')::timestamptz AT TIME ZONE w.timezone)::date::text AS start,
-    (((st.cut->>'end_at')::timestamptz - interval '1 microsecond') AT TIME ZONE w.timezone)::date::text AS "end"
+    ((coalesce(measured.cut,st.cut)->>'start_at')::timestamptz AT TIME ZONE w.timezone)::date::text AS start,
+    (((coalesce(measured.cut,st.cut)->>'end_at')::timestamptz - interval '1 microsecond') AT TIME ZONE w.timezone)::date::text AS "end"
     FROM signal_workspaces w JOIN brands b ON b.id=w.brand_id AND b.organization_id=w.organization_id
     LEFT JOIN signal_studio_maps sm ON sm.workspace_id=w.id
     LEFT JOIN signal_studies st ON st.workspace_id=w.id AND st.id=$4 AND st.status='completed'
       AND st.step='published' AND st.output IS NOT NULL AND NOT st.receipt ? 'discarded'
-    WHERE w.id=$1 AND b.id=$2 AND w.organization_id=$3 AND ($4::uuid IS NULL OR st.id IS NOT NULL)`,
-    [s.workspace,s.brand,s.organization,s.study ?? null])).rows[0];
+      AND NOT st.receipt ? 'edition_of'
+    LEFT JOIN LATERAL (
+      SELECT u.measurement_id FROM study_edition_updates u
+      WHERE u.workspace_id=w.id AND u.study_id=st.id AND
+        (($5::uuid IS NULL AND u.state='ready') OR (u.measurement_id=$5 AND u.state='editing' AND u.actor_id=$6))
+      ORDER BY u.base_revision DESC LIMIT 1
+    ) edition ON true
+    LEFT JOIN signal_studies measured ON measured.workspace_id=w.id AND measured.id=edition.measurement_id
+      AND measured.status='completed' AND measured.step='published' AND measured.output IS NOT NULL
+      AND NOT measured.receipt ? 'discarded'
+    WHERE ($5::uuid IS NULL OR measured.id=$5) AND (edition.measurement_id IS NULL OR measured.id IS NOT NULL)
+      AND w.id=$1 AND b.id=$2 AND w.organization_id=$3 AND ($4::uuid IS NULL OR st.id IS NOT NULL)`,
+    [s.workspace,s.brand,s.organization,s.study ?? null,s.update ?? null,s.actor])).rows[0];
   if (!row) deny();
   if (s.study && row.language!=="es-MX" && row.language!=="en-US") row.language=marketLanguage(row.market ?? row.countries);
   return row;
 }
 
 export async function requireMap(db: PoolClient,s: StudyScope,ctx: Context) {
-  if (!ctx.map || !await studyMapReady(db,s.workspace,ctx.map,ctx.currentMap)) deny();
+  if (!ctx.map || !await studyMapReady(db,s.workspace,ctx.map,ctx.currentMap,!!s.study)) deny();
   return ctx.map;
 }
 

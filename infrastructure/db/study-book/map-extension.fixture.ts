@@ -38,16 +38,32 @@ export async function mapExtension(client:PoolClient,workspace:string,refresh:()
     await client.query(`UPDATE signal_mass_labeling_root_attributes SET category_focus='passing' WHERE map_id=$1
       AND root_id=(SELECT root FROM labeled WHERE w=$2 AND n=1)`,[b,workspace]);
   });
-  async function select(map:string){
+  async function select(map:string,classified?:()=>Promise<void>){
     await fixture(async()=>{
       for (const table of ["runs","selections"]) await client.query(
         `UPDATE signal_mass_labeling_${table} SET map_id=$2 WHERE workspace_id=$1`,[workspace,map]);
     });
     await client.query("INSERT INTO signal_studio_pending(workspace_id) VALUES($1)",[workspace]);
     await requestTopicFacts(client,workspace);
+    await classified?.();
     await refresh();
   }
   await select(a);
-  return {a,b,c,middle,sibling,extend:()=>select(b),project:(id:string)=>client.query(
+  async function laterProjection(){
+    const id=randomUUID();
+    await fixture(async()=>{
+      await client.query(`INSERT INTO signal_mass_labeling_maps
+        SELECT (jsonb_populate_record(NULL::signal_mass_labeling_maps,to_jsonb(m)||jsonb_build_object(
+          'id',$2::uuid,'input_revision',m.input_revision+1,'map_digest','sha256:'||md5($2::uuid::text)||md5($2::uuid::text),
+          'extends_map_id',$1::uuid))).* FROM signal_mass_labeling_maps m WHERE id=$1`,[b,id]);
+    });
+    return id;
+  }
+  const setLicense=(allowed:boolean)=>fixture(async()=>{
+    const changed=await client.query(`UPDATE signal_licensing_policy_usages SET decision=$2
+      WHERE workspace_id=$1 AND usage_purpose='llm-processing'`,[workspace,allowed?"allowed":"prohibited"]);
+    if(!changed.rowCount)throw Error("missing synthetic policy");
+  });
+  return {a,b,c,middle,sibling,setLicense,laterProjection,extend:(classified?:()=>Promise<void>)=>select(b,classified),project:(id:string)=>client.query(
     "UPDATE signal_studio_maps SET map_id=$2 WHERE workspace_id=$1",[workspace,id])};
 }

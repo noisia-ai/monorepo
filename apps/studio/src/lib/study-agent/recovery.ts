@@ -1,3 +1,5 @@
+import { pendingEditions } from "@noisia/db/study-book/edition-update";
+import { runEdition } from "./edition-update";
 import type { Pool } from "pg";
 import { interruptedStudies, ledger, spendingPause, terminalUnit, type RecoveryCursor, type Unit } from "@noisia/db/study-book/composition-units";
 import { prepareRecoveryMap } from "@noisia/db/study-book/composition-map";
@@ -31,8 +33,12 @@ export async function sweepStudyUnits(db: Pool, run = drive, cursor?: RecoveryCu
       const ctx = context(db, row, { id: actor, status, userType, primaryRole, organizationId }, row.language);
       const s = scope(ctx);
       const book = ledger(db, s);
-      const last = (await book.state()).at(-1);
+      let last = (await book.state()).at(-1);
       if (!last || last.key !== row.key || last.lease !== row.lease || last.actor_id !== actor) return;
+      if(last.status==="failed" && last.pending?.includes("acceso_denegado")){
+        last=await book.rescueProjection(last);
+        if(!last)return;
+      }
       const head = last.status === "paused" ? await revisionStore(db, s).read() : undefined;
       const action = recoveryStart((await previewRecovery(book, last))!, head?.id);
       if (!action) return;
@@ -63,6 +69,15 @@ export function startStudyRecovery(db: Pool) {
     if (scanning || active.size >= 2) return;
     scanning = true;
     void afterUnit(async () => {
+      if(composerEnabled())await afterUnit(async()=>{
+        for(const row of await pendingEditions(db)){
+          if(active.size>=2)break;
+          if(active.has(row.study))continue;
+          const actor={id:row.actor,status:"active",userType:"noisia_internal",primaryRole:row.primaryRole,organizationId:null};
+          active.add(row.study);
+          void afterUnit(()=>runEdition(context(db,row,actor,row.language))).finally(()=>active.delete(row.study));
+        }
+      });
       cursor = await sweepStudyUnits(db, async (pool, ctx, action) => {
         const id = ctx.scope.studyId!;
         if (active.has(id) || active.size >= 2) return;

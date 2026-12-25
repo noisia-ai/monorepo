@@ -94,14 +94,14 @@ test("the worker persists a fresh quote before dispatch and skips fully answered
 
 test("the list of studies carries each one's quote and what the brand's last finished study cost, read as kept", async () => {
   const quote = { contract_version: "signal-study-quote-v1", cut_mentions: 1000, estimated_micro_usd: 123_456 };
-  const { calls, database } = fake(call => call.sql.includes("FROM signal_studies WHERE workspace_id=$1 AND ($2::uuid IS NULL OR id=$2)") ? [{ id: "a", status: "running", error_code: null, quote },
+  const { calls, database } = fake(call => call.sql.includes("FROM signal_studies WHERE workspace_id=$1 AND NOT receipt ? 'edition_of' AND ($2::uuid IS NULL OR id=$2)") ? [{ id: "a", status: "running", error_code: null, quote },
     { id: "b", status: "completed", error_code: null, quote: null }]
-    : call.sql.includes("FROM signal_studies WHERE workspace_id=$1 AND status='completed' ORDER BY completed_at DESC LIMIT 1")
+    : call.sql.includes("FROM signal_studies WHERE workspace_id=$1 AND status='completed' AND NOT receipt ? 'edition_of' ORDER BY completed_at DESC LIMIT 1")
       ? [{ study_id: "b", spent_micro_usd: 9_005_000, cut_mentions: 54_864, completed_at: "2026-12-11 23:21:00+00" }] : undefined);
   const read = await readSignalStudiesV1({ database, workspace_id, actor_user_id });
   assert.deepEqual(read.studies.map(item => [item.id, item.quote]), [["a", quote], ["b", null]]);
   assert.deepEqual(read.last_completed, { study_id: "b", spent_micro_usd: 9_005_000, cut_mentions: 54_864, completed_at: "2026-12-11 23:21:00+00" });
-  const list = calls.find(call => call.sql.includes("($2::uuid IS NULL OR id=$2)"))!, last = calls.find(call => call.sql.includes("status='completed' ORDER BY completed_at DESC LIMIT 1"))!;
+  const list = calls.find(call => call.sql.includes("($2::uuid IS NULL OR id=$2)"))!, last = calls.find(call => call.sql.includes("status='completed' AND NOT receipt ? 'edition_of' ORDER BY completed_at DESC LIMIT 1"))!;
   assert.ok(list.sql.includes("state->'quote' quote"));
   // Two columns of what the study kept: no cut is counted and no cost is worked out to show it.
   assert.ok(last.sql.includes("spent_micro_usd::float8 spent_micro_usd,(output#>>'{cut,mentions}')::int cut_mentions"));

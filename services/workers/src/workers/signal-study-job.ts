@@ -393,6 +393,13 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
     return "continue";
   }
 
+  // An edition measures the previously approved questions on a larger cut.
+  // The motives and their question IDs were copied atomically at creation.
+  if (study.step === "axes_asked" && study.receipt.edition_of) {
+    await advanceSignalStudyV1(database,study,"motives_named");
+    return "continue";
+  }
+
   if (study.step === "axes_asked" && template.author) {
     const author=template.author;
     const candidates=(await readSignalStudyAxesV1(database,study)).flatMap(row=>{

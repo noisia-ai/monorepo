@@ -444,7 +444,9 @@ export const SIGNAL_STUDY_CANCELED_ERROR_V1 = "study_canceled";
  */
 export async function cancelSignalStudyV1(args: { database: Database; workspace_id: string; actor_user_id: string; study_id: string }) {
   if (!uuid.test(args.study_id)) fail("study_request_invalid", 422);
-  return shared.transaction(args.database, async client => {
+  return shared.transaction(args.database, client=>cancelStudyInTransaction(client,args));
+}
+export async function cancelStudyInTransaction(client:PoolClient,args:{workspace_id:string;actor_user_id:string;study_id:string}){
     await shared.authorize(client, args, "process");
     const study = (await client.query<{ status: string; runs: Record<string, string> | null; charged: Record<string, boolean> | null }>(
       "SELECT status,state->'runs' runs,state->'charged_runs' charged FROM signal_studies WHERE id=$1 AND workspace_id=$2 FOR UPDATE", [args.study_id, args.workspace_id])).rows[0];
@@ -462,7 +464,6 @@ export async function cancelSignalStudyV1(args: { database: Database; workspace_
       spent_micro_usd=spent_micro_usd+$3,state=jsonb_set(state,'{charged_runs}',COALESCE(state->'charged_runs','{}'::jsonb)||$4::jsonb,true) WHERE id=$1`,
       [args.study_id, SIGNAL_STUDY_CANCELED_ERROR_V1, spent.reduce((sum, run) => sum + Math.ceil(run.spent), 0), JSON.stringify(Object.fromEntries(spent.map(run => [run.id, true])))]);
     return { study_id: args.study_id, canceled: true };
-  });
 }
 /**
  * Sets a study that failed or was stopped aside, so it no longer stands in the list offering to be tried again. Nothing
@@ -1571,7 +1572,7 @@ export async function readSignalStudiesV1(access: { database: Database; workspac
           'similarity',state#>'{agent_plan,similarity}') END book,
         state->'quote' quote,receipt ? 'discarded' discarded,
         CASE WHEN $2::uuid IS NULL THEN NULL ELSE output END output,methodology->>'key' methodology_key,methodology->>'version' methodology_version
-       FROM signal_studies WHERE workspace_id=$1 AND ($2::uuid IS NULL OR id=$2)
+       FROM signal_studies WHERE workspace_id=$1 AND NOT receipt ? 'edition_of' AND ($2::uuid IS NULL OR id=$2)
          -- A study set aside leaves the list; asked for by its id it is still read.
          AND ($2::uuid IS NOT NULL OR NOT receipt ? 'discarded') ORDER BY created_at DESC LIMIT 50`, [access.workspace_id, access.study_id ?? null, caps.can_edit_topics && caps.can_request_processing])).rows;
     const promotions = access.study_id ? (await client.query<{ motive_key: string; defined_topic_key: string }>(
@@ -1580,7 +1581,7 @@ export async function readSignalStudiesV1(access: { database: Database; workspac
     // out here. It is what a person can be shown before asking for another one, in place of a fixed sentence.
     const last = (await client.query<{ study_id: string; spent_micro_usd: number; cut_mentions: number | null; completed_at: string }>(
       `SELECT id study_id,spent_micro_usd::float8 spent_micro_usd,(output#>>'{cut,mentions}')::int cut_mentions,completed_at::text
-       FROM signal_studies WHERE workspace_id=$1 AND status='completed' ORDER BY completed_at DESC LIMIT 1`, [access.workspace_id])).rows[0] ?? null;
+       FROM signal_studies WHERE workspace_id=$1 AND status='completed' AND NOT receipt ? 'edition_of' ORDER BY completed_at DESC LIMIT 1`, [access.workspace_id])).rows[0] ?? null;
     return { contract_version: "signal-studies-v1" as const, workspace_id: access.workspace_id, can_edit: caps.can_edit_topics, last_completed: last,
       default_language:access.include_language && caps.can_edit_topics && caps.can_request_processing
         ? marketLanguage(await studyCountries(client,access.workspace_id)) : undefined,

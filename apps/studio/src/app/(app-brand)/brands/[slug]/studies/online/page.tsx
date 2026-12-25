@@ -1,3 +1,4 @@
+import {cancelEdition,editionStatus,startEdition} from "@noisia/db/study-book/edition-update";
 import {requireBrandSection} from "@/lib/auth/app-guards";
 import {z} from "zod";
 import {ledger} from "@noisia/db/study-book/composition-units";
@@ -101,7 +102,7 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
   async function act(raw:unknown):Promise<OnlineView>{
     "use server";
     const {s:actor,user}=scope(await requireBrandSection(slug, "deliverables"));
-    const input=z.union([command,z.object({op:z.literal("photo"),study:z.string().uuid(),expected:z.string().length(64),key:z.string().regex(/^a_[0-9a-f]{12}$/),action:z.enum(["view","approve"])}).strict(),z.object({op:z.literal("editorial"),study:z.string().uuid(),expected:z.string().length(64),
+    const input=z.union([command,z.object({op:z.literal("update"),cancel:z.string().uuid().optional(),study:z.string().uuid(),revision:z.string().uuid()}).strict(),z.object({op:z.literal("photo"),study:z.string().uuid(),expected:z.string().length(64),key:z.string().regex(/^a_[0-9a-f]{12}$/),action:z.enum(["view","approve"])}).strict(),z.object({op:z.literal("editorial"),study:z.string().uuid(),expected:z.string().length(64),
       action:z.enum(["accept","discard","keepStories"]),index:z.number().int().min(0).max(9).optional()}).strict(),z.object({op:z.literal("unit"),study:z.string().uuid(),
       request:z.enum(["start","approve","continue","restart","dismiss"]),expected:z.string().length(64),reason:z.string().trim().min(1).max(300).optional()}).strict()]).safeParse(raw);
     if(!input.success)return null;
@@ -120,7 +121,11 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
           let notice: string | undefined;
           const stamp=digest([bound,prior?.key,prior?.status,head?.id]);
           let preview;
-          if(cmd.op==="photo"){
+          if(cmd.op==="update"){
+            if(prior?.name!=="listo" || prior.status!=="done" || head?.id!==cmd.revision)return null;
+            if(cmd.cancel)await cancelEdition(pool,bound,cmd.revision,cmd.cancel);
+            else await startEdition(pool,bound,cmd.revision);
+          }else if(cmd.op==="photo"){
             if(!head || cmd.expected!==stamp || !prior || prior.status==="running")return null;
             const choice=await choosePhoto(ctx,head,cmd.key,cmd.action);
             if(choice?.kind==="photo_repair")return choice;
@@ -158,8 +163,10 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
             }
           }else return null;
           const history=await book.state(),last=history.at(-1);
-          const doc=studyDocumentSchema.safeParse(head?.document);
           const final=last?.name==="listo" && last.status==="done";
+          const editionUpdate=final?await editionStatus(pool,bound):undefined;
+          if(editionUpdate && editionUpdate.revision!==head?.id)head=await store.read();
+          const doc=studyDocumentSchema.safeParse(head?.document);
           const incomplete=final && (!doc.success || !!missingChapter(doc.data));
           const done=final && !incomplete;
           const state=incomplete?"failed":unitState(last);
@@ -175,6 +182,8 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
             state==="running" && (last?.stale || last?.status!=="running")?["pausa"]:[];
           if(doc.success && doc.data.page.slides.some(slide=>slide.background==="tema"&&!slide.image&&
             slide.blocks.some(b=>b.component==="cover"||b.component==="chapter_divider")))pending.push("themeFallback");
+          if(state==="running" && await book.brandUpdating())
+            pending.unshift("marca_actualizando");
           if(notice)pending.unshift(notice);
           const editable=done || state==="approval";
           const photos=doc.success && last && state!=="running"?await photoOptions(ctx,doc.data):[];
@@ -193,7 +202,7 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
           }
           if(!done || !head || !doc.success)return agent;
           const issues=await reviews(pool,bound).open(head.revision);
-          const ready={...agent,summary:issues,high:issues.length>0};
+          const ready={...agent,editionUpdate,summary:issues,high:issues.length>0};
           try{
             const {refs,theme,photos}=await sources(ctx,doc.data,"client");
             const page=safePage(resolveDocument(doc.data,refs,{role:"client",theme,photos,locale:doc.data.edition.language}).page);
@@ -201,7 +210,7 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
           }catch{return {...ready,pending:boundedNotes(["revision_incompleta",...pending])};}
         }
       }
-      if(cmd.op==="unit" || cmd.op==="editorial" || cmd.op==="photo")return null;
+      if(cmd.op==="update" || cmd.op==="unit" || cmd.op==="editorial" || cmd.op==="photo")return null;
       if(composerEnabled() && (cmd.op==="read" || cmd.op==="download")){
         const result=await studyPublication(pool,actor,{op:"read",token:cmd.token});
         if(result?.kind==="reader" && result.spec){
@@ -218,8 +227,19 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
       }
       const view = await deliverStudy(actor,cmd);
       if(view?.kind==="offer") return {kind:view.kind,study:view.study,offer:view.offer,language:view.language,paused:view.paused,problem:view.problem};
+      if(actor.team && composerEnabled() && view?.kind==="spec" && view.publicationStudy){
+        const bound={...actor,study:view.publicationStudy};
+        // Reading the published copy does not require permission to remeasure it.
+        try{
+          const last=(await ledger(pool,bound).state()).at(-1);
+          if(last?.status==="done" && last.name==="listo")
+            return {...view,editionUpdate:await editionStatus(pool,bound)};
+        }catch(error){
+          if(!(error instanceof Error && error.message==="acceso_denegado"))throw error;
+        }
+      }
       return view;
-    }catch(error){return cmd.op==="unit" || cmd.op==="editorial" || cmd.op==="photo"?null:reportStudyFailure(error,cmd.op,actor.team);}
+    }catch(error){return cmd.op==="unit" || cmd.op==="editorial" || cmd.op==="photo"?null:reportStudyFailure(error,cmd.op==="update"?"select":cmd.op,actor.team);}
   }
   return <OnlineStudy older={team?older:undefined} detail={composerEnabled()?detail:undefined} catalog={catalog} initialStudy={initialStudy} ready={team && access?.ask?ready:undefined} release={pause?release:undefined} key={slug+":"+(catalog?"catalog":initialStudy)} team={team} act={act} ask={access?.ask?ask:undefined}/>;
 }

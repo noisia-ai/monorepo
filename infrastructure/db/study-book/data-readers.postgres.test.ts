@@ -808,7 +808,7 @@ test("migrated study references and readers on a classified synthetic brand",{
       try{
         // A later classification write dirties the projection via the real trigger.
         await client.query("UPDATE signal_mass_labeling_root_attributes SET country=country WHERE workspace_id=$1",[s.workspace]);
-        await assert.rejects(runTool(request,"estudio.motivos",{estudio},digest(study)),{code:"acceso_denegado"});
+        assert.deepEqual(await runTool(request,"estudio.motivos",{estudio},digest(study)),expected[0]);
         const {prepareRecoveryMap}=await import("./composition-map");
         await assert.rejects(prepareRecoveryMap(pool,{...s,study,brand:randomUUID()}),/acceso_denegado/);
         await assert.rejects(prepareRecoveryMap(pool,{...s,study,team:false}),/acceso_denegado/);
@@ -909,10 +909,253 @@ test("migrated study references and readers on a classified synthetic brand",{
       const topic=topics.find(t=>t.current.mentions>0)!.topic.handle;
       const byTopic=await readMentions(pool,scope,{...search,topic});
       assert.ok(byTopic.items.length);
+      const source=await variant(quoted,maps.a);
+      await client.query("UPDATE signal_studies SET cut=cut||jsonb_build_object('end_at','2026-10-01T06:00:00Z') WHERE id=$1",[source]);
+      const updated={...s,study:source};
+      const context={...request,scope:{...request.scope,studyId:source}};
+      const packet=await runStudyDataTool("corpus.total",{agrupar_por:"nada"},context);
+      const {syntheticDocument,syntheticResolvedPage}=await import(new URL("study-spec/fixtures.ts",studio).href);
+      const doc=structuredClone(syntheticDocument);
+      doc.edition.period=packet.base.period;
+      doc.page.slides=doc.page.slides.slice(0,2);
+      doc.findings={claims:[],three:{repeat:"Una pregunta",obvious:"Una respuesta",cannot:"Una duda"}};
+      doc.plan.chapters=[];
+      doc.stories.stories=doc.stories.stories.slice(0,1);
+      doc.stories.stories[0].scenes.pop();
+      delete doc.story_list;
+      const voices=await runStudyDataTool("citas.candidatas",{estudio,motivo:"m01",n:5},context);
+      const voice=voices.items[0];
+      assert.ok(voice);
+      const quoteSlide=structuredClone(syntheticDocument.page.slides[4]);
+      quoteSlide.blocks[0].data.voice=[voice.id];
+      doc.page.slides.push(quoteSlide);
+      doc.stories.stories[0].scenes.push({type:"quote",text:voice.text,platform:voice.network,from_slide:"s05"});
+      const original=JSON.parse(JSON.stringify(doc).replaceAll("q_000000000001",packet.ref));
+      const firstEdition=await publishFixture(pool,s,email,source,0,original);
+      const opened=()=>studyPublication(pool,reader,{op:"read",token:firstEdition.token,includeStories:true});
+      const priorEdition=await opened();
+      assert.ok(priorEdition?.kind==="reader");
+      const {editionEditor,reviseTexts}=await import(new URL("study-agent/edition-editor.ts",studio).href);
+      const {reviews}=await import("./composition-reviews");
+      const editions=await import("./edition-update");
+      const mock=(edits:unknown[]=[])=>({usage:{input_tokens:10,output_tokens:2},stop_reason:"end_turn",
+        content:[{type:"text",text:JSON.stringify({edits})}]});
+      const cap=process.env.NOISIA_STUDY_REVIEWER_CAP_MICRO_USD;
+      process.env.NOISIA_STUDY_REVIEWER_CAP_MICRO_USD="2000000";
+      t.after(()=>{if(cap===undefined)delete process.env.NOISIA_STUDY_REVIEWER_CAP_MICRO_USD;else process.env.NOISIA_STUDY_REVIEWER_CAP_MICRO_USD=cap});
+      const receipts=async()=> (await client.query(`SELECT actual::int,findings FROM study_agent_reviews
+        WHERE study_id=$1 AND batch=1000000 ORDER BY created_at`,[source])).rows;
+      await t.test("959a closed transport keeps its hold and allows one serialized retry",async()=>{
+        let requests=0;
+        const send=async()=>{if(++requests===1)throw Error("offline");return mock()};
+        const turn=()=>reviseTexts(structuredClone(original),{[packet.ref]:{after:10}},editionEditor(context,1,send));
+        await assert.rejects(turn(),/offline/);
+        const parallel=await Promise.allSettled([turn(),turn()]);
+        assert.ok(parallel.some(x=>x.status==="fulfilled"));
+        await turn();
+        assert.equal(requests,2);
+        assert.deepEqual((await receipts()).map(r=>r.actual),[null,60]);
+      });
+      await t.test("959b invalid patches keep the charge without poisoning replay",async()=>{
+        let requests=0;
+        const send=async()=>++requests===1?mock([{path:"page.slides.1.layout",text:"changed",reason:"Changed"}]):mock();
+        const turn=()=>reviseTexts(structuredClone(original),{[packet.ref]:{after:20}},editionEditor(context,1,send));
+        await assert.rejects(turn(),/edition_invalid/);
+        assert.deepEqual((await receipts()).at(-1),{actual:60,findings:{failure:"review_schema"}});
+        await turn();
+        assert.equal(requests,2);
+      });
+      await t.test("959f review and update ceilings are independent in both directions",async()=>{
+        const ledger=reviews(pool,updated);
+        const hold=await ledger.reserve({revision:1,batch:1,signature:digest(["ordinary",source]),cap:2000000,reserved:2000000});
+        assert.ok("ticket" in hold);
+        await ledger.settle(hold.ticket,2000000,[]);
+        await reviseTexts(structuredClone(original),{[packet.ref]:{after:30}},editionEditor(context,1,async()=>mock()));
+      });
+      await t.test("959c a pending projection cannot break either opening",async()=>{
+        await client.query("INSERT INTO signal_studio_pending(workspace_id) SELECT $1 FROM generate_series(1,222)",[s.workspace]);
+        try{
+          assert.equal(await editions.editionStatus(pool,updated),undefined);
+          assert.deepEqual(await opened(),priorEdition);
+        }finally{await client.query("DELETE FROM signal_studio_pending WHERE workspace_id=$1",[s.workspace])}
+      });
+      await t.test("959g revoked quote alone offers an update",async()=>{
+        const set=(ok:boolean)=>client.query(`UPDATE signal_studio_roots SET evidence=$2 WHERE workspace_id=$1
+          AND root_id=(SELECT root FROM labeled WHERE w=$1 AND n=1)`,[s.workspace,ok]);
+        await set(false);
+        try{assert.equal((await editions.editionStatus(pool,updated))?.state,"available")}
+        finally{await set(true)}
+      });
+      await t.test("B.7 no notice on the same map and no client command",async()=>{
+        const {editionStatus,startEdition}=await import("./edition-update");
+        assert.equal(await editionStatus(pool,updated),undefined);
+        await assert.rejects(startEdition(pool,{...updated,team:false},firstEdition.spec.id),/acceso_denegado/);
+      });
+      const frozen=async()=>{
+        assert.equal(await book.brandUpdating(),true);
+        assert.deepEqual(await tool(request),expected);
+        assert.deepEqual(await readCorpus(pool,scope,filters,"nada"),count);
+        assert.deepEqual(await readSignals(pool,scope,filters,"red","sentiment"),signals);
+        assert.deepEqual(await readTopics(pool,scope,filters),topics);
+        assert.deepEqual(await readMentions(pool,scope,search),first);
+        assert.deepEqual(await readMentions(pool,scope,{...search,topic}),byTopic);
+        assert.deepEqual(await readStudyDraft(pool,s,legacy),draft);
+        assert.equal((await book.state()).at(-1)?.status,"running");
+      };
+      await client.query("INSERT INTO signal_studio_pending(workspace_id) SELECT $1 FROM generate_series(1,222)",[s.workspace]);
+      await t.test("B6d 222 pending rows during chapter one preserve every reader",frozen);
+      await t.test("B6d withdrawn rights and deleted mentions stop even a warm read",async()=>{
+        await maps.setLicense(false);
+        try{await assert.rejects(tool(request),{code:"acceso_denegado"})}
+        finally{await maps.setLicense(true)}
+        await tool(request);
+        const id=(await client.query("SELECT root FROM labeled WHERE w=$1 AND n=1",[s.workspace])).rows[0].root;
+        await client.query("UPDATE mentions SET inclusion_status='excluded',exclusion_reason='synthetic deletion' WHERE id=$1",[id]);
+        try{await assert.rejects(tool(request),{code:"acceso_denegado"})}
+        finally{await client.query("UPDATE mentions SET inclusion_status='included',exclusion_reason=null WHERE id=$1",[id])}
+        await tool(request);
+      });
+      await maps.extend(async()=>{await t.test("B6d classified extension before projection refresh",frozen)});
+      assert.equal(await book.brandUpdating(),false);
       await book.finish(one,"done",1000);
       await client.query("UPDATE study_agent_units SET finished_at=now()-interval '3 minutes' WHERE key=$1",[one.key]);
-      await maps.extend();
+      await t.test("B6d rescue legacy false denial under the original lease only once",async()=>{
+        const fallen=await variant(quoted,maps.a);
+        const journal=ledger(pool,{...s,study:fallen});
+        const lease=await journal.claim({...options,thread:digest(fallen),request:"start"});
+        assert.ok(lease);
+        await journal.finish(lease,"failed",500,undefined,["acceso_denegado"]);
+        await client.query("UPDATE study_agent_units SET finished_at=now()-interval '3 minutes',pending=ARRAY['acceso_denegado'] WHERE key=$1",[lease.key]);
+        let attempts=0;
+        await sweepStudyUnits(pool,async (_db:Pool,resumed:typeof ctx,start:object)=>{
+          if(resumed.scope.studyId!==fallen)return;
+          attempts++;
+          const next=await journal.claim({...options,thread:digest(fallen),request:"continue",...start});
+          assert.ok(next);
+          await journal.finish(next,"done",600);
+        });
+        assert.equal(attempts,1);
+        assert.equal((await journal.state()).at(-1)?.status,"done");
+      });
+
       assert.ok((await readCorpus(pool,s,filters,"nada"))[0]!.mentions>count[0]!.mentions);
+      await t.test("959d orphaned update is visible, recoverable and cancellable by another authorized actor",async()=>{
+        const other=randomUUID();
+        await client.query(`INSERT INTO users(id,email,user_type,primary_role,status)
+          VALUES($1,$2,'noisia_internal','noisia_admin','active')`,[other,other+"@example.invalid"]);
+        const peer={...updated,actor:other};
+        const id=await editions.startEdition(pool,peer,firstEdition.spec.id);
+        await client.query("UPDATE users SET status='suspended' WHERE id=$1",[other]);
+        assert.equal((await editions.editionStatus(pool,updated))?.state,"takeover");
+        assert.equal(await editions.startEdition(pool,updated,firstEdition.spec.id),id);
+        assert.equal((await client.query("SELECT actor_id FROM study_edition_updates WHERE measurement_id=$1",[id])).rows[0].actor_id,s.actor);
+        await editions.cancelEdition(pool,updated,firstEdition.spec.id,id!);
+        assert.equal((await editions.editionStatus(pool,updated))?.state,"available");
+      });
+      await t.test("959e a failed measurement explains why and can restart",async()=>{
+        const id=await editions.startEdition(pool,updated,firstEdition.spec.id);
+        await client.query("UPDATE signal_studies SET status='failed',error_code='study_market_mismatch',completed_at=now() WHERE id=$1",[id]);
+        const status=await editions.editionStatus(pool,updated);
+        assert.equal(status?.state,"failed");
+        assert.equal(status?.reason,"market");
+        const next=await editions.startEdition(pool,updated,firstEdition.spec.id);
+        assert.equal((await client.query("SELECT status FROM signal_studies WHERE id=$1",[next])).rows[0].status,"queued");
+        await editions.cancelEdition(pool,updated,firstEdition.spec.id,next!);
+      });
+      await t.test("B.7 one click pins a measurement, resumes once and publishes both formats together",async t=>{
+        const {editionStatus,startEdition,claimEdition,pendingEditions}=await import("./edition-update");
+        const {finishEdition}=await import(new URL("study-agent/edition-update.ts",studio).href);
+        const notice=await editionStatus(pool,updated);
+        assert.equal(notice?.state,"available");
+        assert.equal(notice?.through,"2026-09-30");
+        assert.ok(notice.until>notice.through);
+        const start=()=>startEdition(pool,updated,firstEdition.spec.id);
+        const [a,b]=await Promise.all([start(),start()]);
+        assert.equal(a,b);
+        assert.ok(a);
+        assert.equal(await claimEdition(pool,updated),undefined);
+        assert.deepEqual(await opened(),priorEdition);
+        assert.equal((await editionStatus(pool,updated))?.state,"running");
+        const later=await maps.laterProjection();
+        await maps.project(later);
+        const permissions=(ok:boolean)=>client.query(`UPDATE signal_studio_roots SET evidence=$2
+          WHERE workspace_id=$1 AND root_id=(SELECT root FROM labeled WHERE w=$1 AND n=1)`,[s.workspace,ok]);
+        await permissions(false);
+        try{
+          const {stepSignalStudyV1}=await import(new URL("../../../services/workers/src/workers/signal-study-job.ts",import.meta.url).href);
+          const job=await client.query("UPDATE signal_studies SET status='running',step='axes_asked',lease_token=gen_random_uuid(),lease_until=now()+interval '1 minute' WHERE id=$1 AND status='queued' RETURNING *",[a]);
+          await stepSignalStudyV1({database:pool,study:job.rows[0],agent:()=>assert.fail("unexpected approval")});
+          // A change of rank must not transfer m01 to another motive.
+          const ranked=structuredClone(output);
+          ranked.motives.unshift({...ranked.motives[0]!,motive_key:"other",verbatims:[]});
+          const {brandProgress}=await import("../signal-workspace-topics-serving");
+          const progress=()=>brandProgress({database:pool,workspace_id:s.workspace,actor_user_id:s.actor,brand_id:s.brand,from:null,through:null});
+          const totals=await progress();
+          const measured=await client.query(`UPDATE signal_studies SET status='completed',step='published',
+            output=$2,completed_at=now(),lease_token=NULL,lease_until=NULL WHERE id=$1 AND step='motives_named' RETURNING base_map_id`,[a,ranked]);
+          assert.equal(measured.rows[0].base_map_id,maps.b);
+          await t.test("959g hidden measurement does not count as another study",async()=>{
+            const now=await progress();
+            assert.equal(now.published,totals.published);
+            assert.equal(now.latest,totals.latest);
+          });
+          assert.ok((await pendingEditions(pool)).some(candidate=>candidate.study===source && candidate.actor===s.actor));
+          const lease=await claimEdition(pool,updated);
+          assert.ok(lease);
+          assert.equal(await claimEdition(pool,updated),undefined);
+          await client.query("UPDATE study_edition_updates SET lease_until=now()-interval '1 minute' WHERE measurement_id=$1",[a]);
+          const recovered=await claimEdition(pool,updated);
+          assert.ok(recovered);
+          const agent=async()=>[{path:"page.slides.1.title",text:"Así crece la conversación",reason:"Aumentó la conversación observada."}];
+          await assert.rejects(finishEdition(context,lease,agent),/lease_changed/);
+          const {resolveDocument}=await import(new URL("study-data/resolve.ts",studio).href);
+          const {refresh,references}=await import(new URL("study-data/refresh.ts",studio).href);
+          const options={role:"client",theme:syntheticResolvedPage.theme,locale:"es-MX"};
+          const presentation=async(d:typeof doc)=>{
+            const ids=[...new Set(JSON.stringify(d).match(/[qc]_[a-f0-9]{12}/g)??[])];
+            return {...options,refs:references(await getRefs(pool,updated,ids),"client")};
+          };
+          await finishEdition(context,recovered,agent,presentation);
+          const {revisionStore}=await import("./composition-revisions");
+          const head=await revisionStore(pool,updated).read();
+          assert.equal(head?.revision,2);
+          const fresh=head!.document as typeof doc;
+          assert.deepEqual(fresh.page.slides[0],original.page.slides[0]);
+          assert.equal(fresh.edition.period.to,notice.until);
+          assert.equal((await scoped(pool,updated,async(_,c)=>c.map)),maps.b);
+          const replacement=fresh.page.slides[2].blocks[0].data.voice[0];
+          assert.notEqual(replacement,voice.id);
+          const [newVoice]=await getRefs(pool,updated,[replacement]);
+          assert.equal(fresh.stories.stories[0].scenes[3].text,(newVoice!.snapshot as typeof voice).text);
+          assert.notEqual(fresh.stories.stories[0].scenes[3].text,voice.text);
+          assert.equal(fresh.page.slides[1].title,"Así crece la conversación");
+          const nextRef=fresh.page.slides[1].blocks[0].data.total.split(".")[0];
+          assert.notEqual(nextRef,packet.ref);
+          assert.ok(fresh.stories.stories[0].scenes[2].value.ref.startsWith(nextRef));
+          const [entry]=await getRefs(pool,updated,[nextRef]);
+          assert.ok((entry!.snapshot as typeof packet).rows[0].mentions>packet.rows[0].mentions);
+          const {refs}=await presentation(fresh);
+          const resolved=resolveDocument(fresh,refs,options);
+          assert.equal(resolved.page.slides[1].blocks[0].values.total.value,
+            resolved.stories.stories[0].scenes[2].value.value);
+          assert.equal(resolved.page.slides[1].blocks[0].values.total.value,(entry!.snapshot as typeof packet).rows[0].mentions);
+          assert.deepEqual(await refresh(fresh,context,options),[]);
+          const status=await editionStatus(pool,updated);
+          assert.deepEqual(status?.changes?.map(c=>c.id),["s02","s05","a"]);
+          assert.ok(status?.changes?.every(c=>c.reason.length));
+          assert.deepEqual(await opened(),priorEdition);
+          const next=await publishFixture(pool,s,email,source,1,fresh,head!.id);
+          assert.equal(await opened(),null);
+          assert.equal(await editionStatus(pool,updated),undefined);
+          assert.equal((await studyPublication(pool,reader,{op:"read",token:next.token}))?.kind,"reader");
+          await maps.project(maps.c);
+          try{
+            assert.equal((await editionStatus(pool,updated))?.state,"replaced");
+            await assert.rejects(startEdition(pool,updated,head!.id),/mapa_reemplazado/);
+          }
+          finally{await maps.project(maps.b)}
+        }finally{await permissions(true);await maps.project(maps.b)}
+      });
       await t.test("published link and publication material retain the same edition",async()=>{
         assert.deepEqual(await open(),saved);
         assert.deepEqual(await readStudyDraft(pool,s,legacy),draft);

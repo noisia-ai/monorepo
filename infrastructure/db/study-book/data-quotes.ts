@@ -9,7 +9,7 @@ export function readQuotes(database:Database,s:StudyScope,m:Motive,country?:stri
     const map = await requireMap(db,s,ctx);
     const params:unknown[] = [s.workspace,map,m.key,
       JSON.stringify(m.verbatims.map((v,pos)=>({...v,pos,literal:quoteText(v.quote)}))),ctx.timezone];
-    const cut = await answerCut(db,s,v=>"$"+params.push(v),true);
+    const cut = await answerCut(db,{...s,study:ctx.measurement??s.study},v=>"$"+params.push(v),true);
     const sql = `
       SELECT i.pos,original.id root,i.quote AS text,original.platform network,original.url,
         (original.published_at AT TIME ZONE $5)::date::text AS date,attr.country,
@@ -47,7 +47,7 @@ export function readShortQuotes(database: Database, s: StudyScope, m: Motive,
   return scoped(database,s,async (db,ctx)=>{
     const map=await requireMap(db,s,ctx);
     const params:unknown[]=[s.workspace,map,m.key,ctx.timezone,period.from,period.to,country ?? null,direction ?? null];
-    const cut=await answerCut(db,s,v=>"$"+params.push(v),true);
+    const cut=await answerCut(db,{...s,study:ctx.measurement??s.study},v=>"$"+params.push(v),true);
     const result=await db.query<Original>(`
       SELECT original.id root,original.text_clean AS text,original.platform network,original.url,
         (original.published_at AT TIME ZONE $4)::date::text AS date,attr.country,

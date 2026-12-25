@@ -724,8 +724,8 @@ export async function brandProgress(args: {database:Database;workspace_id:string
         FROM slots s LEFT JOIN files b ON b.acquisition_slot_id=s.id AND b.acquisition_slot_digest=s.definition_hash GROUP BY s.id)
       SELECT (${collectedConversation("$2","$3","$4")}) collected, count(*)::int slots,count(*) FILTER(WHERE received)::int received,count(*) FILTER(WHERE waiting)::int waiting,
         (SELECT count(*)::int FROM files) files,
-        (SELECT count(*)::int FROM signal_studies WHERE workspace_id=$1 AND status='completed' AND NOT receipt ? 'discarded') published,
-        (SELECT max(completed_at)::text FROM signal_studies WHERE workspace_id=$1 AND status='completed' AND NOT receipt ? 'discarded') latest
+        (SELECT count(*)::int FROM signal_studies WHERE workspace_id=$1 AND status='completed' AND NOT receipt ? 'discarded' AND NOT receipt ? 'edition_of') published,
+        (SELECT max(completed_at)::text FROM signal_studies WHERE workspace_id=$1 AND status='completed' AND NOT receipt ? 'discarded' AND NOT receipt ? 'edition_of') latest
       FROM progress`,[args.workspace_id,args.from,args.through,scope.timezone]);
     return {...result.rows[0]!,processing_status:await mapStatusAfterAccess(client,args.workspace_id)};
   });

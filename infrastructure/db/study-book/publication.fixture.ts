@@ -4,12 +4,12 @@ import type { Pool } from "pg";
 import { studyPublication,type PublicationScope } from "../study-publication";
 import { revisionStore } from "./composition-revisions";
 
-export async function publishFixture(pool:Pool,team:PublicationScope,email:string,study: string, base: number) {
+export async function publishFixture(pool:Pool,team:PublicationScope,email:string,study: string, base: number,document:unknown={ version: "study-agent-v1", edition: { markets: ["MX"] } },existing?:string) {
   const title = study + "-" + base;
-  const { id } = await revisionStore(pool, { ...team, study }).save({
-    base, document: { version: "study-agent-v1", edition: { markets: ["MX"] } },
+  const id = existing ?? (await revisionStore(pool, { ...team, study }).save({
+    base, document,
     key: randomUUID(), input: { title }, reason: "plan", origin: "turno",
-  });
+  })).id;
   const resolved = { page: { title }, stories: { stories: [{ title }] } };
   const snapshot = Buffer.from(JSON.stringify(resolved));
   const edition = {

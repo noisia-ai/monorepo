@@ -35,7 +35,7 @@ export async function readTopics(database:Pick<Pool,"connect"|"query">,s:StudySc
     const mapId=await requireMap(client,s,ctx);
     const map=await edits.finalMap(client,s.workspace,mapId);
     if (!map || map.base_map_id!==mapId) unsupported("topico");
-    const historical=ctx.currentMap!==mapId;
+    const historical=!!s.study || ctx.currentMap!==mapId;
     if (!historical && !(await topicFactStamp(client,s.workspace,map))?.current) unsupported("topico");
     const params:unknown[]=[s.workspace,map.base_map_id,timezone,f.periodo.from,f.periodo.to,
       previous(f.periodo).from,f.red ?? null,f.pais ?? null,f.idioma ?? null];
