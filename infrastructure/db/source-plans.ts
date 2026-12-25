@@ -1,10 +1,11 @@
+import { loadMassLabelingStudyPolicyWithClientV1 } from "./signal-mass-labeling-study-policy";
 import { samplingLanguage } from "./source-market";
 import { sourceActor, bindSources } from "./source-authority";
 import type { Pool, PoolClient } from "pg";
 import { approvedSourceContext, recordSourcePreparation } from "./agent-sources";
 import { businessFeature } from "./noisia-features";
 import { defaultEnabled } from "./feature-keys";
-import { ConnectorUnavailable, queueSourceStep, releaseSourceProbe } from "./signal-connectors";
+import { ConnectorUnavailable, tikTokTerms, openConnectorGaps, queueSourceStep, releaseSourceProbe } from "./signal-connectors";
 import {
   catalog,
   collection,
@@ -158,7 +159,13 @@ async function history(db: PoolClient, row: Context) {
 }
 async function dispatch(db: PoolClient, row: Context, actor: string, state: State, runs: Capture[]) {
   const connected = state.channels.filter((c) => state.targets[c.network]?.verified);
-  const steps = nextSteps({ ...state, channels: connected }, runs);
+  const plan = { ...state, channels: connected };
+  let steps = nextSteps(plan, runs);
+  const tikTok = connected.find(c=>c.network==="tiktok");
+  if(tikTok && steps.some(s=>s.network==="tiktok" && !s.probe && !s.retry)){
+    const order=await tikTokTerms(db,row.workspace,row.revision_id,state.language,latest(tikTok).terms);
+    steps=nextSteps(plan,runs,order);
+  }
   const maps = connected.find(c => c.network === "maps");
   const past = runs.filter(r => r.step.network === "maps");
   // A scope rejection normally stays closed. Repair only missing-location
@@ -304,12 +311,12 @@ async function load(db: PoolClient, row: Context, readOnly = false) {
 // Chat and the automatic review call the same tool handlers. Review uses
 // the existing transaction so it cannot observe a different plan version.
 function fuentes__vocabulario(state: State, sample?: {
-  network: Network; evidence: {text:string; relevance:string|null; recent:boolean}[]; terms:string[];
+  network: Network; evidence: {text:string; relevance:string|null; recent:boolean;focus:string|null;language:string|null}[]; terms:string[];lexicon:string[];
 }) {
   if (sample) {
     const {network,evidence,terms}=sample;
     state.suggestions[network] = vocabulary(
-      evidence.filter(v=>v.recent), evidence.filter(v=>!v.recent), terms,
+      evidence.filter(v=>v.recent), evidence.filter(v=>!v.recent), terms, {language:state.language,lexicon:sample.lexicon},
     );
   }
   return state.suggestions;
@@ -334,9 +341,17 @@ async function learn(db: PoolClient, row: Context, state: State) {
      AND r.automatic AND r.daily_grant=c.daily_grant AND r.daily_plan->>'revision'=$2::text
      AND r.daily_grant=(SELECT id FROM signal_ingestion_changes i WHERE i.workspace_id=r.workspace_id ORDER BY id DESC LIMIT 1)
      AND EXISTS(SELECT FROM signal_ingestion_changes i WHERE i.id=r.daily_grant AND i.enabled)))
+   -- Pending projections must not occupy all ten slots ahead of ready batches.
+   AND NOT EXISTS (
+     SELECT FROM (SELECT id FROM mentions WHERE workspace_id=r.workspace_id AND source_file_id=b.id
+       AND canonical_mention_id=id AND inclusion_status='included' ORDER BY id LIMIT 1500) sample
+     HAVING count(*)>0 AND NOT bool_or(EXISTS(SELECT FROM signal_studio_roots facts
+       WHERE facts.workspace_id=r.workspace_id AND facts.root_id=sample.id
+         AND facts.metrics AND facts.evidence AND facts.text_valid AND facts.category_focus<>'undetermined')))
   ORDER BY r.created_at LIMIT 10 FOR UPDATE OF r SKIP LOCKED`,
     [row.workspace, row.revision_id],
   );
+  let lexicon:string[]|undefined;
   for (const b of batches.rows) {
     const c = state.channels.find((ch) => ch.network === b.network);
     if (!c || !state.targets[b.network]?.verified) {
@@ -347,21 +362,29 @@ async function learn(db: PoolClient, row: Context, state: State) {
       continue;
     }
     const evidence = (
-      await db.query<{ text: string; relevance: string | null; recent: boolean }>(
+      await db.query<{ text: string; relevance: string | null; recent: boolean; focus:string|null;language:string|null }>(
         `WITH sample AS (
-   (SELECT id,text_clean,true recent FROM mentions WHERE workspace_id=$1 AND canonical_mention_id=id
+   (SELECT id,text_clean,language,true recent FROM mentions WHERE workspace_id=$1 AND canonical_mention_id=id
      AND source_file_id=$2 AND inclusion_status='included' ORDER BY id LIMIT 1500)
     UNION ALL
-   (SELECT id,text_clean,false FROM mentions WHERE workspace_id=$1 AND canonical_mention_id=id
+   (SELECT id,text_clean,language,false FROM mentions WHERE workspace_id=$1 AND canonical_mention_id=id
      AND source_file_id<>$2 AND inclusion_status='included' ORDER BY published_at DESC,id LIMIT 1500))
-   SELECT left(s.text_clean,2000) AS text,s.recent,f.relevance FROM sample s
+   SELECT left(s.text_clean,2000) AS text,s.recent,s.language,f.relevance,
+     CASE WHEN facts.metrics AND facts.evidence AND facts.text_valid THEN facts.category_focus END focus
+   FROM sample s
+   LEFT JOIN signal_studio_roots facts ON facts.workspace_id=$1 AND facts.root_id=s.id
    LEFT JOIN signal_mention_facets_current_v1 f ON f.workspace_id=$1 AND f.root_id=s.id AND NOT f.requires_context_review`,
         [row.workspace, b.batch],
       )
     ).rows;
-    const suggestions=fuentes__vocabulario(state,{network:c.network,evidence,terms:latest(c).terms});
+    // The import often finishes before classification. Leave it in the
+    // durable queue until the current projection contains usable labels.
+    const recent=evidence.filter(item=>item.recent);
+    if(recent.length && !recent.some(item=>item.focus && item.focus!=="undetermined")) continue;
+    lexicon ??= (await loadMassLabelingStudyPolicyWithClientV1(db,row.workspace)).lexicon_terms;
+    const suggestions=fuentes__vocabulario(state,{network:c.network,evidence,terms:latest(c).terms,lexicon});
     for (const item of suggestions[c.network]!.include) {
-      if (fuentes__probar(state,c.network,item.term,"cooccurrence " + item.hits + "/" + item.background,b.grant_id ?? undefined)) break;
+      if (fuentes__probar(state,c.network,item.term,"cooccurrence " + item.hits + "/" + item.background+" focus-v1",b.grant_id ?? undefined)) break;
     }
     await db.query(`UPDATE signal_connector_runs SET source_reviewed_at=now() WHERE id=$1 AND workspace_id=$2`, [
       b.run,
@@ -507,6 +530,8 @@ export async function advanceSourcePlans(
           state.targets = await currentTargets(db, row, state);
         }
         const runs = await history(db, row);
+        for(const channel of state.channels) channel.pending=channel.pending.filter(item=>
+          !item.reason.startsWith("cooccurrence ") || item.reason.endsWith(" focus-v1"));
         if (state.channels.some(c=>c.pending.some(item=>item.dailyGrant))) {
           const grant=(await db.query("SELECT id,enabled FROM signal_ingestion_changes WHERE workspace_id=$1 ORDER BY id DESC LIMIT 1",[row.workspace])).rows[0];
           for (const c of state.channels) c.pending=c.pending.filter(item=>!item.dailyGrant || (grant?.enabled && item.dailyGrant===grant.id));
@@ -606,18 +631,25 @@ export async function sourceTool(
   });
 }
 
-type Activity = {status:string; reason:string|null; retry:boolean};
-function networkProgress(connected:boolean, count:number, work:Activity[]) {
+type Activity = {
+  network:Network; status:string; reason:string|null; retry:boolean; duplicates:boolean;
+  from_at:Date; until_at:Date;
+};
+function networkProgress(connected:boolean, count:number, current?:Activity) {
   if(!connected) return "unavailable";
-  if(work.some(r=>r.status==="reconciliation_required" && r.reason!=="recover")) return "review";
-  if(work.some(r=>r.status==="paused_budget")) return "paused";
-  const active=work.filter(r=>["queued","waiting","sending","importing"].includes(r.status));
-  if(work.some(r=>r.reason==="recover")) return "recover";
-  if(active.some(r=>r.reason==="backup")) return "backup";
-  if(active.some(r=>r.retry || r.reason==="server" || r.reason==="rate")) return "retry";
-  if(work.some(r=>r.status==="partial" || r.status==="failed")) return count?"partial":"failed";
-  if(active.length || !work.length) return "collecting";
-  return count?"received":"empty";
+  if(!current) return "collecting";
+  const {status,reason,retry,duplicates}=current;
+  if(status==="reconciliation_required") return "review";
+  if(reason==="format_fault") return "formatFault";
+  if(reason==="recover") return "recover";
+  if(status==="paused_budget") return "paused";
+  if(status==="partial" || reason==="incomplete") return "partial";
+  if(status==="failed") return count?"partial":"failed";
+  if(status==="accepted" || status==="empty") return duplicates?"duplicates":count?"received":"empty";
+  if(reason==="backup") return "backup";
+  if(reason==="service") return "service";
+  if(retry || ["server","rate","resume_segment","next_segment"].includes(reason??"")) return "retry";
+  return "collecting";
 }
 
 export async function sourcePanel(pool: Database, workspace: string, actor: string) {
@@ -670,12 +702,43 @@ export async function sourcePanel(pool: Database, workspace: string, actor: stri
         [workspace, row.revision_id, row.zone],
       )
     ).rows;
-    const rolling = (await db.query<Activity & {network: Network}>(`
-      SELECT DISTINCT ON (c.project_ref) c.project_ref network,r.status,r.reason,false retry
+    // Do not let a failed search for an older term override the latest
+    // capture. Keep historical incomplete windows in the detail below.
+    const current = (await db.query<Activity>(`
+      SELECT DISTINCT ON (c.project_ref) c.project_ref network,r.status,r.reason,r.from_at,r.until_at,
+        coalesce((r.source_step->>'retry')::int,0)>0 retry,
+        coalesce((b.record_count>0 AND b.record_count=b.duplicate_count),
+          (r.source_summary->>'raw')::int>0 AND (r.source_summary->>'fresh')::int=0,false) duplicates
       FROM signal_connector_runs r JOIN signal_connector_connections c
         ON c.workspace_id=r.workspace_id AND c.id=r.connection_id
-      WHERE r.workspace_id=$1 AND c.source_revision_id=$2 AND r.daily_plan IS NOT NULL
-      ORDER BY c.project_ref,r.created_at DESC,r.id DESC`,[workspace,row.revision_id])).rows;
+      LEFT JOIN import_batches b ON b.workspace_id=r.workspace_id AND b.connector_run_id=r.id AND b.status='completed'
+      WHERE r.workspace_id=$1 AND (r.source_revision_id=$2 OR (c.source_revision_id=$2 AND r.daily_plan IS NOT NULL))
+        AND r.reason IS DISTINCT FROM 'sample_rejected'
+      ORDER BY c.project_ref,(r.status NOT IN ('accepted','empty','partial','failed')) DESC,
+        r.created_at DESC,coalesce((r.source_step->>'retry')::int,0) DESC,r.id DESC`,[workspace,row.revision_id])).rows;
+    // Project only team-facing counts. A pending import has no final split yet.
+    const captures=(await db.query<{
+      network:string;term:string;from:Date;until:Date;language:string|null;requested:number;received:number;
+      matches:number|null;fresh:number|null;duplicates:number|null;
+    }>(`SELECT c.project_ref network,coalesce(r.source_step->>'term',r.daily_plan->'terms'->>(e.key::int)) term,
+      r.from_at "from",r.until_at until,coalesce(e.value->>'language',r.source_step->>'language') language,
+      CASE WHEN r.source_step IS NOT NULL THEN
+        (SELECT coalesce(sum(a.requests),0)::int FROM signal_connector_attempts a WHERE a.run_id=r.id AND a.workspace_id=r.workspace_id)
+        ELSE (e.value->>'requested')::int END requested,
+      CASE WHEN r.source_step IS NOT NULL AND b.id IS NOT NULL THEN b.record_count ELSE (e.value->>'received')::int END received,
+      CASE WHEN r.daily_plan IS NOT NULL OR b.id IS NULL OR b.record_count=(e.value->>'received')::int
+        THEN (e.value->>'matches')::int END matches,
+      CASE WHEN r.status='empty' THEN 0 WHEN r.daily_plan IS NULL THEN b.included_count ELSE (e.value->>'fresh')::int END fresh,
+      CASE WHEN r.status='empty' THEN 0 WHEN r.daily_plan IS NULL THEN b.duplicate_count ELSE (e.value->>'duplicates')::int END duplicates
+      FROM signal_connector_runs r JOIN signal_connector_connections c ON c.workspace_id=r.workspace_id AND c.id=r.connection_id
+      LEFT JOIN import_batches b ON b.workspace_id=r.workspace_id AND b.connector_run_id=r.id AND b.status='completed'
+      -- Before term counters, a historical batch still identifies its one term.
+      -- Do not infer a split for a multi-term daily import.
+      CROSS JOIN LATERAL jsonb_each(CASE WHEN r.source_step IS NOT NULL AND b.id IS NOT NULL AND r.term_counts='{}'
+        THEN '{"0":{}}'::jsonb ELSE r.term_counts END) e
+      WHERE r.workspace_id=$1 AND (r.source_revision_id=$2 OR r.daily_plan->>'revision'=$2::uuid::text)
+        AND (r.source_expiry IS NULL OR r.source_expiry>now())
+      ORDER BY r.created_at DESC,r.id,e.key::int`,[workspace,row.revision_id])).rows;
     const all = await history(db, row);
     const paused = all.some(
       (r) =>
@@ -685,6 +748,8 @@ export async function sourcePanel(pool: Database, workspace: string, actor: stri
     const latestRuns = new Map<string, Capture>();
     for (const r of all) {
       if (r.reason === "sample_rejected") continue;
+      const activity=current.find(item=>item.network===r.step.network);
+      if(r.status==="failed" && r.reason==="scope" && activity && activity.status!=="failed") continue;
       const { network, term, from, backup } = r.step;
       latestRuns.set(JSON.stringify([network, term, from, backup]), r);
     }
@@ -698,8 +763,9 @@ export async function sourcePanel(pool: Database, workspace: string, actor: stri
     return {
       scope: s,
       view: {
+        captures,
         issue: state.issue ?? null,
-        mapsScope: [...latestRuns.values()].some(r=>r.step.network==="maps" && r.status==="failed" && r.reason==="scope"),
+        mapsScope: current.some(r=>r.network==="maps" && r.status==="failed" && r.reason==="scope"),
         draftPreserved: !!draft && !!saved && draft.plan_version < (state.planVersion ?? 0),
         slotNotice: !!state.slotNotice,
         replaced: !!state.replaced,
@@ -710,12 +776,14 @@ export async function sourcePanel(pool: Database, workspace: string, actor: stri
         revision: row.revision_id,
         channels: projection(state).map(({network,connected,versions,comments,pending})=>{
           const count=daily.reduce((n,d)=>n+(d.network===network?d.count:0),0);
-          const work=[...latestRuns.values()].filter(r=>r.step.network===network)
-            .map(r=>({status:r.status,reason:r.reason,retry:!!r.step.retry}));
-          work.push(...rolling.filter(r=>r.network===network));
-          return {network,connected,versions,comments,pending,progress:networkProgress(connected,count,work)};
+          const activity=current.find(r=>r.network===network);
+          const progress=networkProgress(connected,count,activity);
+          const incomplete=activity && progress==="partial" ?
+            {from:activity.from_at.toISOString(),until:activity.until_at.toISOString()}:null;
+          return {network,connected,versions,comments,pending,progress,incomplete};
         }),
         windows: state.windows,
+        gaps: await openConnectorGaps(db,workspace,row.revision_id),
         daily,
         runs,
       },

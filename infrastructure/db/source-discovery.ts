@@ -184,7 +184,7 @@ export function revert(c: Channel, version: number, expected: number) {
   recordChange(c,prior.terms,prior.backup,"revert " + version);
   c.pending = [];
 }
-type Evidence = { text: string; relevance?: string | null };
+type Evidence = { text: string; relevance?: string | null; focus?:string|null; language?:string|null };
 function anchored(row: Evidence, terms: string[]) {
   if (row.relevance && row.relevance !== "unknown") return row.relevance === "relevant";
   const words = " " + fold(row.text).replace(/[^\p{L}\p{N}_]+/gu, " ") + " ";
@@ -213,11 +213,19 @@ export function summarize(rows: (ConnectorMention & Evidence)[], terms: string[]
   };
 }
 const stop = new Set(
-  "para como esta pero sobre también tiene esto desde porque cuando entre este esto that with from this have your https http para todos donde solo".split(
+  "para como esta pero sobre también tiene esto desde porque cuando entre este esto that with from this have your https http para todos donde solo cosas cosa gente algo nada todo mucho siempre ahora gracias hola bien bueno buena mejor mismo misma dice hacer hace gran tener puede sabe aquí aqui muy mas más otro otra unas unos también tiempo día dias días today yesterday things people thing something good best time like when just very more other what only them than will joke logistics".split(
     " ",
   ),
 );
-export function vocabulary(batch: Evidence[], background: Evidence[], terms: string[]) {
+type Admission={language:string;lexicon:string[]};
+export function vocabulary(batch: Evidence[], background: Evidence[], terms: string[], admission?:Admission) {
+  // Co-occurrence alone is not category evidence. Limit ordinary words to
+  // the governed vocabulary. New compound tags must carry an approved stem.
+  const lexicon=new Set(admission?.lexicon.map(fold));
+  const stems=admission ? [...terms,...lexicon].map(term=>fold(term).replace(/[^\p{L}\p{N}]/gu,""))
+    .filter(term=>term.length>=4 && !stop.has(term)) : [];
+  if(admission) batch=batch.filter(row=>row.focus==="about" &&
+    row.language?.trim().toLowerCase().split(/[-_]/u)[0]===admission.language);
   const counts = new Map<string, number[]>(),
     known = new Set(terms.flatMap((t) => fold(t).split(/\s+/u)));
   const observe = (row: Evidence, index: number) => {
@@ -226,7 +234,10 @@ export function vocabulary(batch: Evidence[], background: Evidence[], terms: str
         .replace(/(?:https?:\/\/|@)\S+/gu, "")
         .match(/#?[\p{L}][\p{L}\p{N}_]{3,59}/gu),
     )) {
-      if (stop.has(token) || known.has(token) || known.has(token.replace(/^#/, ""))) continue;
+      const bare=token.replace(/^#/,"");
+      if (stop.has(bare) || known.has(token) || known.has(bare)) continue;
+      if(admission && !lexicon.has(bare) &&
+        !(token.startsWith("#") && stems.some(stem=>bare!==stem && (bare.startsWith(stem)||bare.endsWith(stem))))) continue;
       const n = counts.get(token) ?? [0, 0, 0];
       n[index] = n[index]! + 1;
       counts.set(token, n);
@@ -252,7 +263,23 @@ export function vocabulary(batch: Evidence[], background: Evidence[], terms: str
 
 export type Capture = { id: string; status: string; reason: string | null; step: SourceStep; summary?: Probe | null };
 const finished = (r: Capture) => ["accepted", "empty", "partial", "failed"].includes(r.status);
-export function nextSteps(plan: Plan, runs: Capture[]) {
+export function prioritizeTikTok(terms:string[], rows:{term:string;received:number;matches:number}[]) {
+  const totals=new Map<string,{received:number;matches:number}>();
+  for (const row of rows) {
+    const key=fold(row.term);
+    const total=totals.get(key) ?? {received:0,matches:0};
+    total.received+=row.received;
+    total.matches+=row.matches;
+    totals.set(key,total);
+  }
+  function share(term:string) {
+    const total=totals.get(fold(term));
+    return total?.received ? total.matches/total.received : 0;
+  }
+  return [...terms].sort((a,b)=>share(b)-share(a));
+}
+
+export function nextSteps(plan: Plan, runs: Capture[], tikTokOrder?:string[]) {
   const closed = new Set(runs.filter((r) => r.reason === "closed").map((r) => r.step.network));
   if (closed.size) plan = { ...plan, channels: plan.channels.filter((c) => !closed.has(c.network)) };
   const retries = plan.channels.flatMap((c) => {
@@ -262,6 +289,7 @@ export function nextSteps(plan: Plan, runs: Capture[]) {
       (prior.step.probe === "candidate" && (prior.step.version !== c.versions.length ||
         !c.pending.some(item => item.term === prior.step.term))) ||
       (prior.step.retry ?? 0) >= 3 ||
+      prior.reason === "format_fault" ||
       prior.reason === "provider_exhausted" ||
       prior.reason === "authority" ||
       prior.reason === "closed" ||
@@ -289,7 +317,8 @@ export function nextSteps(plan: Plan, runs: Capture[]) {
   for (const period of plan.windows) {
     const steps: SourceStep[] = [];
     for (const c of free) {
-      const term = latest(c).terms.find(
+      const terms = c.network==="tiktok" && tikTokOrder ? tikTokOrder : latest(c).terms;
+      const term = terms.find(
         (t) =>
           !runs.some(
             (r) => r.step.network === c.network && r.step.from === period.from && fold(r.step.term) === fold(t),

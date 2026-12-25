@@ -150,6 +150,7 @@ export const recipes: Record<string, { posts: Recipe; comments?: Recipe; reviews
 export type Progress = {
   start: number;
   phase: "posts" | "comments" | "reviews";
+  singleInterval?: boolean;
   token?: string | number;
   seen: string[];
   dry: number;

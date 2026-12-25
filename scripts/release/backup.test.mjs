@@ -41,13 +41,19 @@ test("a 0402 database already has both triggers replaced by family pages in 0404
 });
 
 const late = {
+  "0414": ["connector_renewal", 4],
+  "0413": ["connector_gaps", 5],
   "0366": ["envelope_reason", 1], "0368": ["registry_columns", 4], "0370": ["results_by_key", 1],
   "0380": ["first_build_policy", 1], "0393": ["subject_roster", 1], "0394": ["recovery_columns", 9],
   "0395": ["review_basis", 2], "0396": ["connector_recovery", 5],
   "0403": ["source_settlement", 2],
 };
-const lateAt = through => Object.fromEntries(Object.entries(late).map(([version,[key,count]]) =>
-  [key, version <= through ? count : 0]));
+const lateAt = through => ({
+  ...(through >= "0405" && {private_daily_pause:2}),
+  ...(through >= "0409" && {monid_rights:1}),
+  ...(through >= "0410" && {private_discard:1}),
+  ...Object.fromEntries(Object.entries(late).map(([version,[key,count]]) =>
+  [key, version <= through ? count : 0]))});
 
 test("each late marker detects partial, earlier and later schemas before storage", () => {
   for (const [version,[key,count]] of Object.entries(late)) {

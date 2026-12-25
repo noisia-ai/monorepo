@@ -334,8 +334,11 @@ export function createSignalSentioneCsvIngester(pool: Pick<Pool, "query">) {
       }, {});
       // A capture started before Context was added can still have the old
       // first-page header. A new part appends context after that entire row.
-      if(params.connectorFormat==="monid-v1" && !header.includes("context") && cells.length===header.length+1)
-        rowObj.context=cells.at(-1)?.trim() ?? "";
+      if(params.connectorFormat==="monid-v1") {
+        let extra=header.length;
+        if(!header.includes("context") && cells.length>extra) rowObj.context=cells[extra++]?.trim() ?? "";
+        if(!header.includes("capture term") && cells.length>extra) rowObj["capture term"]=cells[extra]?.trim() ?? "";
+      }
       if(!ingestion) {
         try {
           timestamps!.required(pick(rowObj,dateKeys),"Created");
