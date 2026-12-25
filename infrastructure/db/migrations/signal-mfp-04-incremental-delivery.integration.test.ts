@@ -1,3 +1,4 @@
+import {laterWriterXid} from "./signal-incremental-writer.fixture";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
@@ -216,7 +217,7 @@ test("A15 | visibility from the new import to the authorized dashboard",{
       }
       const batch=randomUUID();
       await load(batch,n,100);
-      await q("INSERT INTO signal_root_changes SELECT workspace_id,mention_id,'mention',pg_current_xact_id() FROM signal_mention_import_memberships WHERE import_batch_id=$1",[batch]);
+      await q("INSERT INTO signal_root_changes SELECT workspace_id,mention_id,'mention',$2::xid8 FROM signal_mention_import_memberships WHERE import_batch_id=$1",[batch,await laterWriterXid()]);
       mark("import");
       const resolved=await snapshot(prep);
       console.log("A15 snapshot roots",n,resolved);

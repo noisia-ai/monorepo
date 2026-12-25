@@ -1,3 +1,4 @@
+import {laterWriterXid} from "./signal-incremental-writer.fixture";
 import assert from "node:assert/strict";
 import test from "node:test";
 import pg from "pg";
@@ -48,7 +49,7 @@ test("A15 | only changed roots are resolved again, including country and focus c
       const cold=performance.now();
       assert.equal((await refresh()).written,n);
       const before=Math.round(performance.now()-cold);
-      await q(`INSERT INTO signal_root_changes SELECT workspace_id,root_id,'mention',pg_current_xact_id()
+      await q(`INSERT INTO signal_root_changes SELECT workspace_id,root_id,'mention','${await laterWriterXid()}'::xid8
           FROM signal_mass_labeling_items WHERE ordinal<=100;
         UPDATE mentions SET country='ES' WHERE id IN (SELECT root_id FROM signal_root_changes);
         INSERT INTO signal_listening_answers SELECT workspace_id,root_id,8,'about','{"about":0.75}',decode('aa','hex') FROM signal_root_changes;
@@ -75,7 +76,7 @@ test("A15 | only changed roots are resolved again, including country and focus c
           FROM generate_series(1,100) i;
         INSERT INTO mentions SELECT workspace_id,root_id,'ES',NULL FROM signal_mass_labeling_items
           WHERE map_id='${child}' AND ordinal<=100;
-        INSERT INTO signal_root_changes SELECT workspace_id,root_id,'mention',pg_current_xact_id()
+        INSERT INTO signal_root_changes SELECT workspace_id,root_id,'mention','${await laterWriterXid()}'::xid8
           FROM signal_mass_labeling_items WHERE map_id='${child}' AND ordinal<=100;
         ANALYZE pg_temp.signal_mass_labeling_items; ANALYZE pg_temp.mentions`);
       const next={...sources,map_id:child};

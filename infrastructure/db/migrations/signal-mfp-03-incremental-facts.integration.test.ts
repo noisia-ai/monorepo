@@ -1,3 +1,4 @@
+import {laterWriterXid} from "./signal-incremental-writer.fixture";
 import { rebuildTopicFacts } from "../signal-topic-facts";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -96,7 +97,7 @@ test("A15 | append publishes the same labels, metrics and permissions as a compl
         CASE WHEN n>${count} THEN n-${count} ELSE n+100 END FROM fixture,pg_temp.mentions;
       UPDATE pg_temp.signal_mass_labeling_root_attributes SET map_id=(SELECT child FROM fixture);
       UPDATE pg_temp.signal_mass_labeling_root_segments SET map_id=(SELECT child FROM fixture);
-      INSERT INTO pg_temp.signal_root_changes SELECT w,id,'mention',pg_current_xact_id() FROM fixture,pg_temp.mentions WHERE n>${count};
+      INSERT INTO pg_temp.signal_root_changes SELECT w,id,'mention','${await laterWriterXid()}'::xid8 FROM fixture,pg_temp.mentions WHERE n>${count};
       INSERT INTO pg_temp.signal_map_refresh_queue SELECT w,'membership',1 FROM fixture;
       ANALYZE pg_temp.signal_mass_labeling_items; ANALYZE pg_temp.signal_mass_labeling_root_attributes;
       ANALYZE pg_temp.signal_mass_labeling_root_segments; ANALYZE pg_temp.signal_topic_facts;
@@ -116,7 +117,7 @@ test("A15 | append publishes the same labels, metrics and permissions as a compl
     assert.equal((await raw.query(`SELECT FROM expected e FULL JOIN pg_temp.signal_topic_facts f USING(root_id)
       WHERE to_jsonb(e) IS DISTINCT FROM (to_jsonb(f)-'workspace_id'-'map_id') LIMIT 1`)).rowCount,0);
     await raw.query("ROLLBACK TO SAVEPOINT warm");
-    await raw.query(`INSERT INTO signal_root_changes SELECT w,id,'mention',pg_current_xact_id() FROM fixture,pg_temp.mentions WHERE n=2;
+    await raw.query(`INSERT INTO signal_root_changes SELECT w,id,'mention','${await laterWriterXid()}'::xid8 FROM fixture,pg_temp.mentions WHERE n=2;
       DELETE FROM pg_temp.mentions WHERE n=2;
       INSERT INTO pg_temp.signal_map_refresh_queue SELECT w,'membership',1 FROM fixture`);
     await build();
