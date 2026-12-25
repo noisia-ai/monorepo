@@ -1063,14 +1063,14 @@ test("materialization responses attach governed authority without changing legac
   const result = { status: "ready" as const, payload, etagSeed: "existing-etag-seed" };
   const legacy = signalMaterializationResultResponse(
     new Request("https://studio.test/series"),
-    result
+    result, { team: true }
   );
   assert.deepEqual(await legacy.json(), payload);
 
   const shadow = signalMaterializationResultResponse(
     new Request("https://studio.test/series"),
     result,
-    { servingScope: null }
+    { team: true, servingScope: null }
   );
   assert.deepEqual(await shadow.json(), payload);
   assert.equal(shadow.headers.get("etag"), legacy.headers.get("etag"));
@@ -1078,7 +1078,7 @@ test("materialization responses attach governed authority without changing legac
   const governed = signalMaterializationResultResponse(
     new Request("https://studio.test/series"),
     result,
-    { servingScope: governedServingDescriptor("brand-monitoring") }
+    { team: true, servingScope: governedServingDescriptor("brand-monitoring") }
   );
   assert.deepEqual(await governed.json(), {
     ...payload,
@@ -1629,7 +1629,7 @@ test("module routes finalize and expose governed authority only on the governed 
     const source = await readFile(resolve(routeRoot, routeName), "utf8");
     assert.match(source, /rollout_mode === "governed"/u, routeName);
     assert.match(source, /finalizeServingScope/u, routeName);
-    assert.match(source, /signalMaterializationResultResponse\([\s\S]*\{ servingScope, team: loaded\.isInternalUser(?:, collected)? \}/u, routeName);
+    assert.match(source, /signalMaterializationResultResponse\([\s\S]*\{ contract: "GET (?:series|breakdowns|comparison)",\s+servingScope, team: loaded\.isInternalUser(?:, collected)? \}/u, routeName);
   }
 });
 

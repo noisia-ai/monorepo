@@ -1,3 +1,4 @@
+import { teamReader, clientFields } from "@/lib/data-os/client-reader";
 import { z } from "zod";
 
 import { loadSignalWorkspaceContextForManagement } from "@/app/api/data-os/_lib/load";
@@ -27,11 +28,12 @@ const discard = z.object({
 export async function GET(_request: Request,context: { params: Promise<{ workspaceId: string }> }) {
   const loaded = await loadSignalWorkspaceContextForImport((await context.params).workspaceId);
   if ("response" in loaded) return loaded.response;
+  if (new URL(_request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
   try {
     const result = await loadSignalAcquisitionPlanProductV1({
       workspace: loaded.workspace,actor: loaded.session.appUser,access: "manual-import"
     });
-    return Response.json({...result,content_revisions_enabled:process.env.NOISIA_MFP_ENABLED === "true"},{ headers: privateHeaders() });
+    return Response.json(clientFields("GET acquisition-plan", {...result,content_revisions_enabled:process.env.NOISIA_MFP_ENABLED === "true"}, teamReader(_request, loaded.session.appUser, loaded.workspace.id)),{ headers: privateHeaders() });
   } catch { return rejected("acquisition_plan_unavailable"); }
 }
 

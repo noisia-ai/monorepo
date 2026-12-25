@@ -1,3 +1,5 @@
+import { fields, pickReaderFields } from "./reader-shape";
+import type { ClientContract } from "./client-contracts";
 import { signalReaderPayload } from "./signal-reader-payload";
 import {
   readWorkspaceBootstrap,
@@ -231,6 +233,7 @@ export function parseSignalApiFilterV1(searchParams: URLSearchParams, workspaceT
   return parseSignalFilterQueryParamsV1(filterParams);
 }
 
+const publicError = fields("contract_version error message", { details: fields("field reason") });
 export function signalBackendErrorResponse(error: unknown) {
   if (error instanceof SignalBackendContractError) {
     const status = error.code === "invalid_filter" || error.code === "unsupported_dimension"
@@ -240,12 +243,10 @@ export function signalBackendErrorResponse(error: unknown) {
         : error.code === "partial"
           ? 206
           : 404;
-    return Response.json(error.toJSON(), { status, headers: { "Cache-Control": "private, no-store" } });
+    return Response.json(pickReaderFields(publicError, error.toJSON()), { status, headers: { "Cache-Control": "private, no-store" } });
   }
   console.error("Signal workspace API failed", error);
-  const message = process.env.NODE_ENV === "development" && error instanceof Error
-    ? error.message
-    : "Signal data is temporarily not available.";
+  const message = "Signal data is temporarily not available.";
   return Response.json(new SignalBackendContractError(
     "not_available",
     message
@@ -253,15 +254,16 @@ export function signalBackendErrorResponse(error: unknown) {
 }
 
 export function signalJsonResponse(request: Request, payload: unknown, options: {
+  contract?: ClientContract;
   etagSeed?: string;
   team?: boolean;
   collected?: number | null;
   state?: string;
   status?: number;
 } = {}) {
-  const body = signalReaderPayload(payload, options.team === true, options.collected);
+  const body = signalReaderPayload(payload, options.team === true, options.collected, options.contract);
   const etag = options.etagSeed
-    ? weakEtag(JSON.stringify([options.team === true, options.collected, options.etagSeed]))
+    ? weakEtag(JSON.stringify([options.contract, options.team === true, options.collected, options.etagSeed]))
     : null;
   if (etag && request.headers.get("if-none-match") === etag) {
     return new Response(null, { status: 304, headers: signalCacheHeaders(etag, options.state) });
@@ -289,12 +291,12 @@ export function signalMaterializationResultResponse(
     | { status: "ready"; payload: unknown; etagSeed: string }
     | { status: "pending"; payload: unknown }
     | { status: "missing"; error: SignalBackendContractError },
-  options: { servingScope?: SignalServingScopeDescriptorV1 | null; team?: boolean; collected?: number | null } = {}
+  options: { contract?: ClientContract; servingScope?: SignalServingScopeDescriptorV1 | null; team?: boolean; collected?: number | null } = {}
 ) {
   if (result.status === "missing") return signalBackendErrorResponse(result.error);
   const payload = attachServingScope(result.payload, options.servingScope ?? null);
   if (result.status === "pending") {
-    return signalJsonResponse(request, payload, { status: 202, state: "pending", team: options.team });
+    return signalJsonResponse(request, payload, { contract: options.contract, status: 202, state: "pending", team: options.team });
   }
   const state = isRecord(payload)
     && isRecord(payload.freshness)
@@ -304,7 +306,7 @@ export function signalMaterializationResultResponse(
   const etagSeed = options.servingScope
     ? `${signalServingScopeIdentityHashV1(options.servingScope)}:${result.etagSeed}`
     : result.etagSeed;
-  return signalJsonResponse(request, payload, { etagSeed, state, team: options.team, collected: options.collected });
+  return signalJsonResponse(request, payload, { contract: options.contract, etagSeed, state, team: options.team, collected: options.collected });
 }
 
 function attachServingScope(

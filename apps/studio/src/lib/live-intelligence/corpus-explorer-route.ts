@@ -1,3 +1,4 @@
+import { teamReader, clientFields } from "@/lib/data-os/client-reader";
 import { z } from "zod";
 
 import { unauthorized, validationError } from "@/lib/api/responses";
@@ -50,6 +51,7 @@ export async function handleCorpusExplorerRequest(
 ) {
   const session = await getAuthenticatedAppUser();
   if (!session) return unauthorized();
+  if (new URL(request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
 
   const { outputId } = await context.params;
   const output = await getSignalOutputForUser(session.appUser, outputId);
@@ -75,6 +77,7 @@ export async function handleCorpusExplorerRequest(
 
   if (options.canonicalMethodologySlug !== "signal-pulse") {
     if (!output.snapshotId || !output.tbAnalysisId) {
+      if (!teamReader(request, session.appUser)) return Response.json({ error: "signal_serving_not_ready" }, { status: 409 });
       return Response.json(
         {
           error: "published_contract_incomplete",
@@ -99,6 +102,7 @@ export async function handleCorpusExplorerRequest(
         });
         const assessment = assessSignalServingReadiness(readiness);
         if (!assessment.ready) {
+          if (!teamReader(request, session.appUser)) return Response.json({ error: "signal_serving_not_ready" }, { status: 409 });
           return Response.json(
             {
               error: "signal_serving_not_ready",
@@ -135,7 +139,7 @@ export async function handleCorpusExplorerRequest(
           limit: filters.limit
         }
       });
-      return Response.json(explorer, { headers: { "Cache-Control": "no-store" } });
+      return Response.json(clientFields(options.requiredKind === "signal_pulse" ? "GET pulse/[outputId]/corpus" : "GET signal/[outputId]/corpus", explorer, teamReader(request, session.appUser)), { headers: { "Cache-Control": "no-store" } });
     } catch (error) {
       if (!isUndefinedTableError(error)) throw error;
       return Response.json(
@@ -172,7 +176,7 @@ export async function handleCorpusExplorerRequest(
   ] = results;
 
   return Response.json(
-    {
+    clientFields(options.requiredKind === "signal_pulse" ? "GET pulse/[outputId]/corpus" : "GET signal/[outputId]/corpus", {
       total: countResult.rows[0]?.total ?? 0,
       page: filters.page,
       limit: filters.limit,
@@ -184,7 +188,7 @@ export async function handleCorpusExplorerRequest(
         entities: entityFacetResult.rows,
         signals: signalFacetResult.rows
       }
-    },
+    }, teamReader(request, session.appUser)),
     { headers: { "Cache-Control": "no-store" } }
   );
 }

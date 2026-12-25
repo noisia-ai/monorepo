@@ -1,3 +1,4 @@
+import { teamReader, clientFields } from "@/lib/data-os/client-reader";
 import { after } from "next/server";
 import { loadSignalWorkspaceContextForImport } from "@/app/api/data-os/_lib/load-import";
 import { validateWorkspaceManualImportSetupInputV1 } from "@/lib/data-os/workspace-manual-import-contract";
@@ -15,9 +16,10 @@ export async function GET(_request: Request, context: { params: Promise<{ worksp
   const { workspaceId } = await context.params;
   const loaded = await loadSignalWorkspaceContextForImport(workspaceId);
   if ("response" in loaded) return loaded.response;
+  if (new URL(_request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
   try {
-    return Response.json(await loadWorkspaceManualImportSetupProductV1({
-      workspace: loaded.workspace, actor: loaded.session.appUser, access: "manual-import" }), { headers });
+    return Response.json(clientFields("GET imports/setup", await loadWorkspaceManualImportSetupProductV1({
+      workspace: loaded.workspace, actor: loaded.session.appUser, access: "manual-import" }), teamReader(_request, loaded.session.appUser, loaded.workspace.id)), { headers });
   } catch { return rejected("manual_import_setup_unavailable", 503); }
 }
 
@@ -25,6 +27,7 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
   const { workspaceId } = await context.params;
   const loaded = await loadSignalWorkspaceContextForImport(workspaceId);
   if ("response" in loaded) return loaded.response;
+  if (new URL(request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
   const idempotencyKey = request.headers.get("Idempotency-Key")?.trim() ?? "";
   if (idempotencyKey.length < 8 || idempotencyKey.length > 500) return rejected("idempotency_key_required", 400);
   let input;
@@ -49,7 +52,7 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
       } catch { console.warn("approved_source_preparation_pending"); }
       });
     }
-    return Response.json(setup,{headers});
+    return Response.json(clientFields("POST imports/setup", setup, teamReader(request, loaded.session.appUser, loaded.workspace.id)),{headers});
   } catch (error) {
     if (error instanceof WorkspaceManualImportSetupError) {
       // What still blocks the plan is told in its own codes: the screen words them, and they carry no private data.

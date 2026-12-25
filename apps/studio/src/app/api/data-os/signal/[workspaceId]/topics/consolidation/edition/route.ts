@@ -12,6 +12,7 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
   const { workspaceId } = await context.params;
   const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
   if ("response" in loaded) return loaded.response;
+  if (new URL(request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
   try {
     const body: unknown = await request.json();
     if (!body || typeof body !== "object" || Array.isArray(body)
@@ -24,7 +25,7 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
       actor_user_id: loaded.session.appUser.id, expected_revision_id: input.expected_revision_id as string,
       expected_revision_digest: input.expected_revision_digest as string, concept_key: input.concept_key as string,
       label: input.label as string, definition: input.definition as string });
-    return signalReaderResponse(request, loaded, result);
+    return signalReaderResponse(request, loaded, "POST topics/consolidation/edition", result);
   } catch (error) {
     if (error instanceof SignalTopicConsolidationContractError) {
       const status = error.code === "topic_consolidation_forbidden" ? 403

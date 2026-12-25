@@ -72,6 +72,7 @@ export function SignalWorkspaceTopicDetailMetrics({ detail, terms, loading = fal
   detail: SignalWorkspaceTopicDetailV1 | null; loading?: boolean; onSelect: (key: string) => void;
 }) {
   const t = useTranslations("SignalV2.workspaceTopics.detailMetrics"), locale = useLocale();
+  const unclear = useTranslations("SignalV2")("sentiment.unclear");
   const number = (value: number) => value.toLocaleString(locale);
   const sentiment = detail?.sentiment;
   const relatedLabels = new Map((terms ?? []).map(term => [term.term_key, localizedSignalTopic(term, locale).label]));
@@ -84,7 +85,7 @@ export function SignalWorkspaceTopicDetailMetrics({ detail, terms, loading = fal
     positive: sentiment?.positive ?? 0,
     neutral: sentiment?.neutral ?? 0,
     negative: sentiment?.negative ?? 0
-  }, { positive: t("positive"), neutral: t("neutral"), negative: t("negative") }, false, detail?.mention_count), [sentiment, t, detail?.mention_count]);
+  }, { positive: t("positive"), neutral: t("neutral"), negative: t("negative"), unclear }, false, detail?.mention_count), [sentiment, t, detail?.mention_count, unclear]);
   return <div aria-busy={loading} className="signal-v2-tn__native-detail-metrics">
     <div className="signal-v2-tn__detail-charts">
       <article><strong>{t("presence")}</strong>
@@ -93,9 +94,10 @@ export function SignalWorkspaceTopicDetailMetrics({ detail, terms, loading = fal
         {detail && detail.undated_mentions > 0 ? <small>{t("undated", { count: number(detail.undated_mentions) })}</small> : null}
       </article>
       <article><strong>{t("sentiment")}</strong>
-        {classified > 0 && sentiment ? <><SignalEChart className="signal-v2-tn__sentiment-chart" ariaLabel={t("sentiment")} option={sentimentOption} />
-          <SignalTopicSentimentLegend counts={{ positive: number(sentiment.positive), neutral: number(sentiment.neutral), negative: number(sentiment.negative) }}
-            labels={{ positive: t("positive"), neutral: t("neutral"), negative: t("negative") }} />
+        {detail && detail.mention_count > 0 && sentiment ? <><SignalEChart className="signal-v2-tn__sentiment-chart" ariaLabel={t("sentiment")} option={sentimentOption} />
+          <SignalTopicSentimentLegend counts={{ positive: number(sentiment.positive), neutral: number(sentiment.neutral), negative: number(sentiment.negative),
+            unclear: detail && detail.mention_count > classified ? number(detail.mention_count - classified) : undefined }}
+            labels={{ positive: t("positive"), neutral: t("neutral"), negative: t("negative"), unclear }} />
         </> : <div className="signal-v2-tn__sentiment-chart"><p>{t(loading ? "loading" : "unavailable")}</p></div>}
         {sentiment?.unclassified !== undefined ? <small>{t("unclassified", { count: number(sentiment.unclassified) })}</small> : null}
         <p className="signal-v2-tn__evidence-intro">{t("sentimentMeaning")}</p>

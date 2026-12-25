@@ -124,7 +124,7 @@ export function DefinedInterestSignalControls({ actorId, workspaceId, termKey, d
           {selected
             ? t(scopedState?.servable ? "selected" : "selectedStale")
             : scopedState?.ready
-              ? t("ready", { count: scopedState.candidate?.approved_memberships ?? 0 })
+              ? scopedState.candidate?.approved_memberships == null ? t("readyPublic") : t("ready", { count: scopedState.candidate.approved_memberships })
               : scopedState?.latest_run?.status === "running"
                 ? t("processing")
                 : t("notReady")}

@@ -1,3 +1,4 @@
+import { previewRequested } from "@/lib/navigation/listening-preview";
 import { z } from "zod";
 
 import { forbidden, validationError } from "@/lib/api/responses";
@@ -32,12 +33,13 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
   const { workspaceId } = await context.params;
   const loaded = await loadSignalWorkspaceContext(workspaceId, request);
   if ("response" in loaded) return loaded.response;
+  if (new URL(request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
   try {
     const payload = await loadSignalStrategicReleasesV1(
       loaded.workspace,
       loaded.isInternalUser
     );
-    return signalJsonResponse(request, payload, {
+    return signalJsonResponse(request, payload, { contract: "GET releases",
       team: loaded.isInternalUser,
       etagSeed: JSON.stringify(payload.history.map((release) => [
         release.release_id,
@@ -56,6 +58,8 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
   const { workspaceId } = await context.params;
   const loaded = await loadSignalWorkspaceContext(workspaceId);
   if ("response" in loaded) return loaded.response;
+  if (previewRequested(request, (await context.params).workspaceId)) return Response.json({ error: "forbidden" }, { status: 403 });
+  if (new URL(request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
   if (
     !canManageSignalStrategicReleases(
       loaded.isInternalUser,

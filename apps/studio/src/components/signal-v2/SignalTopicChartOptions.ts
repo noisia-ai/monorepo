@@ -77,12 +77,14 @@ export function sentimentArc(labelled: number, collected: number) {
 
 export function buildSignalTopicSentimentOption(
   counts: SignalTopicSentimentCounts,
-  labels: { negative: string; neutral: string; positive: string },
+  labels: { negative: string; neutral: string; positive: string; unclear?: string },
   animation = true,
   collected?: number
 ): EChartsCoreOption {
   const labelled = counts.positive + counts.neutral + counts.negative;
   const total = collected ?? labelled;
+  const remainder = labels.unclear && total > labelled
+    ? [{ name: labels.unclear, value: total - labelled, itemStyle: { color: tokens.color.faint } }] : [];
   return {
     animation,
     tooltip: {
@@ -112,7 +114,7 @@ export function buildSignalTopicSentimentOption(
     }],
     series: [{
       type: "pie",
-      ...sentimentArc(labelled, total),
+      ...sentimentArc(remainder.length ? total : labelled, total),
       radius: ["58%", "78%"],
       center: ["50%", "50%"],
       minAngle: 0,
@@ -122,7 +124,8 @@ export function buildSignalTopicSentimentOption(
       data: [
         { name: labels.positive, value: counts.positive, itemStyle: { color: tokens.color.positive } },
         { name: labels.neutral, value: counts.neutral, itemStyle: { color: tokens.color.muted } },
-        { name: labels.negative, value: counts.negative, itemStyle: { color: tokens.color.coral } }
+        { name: labels.negative, value: counts.negative, itemStyle: { color: tokens.color.coral } },
+        ...remainder
       ]
     }]
   };

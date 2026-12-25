@@ -1,3 +1,4 @@
+import { teamReader } from "@/lib/data-os/client-reader";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 
@@ -42,7 +43,9 @@ type LensLaunchStatus = {
 export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
   const session = await getAuthenticatedAppUser();
   if (!session) return unauthorized();
+  if (new URL(_request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
 
+  if (!teamReader(_request, session.appUser)) return forbidden();
   const { id } = await context.params;
   const corpus = await getCorpusForUser(session.appUser, id);
   if (!corpus) {

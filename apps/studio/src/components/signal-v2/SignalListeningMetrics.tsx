@@ -63,6 +63,7 @@ export function SignalListeningMetrics({ workspaceId, collected, query = "", top
     return () => controller.abort();
   }, [base, selected, query]);
 
+  const unclear = useTranslations("SignalV2")("sentiment.unclear");
   const question = questions.find(item => item.key === selected);
   const options = useMemo(() => question?.options.map(option => option.key) ?? [], [question]);
   // An option is stored under its key. A reader gets it as words, with what it means on hover.
@@ -106,18 +107,24 @@ export function SignalListeningMetrics({ workspaceId, collected, query = "", top
   const help=(title:string)=>({title,body:t("body"),reading:t(team ? "sharesHelp" : "collectedSharesHelp")});
   const percent=(n:number)=>(n/100).toLocaleString(locale,{style:"percent",maximumFractionDigits:1});
   const section=(title:string)=><h2 className="ui-section-title">{title} <UiHelp content={help(title)}/></h2>;
+  const gap = (total: number, known: number) => team ? 0 : Math.max(0, total - known);
+  const remainder = gap(baseCount, metrics?.distribution.reduce((sum, item) => sum + item.roots, 0) ?? 0);
   const names=options.map(optionName);
+  const missingTrend = trendShares && periods.some(row => gap(monthBase(row), row.total) > 0);
+  const tracks = missingTrend ? [...options, null] : options;
+  if (missingTrend) names.push(unclear);
   return <UiStack as="section" label={t("title")} gap={4}>
     {section(t("title"))}
     <UiQuestionPicker label={t("question")} questions={questions} selected={selected} onSelect={key=>{setSelected(key);showAll(false);includeUnspecified(false);}}/>
     {failed ? <p role="alert">{t("unavailable")}</p> :
       !metrics || metrics.question_key!==selected ? <Card><UiSkeleton label={t("question")} lines={6}/></Card> :
       !baseCount || !metrics.distribution.length ? <p>{t("empty")}</p> : <>
-      {"answered" in metrics ? <p className="signal-v2-listening__note">{t(question?.scope === "all" ? "scopeAll" : "scopeConsumer", { count: metrics.answered.toLocaleString(locale) })}</p> : null}
+      {"answered" in metrics ? <p className="ui-secondary">{t(question?.scope === "all" ? "scopeAll" : "scopeConsumer", { count: metrics.answered.toLocaleString(locale) })}</p> : null}
       {section(t("distribution"))}
       <Card><UiStack gap={4}>
         {metrics.distribution.map(row=><UiShareBar key={row.option} name={optionName(row.option)}
           definition={meaning.get(row.option)} series={Math.max(0,options.indexOf(row.option))} count={row.roots} total={baseCount}/>)}
+        {remainder > 0 && <UiShareBar name={unclear} series={options.length} count={remainder} total={baseCount}/>}
       </UiStack></Card>
       {metrics.by_topic.length>0 && <>
         {section(t("byTopic"))}
@@ -130,6 +137,9 @@ export function SignalListeningMetrics({ workspaceId, collected, query = "", top
           const rows=cross.map(option=>{
             const count=row.counts[option]??0;
             return {name:optionName(option),color:seriesColor(options.indexOf(option)),value:shares ? ratio(count,total) : count};
+          });
+          if (shares && gap(total, row.total) > 0) rows.push({
+            name: unclear, color: seriesColor(options.length), value: ratio(total - row.total, total)
           });
           return <Card key={row.topic_key} title={title} help={help(t("byTopic"))}>
             {shares && <UiChart label={title} plot={{kind:"stacked",rows,percent:true}}/>}
@@ -144,9 +154,9 @@ export function SignalListeningMetrics({ workspaceId, collected, query = "", top
         {section(trendTitle)}
         <Card><UiStack>
           <UiSeriesKey names={names}/>
-          <UiChart label={trendTitle} plot={{kind:"line",labels:periods.map(row=>row.period.slice(0,7)), tracks:options.map((option,i)=>({
+          <UiChart label={trendTitle} plot={{kind:"line",labels:periods.map(row=>row.period.slice(0,7)), tracks:tracks.map((option,i)=>({
             name:names[i]!,format:trendShares ? percent : undefined,data:periods.map(row=>{
-              const count=row.counts[option]??0;
+              const count=option === null ? gap(monthBase(row), row.total) : row.counts[option]??0;
               if (!trendShares) return count;
               return ratio(count, monthBase(row));
             })

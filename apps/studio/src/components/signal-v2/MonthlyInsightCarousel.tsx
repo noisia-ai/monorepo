@@ -492,7 +492,12 @@ function buildInsightChartOption(
   if (chart.type === "donut") {
     const total = chart.collected ?? chart.items.reduce((sum, item) => sum + item.value, 0);
     const previousTotal = chart.collected !== undefined ? chart.previousCollected ?? 0 : chart.previous_items.reduce((sum, item) => sum + item.value, 0);
-    const categories = chart.items.map((item) => t(`chart.sentiment.${item.key}`));
+    const currentGap = Math.max(0, total - chart.items.reduce((sum, item) => sum + item.value, 0));
+    const previousGap = Math.max(0, previousTotal - chart.previous_items.reduce((sum, item) => sum + item.value, 0));
+    const items = chart.items.map(item => ({ label: t(`chart.sentiment.${item.key}`), value: item.value,
+      previous: chart.previous_items.find(candidate => candidate.key === item.key)?.value ?? 0 }));
+    if (currentGap || previousGap) items.push({ label: t("chart.sentiment.unclear"), value: currentGap, previous: previousGap });
+    const categories = items.map(item => item.label);
     return {
       ...base,
       tooltip: {
@@ -531,17 +536,14 @@ function buildInsightChartOption(
           type: "bar",
           barMaxWidth: 12,
           itemStyle: { color: chartSeries.primary, borderRadius: [0, 3, 3, 0] },
-          data: chart.items.map((item) => total > 0 ? item.value / total : 0)
+          data: items.map((item) => total > 0 ? item.value / total : 0)
         },
         ...(previousTotal > 0 ? [{
           name: t("chart.previous"),
           type: "bar" as const,
           barMaxWidth: 12,
           itemStyle: { color: chartSeries.secondary, borderRadius: [0, 3, 3, 0] },
-          data: chart.items.map((item) => {
-            const previous = chart.previous_items.find((candidate) => candidate.key === item.key);
-            return previous ? previous.value / previousTotal : 0;
-          })
+          data: items.map(item => item.previous / previousTotal)
         }] : [])
       ]
     };

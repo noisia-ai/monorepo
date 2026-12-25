@@ -2625,6 +2625,7 @@
         "previous": "30 días anteriores",
         "mentions": "Menciones en esta conversación",
         "sentiment": {
+          "unclear": "Sin señal clara",
           "positive": "Positivo",
           "neutral": "Neutral",
           "negative": "Negativo"
@@ -2980,6 +2981,7 @@
       }
     },
     "sentiment": {
+      "unclear": "Sin señal clara",
       "positive": "Positivo",
       "negative": "Negativo",
       "neutral": "Neutral",
@@ -4080,6 +4082,7 @@
       },
       "definedInterestSelection": {
         "title": "Interés definido con clasificación revisada",
+        "readyPublic": "Ya puedes elegir si aparece en Signal.",
         "ready": "Clasificación vigente: {count, plural, one {# mención aprobada} other {# menciones aprobadas}}. Puedes elegir si aparece en Signal.",
         "notReady": "La clasificación con decisiones aprobadas todavía no está lista para este interés. La afinidad de búsqueda no equivale a pertenencia.",
         "processing": "La clasificación está en proceso. Actualiza el estado cuando termine.",

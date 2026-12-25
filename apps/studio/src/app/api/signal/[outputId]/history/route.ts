@@ -1,3 +1,4 @@
+import { teamReader, clientFields } from "@/lib/data-os/client-reader";
 import { readSignalHistory } from "@noisia/db/studio-composer";
 import { z } from "zod";
 
@@ -22,6 +23,7 @@ const querySchema = z.object({
 export async function GET(request: Request, context: { params: Promise<{ outputId: string }> }) {
   const session = await getAuthenticatedAppUser();
   if (!session) return unauthorized();
+  if (new URL(request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
 
   const { outputId } = await context.params;
   const output = await getSignalOutputForUser(session.appUser, outputId);
@@ -38,7 +40,7 @@ export async function GET(request: Request, context: { params: Promise<{ outputI
     result = await readSignalHistory(pool, output, parsed.data);
   } catch (error) {
     if (!isUndefinedTableError(error)) throw error;
-    return Response.json({
+    return Response.json(clientFields("GET signal/[outputId]/history", {
       ok: false,
       unavailable: true,
       reason: "live_intelligence_schema_missing",
@@ -51,14 +53,14 @@ export async function GET(request: Request, context: { params: Promise<{ outputI
       },
       signals: [],
       timeline: []
-    });
+    }, teamReader(request, session.appUser)));
   }
 
   const signals = groupHistorySignals(result.rows);
   const timeline = buildHistoryTimeline(signals);
 
   return Response.json(
-    {
+    clientFields("GET signal/[outputId]/history", {
       ok: true,
       methodology: parsed.data.methodology,
       scope: {
@@ -69,7 +71,7 @@ export async function GET(request: Request, context: { params: Promise<{ outputI
       },
       signals,
       timeline
-    },
+    }, teamReader(request, session.appUser)),
     { headers: { "Cache-Control": "no-store" } }
   );
 }

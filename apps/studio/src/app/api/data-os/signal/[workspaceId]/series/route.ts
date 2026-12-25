@@ -40,7 +40,7 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
     return signalMaterializationResultResponse(
       request,
       responseResult,
-      { servingScope, team: loaded.isInternalUser }
+      { contract: "GET series",  servingScope, team: loaded.isInternalUser }
     );
   } catch (error) {
     return signalBackendErrorResponse(error);

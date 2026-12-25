@@ -10,11 +10,12 @@ import { useTranslations } from "next-intl";
 export type DefinedInterestDecisionStatusV1 = {
   owner_id?: string;
   status: "not_started" | "open" | "ready" | "completed" | "blocked";
-  expected_roots: number;
-  manifest_roots: number;
-  accepted_roots: number;
-  unknown_batches: number;
-  unsettled_calls: number;
+  phase?: "not_started" | "open" | "ready" | "blocked" | "complete" | "materializing" | "materializationFailed" | "technicalFailed";
+  expected_roots?: number;
+  manifest_roots?: number;
+  accepted_roots?: number;
+  unknown_batches?: number;
+  unsettled_calls?: number;
   manifest_complete?: boolean;
   prepared_batches?: number;
   recoverable_batches?: number;
@@ -40,19 +41,19 @@ export function definedInterestDecisionViewV1(status: DefinedInterestDecisionSta
   const materializationFailed = status?.classification_status === "failed";
   const terminalFailed = Boolean(status?.status === "ready" && status.manifest_complete
     && (status.terminal_failed_roots ?? 0) > 0
-    && status.accepted_roots + (status.terminal_failed_roots ?? 0) >= status.expected_roots
+    && (status.accepted_roots ?? 0) + (status.terminal_failed_roots ?? 0) >= (status.expected_roots ?? 0)
     && status.unknown_batches === 0 && status.unsettled_calls === 0);
-  const phase = status?.status === "completed" ? classificationReady ? "complete"
+  const phase = status?.phase ?? (status?.status === "completed" ? classificationReady ? "complete"
     : materializationFailed ? "materializationFailed" : "materializing"
-    : terminalFailed ? "technicalFailed" : status?.status ?? "not_started";
+    : terminalFailed ? "technicalFailed" : status?.status ?? "not_started");
   return {
     canStart: !disabled && !dirty && !intent && status?.status === "not_started",
     canReplaceRejected: !disabled && !dirty && status?.status === "not_started"
       && intent?.rejected_before_admission === true,
-    shouldPoll: Boolean(status && !terminalFailed && (active(status) || status.status === "completed"
+    shouldPoll: status?.phase ? ["open", "ready", "materializing"].includes(status.phase) : Boolean(status && !terminalFailed && (active(status) || status.status === "completed"
       && !classificationReady && !materializationFailed) && status.unknown_batches === 0),
-    showProgress: Boolean(started),
-    attention: Boolean(status && (status.unknown_batches > 0 || status.unsettled_calls > 0
+    showProgress: Boolean(started && !status?.phase),
+    attention: Boolean(status && ((status.unknown_batches ?? 0) > 0 || (status.unsettled_calls ?? 0) > 0
       || (status.terminal_failed_roots ?? 0) > 0)),
     phase,
   };
@@ -61,6 +62,12 @@ export function definedInterestDecisionViewV1(status: DefinedInterestDecisionSta
 export function validDefinedInterestDecisionStatusV1(value: unknown): value is DefinedInterestDecisionStatusV1 {
   if (!value || typeof value !== "object") return false;
   const row = value as Record<string, unknown>;
+  if (typeof row.phase === "string") {
+    const valid = row.status === "completed" ? ["complete", "materializing", "materializationFailed"].includes(row.phase)
+      : row.status === "ready" && row.phase === "technicalFailed"
+        || row.phase === row.status && ["open", "ready", "blocked", "not_started"].includes(row.phase);
+    return valid && (row.owner_id === undefined || typeof row.owner_id === "string");
+  }
   return ["not_started", "open", "ready", "completed", "blocked"].includes(String(row.status))
     && [row.expected_roots, row.manifest_roots, row.accepted_roots,
       row.unknown_batches, row.unsettled_calls].every(count => Number.isSafeInteger(count) && (count as number) >= 0)
@@ -203,7 +210,7 @@ export function DefinedInterestDecisionControls({ actorId, workspaceId, termKey,
         <strong>{t("title")}</strong>
         <p>{t("body")}</p>
         {status ? <p role="status">{t(`states.${view.phase}`)}</p> : null}
-        {view.showProgress && status ? (
+        {view.showProgress && status && status.expected_roots !== undefined && status.manifest_roots !== undefined && status.accepted_roots !== undefined ? (
           <>
             <p>{t("manifest", { done: status.manifest_roots, total: status.expected_roots })}</p>
             <p>{t("accepted", { count: status.accepted_roots })}</p>
@@ -215,8 +222,8 @@ export function DefinedInterestDecisionControls({ actorId, workspaceId, termKey,
                 })}
               </p>
             ) : null}
-            {status.unknown_batches > 0 ? (
-              <UiNotice tone="error">{t("unknown", { count: status.unknown_batches })}</UiNotice>
+            {(status.unknown_batches ?? 0) > 0 ? (
+              <UiNotice tone="error">{t("unknown", { count: status.unknown_batches ?? 0 })}</UiNotice>
             ) : null}
             {(status.prepared_batches ?? 0) > 0 ? (
               <p>
@@ -232,8 +239,8 @@ export function DefinedInterestDecisionControls({ actorId, workspaceId, termKey,
                 })}
               </p>
             ) : null}
-            {status.unsettled_calls > 0 ? (
-              <p role="status">{t("unsettled", { count: status.unsettled_calls })}</p>
+            {(status.unsettled_calls ?? 0) > 0 ? (
+              <p role="status">{t("unsettled", { count: status.unsettled_calls ?? 0 })}</p>
             ) : null}
             {(status.terminal_failed_roots ?? 0) > 0 ? (
               <UiNotice tone="error">

@@ -771,8 +771,10 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
         if (audience === "team") {
           assert.match(distribution, /145\s+72[.,]5\s?%/);
           assert.match(distribution, /200 menciones respondidas/);
+          assert.doesNotMatch(distribution, /Sin señal clara/);
         } else {
           assert.match(distribution, /145\s+0[.,]4\s?%/);
+          assert.match(distribution, /Sin señal clara/);
           assert.doesNotMatch(distribution, /72[.,]5\s?%|menciones respondidas/);
         }
         await questions.getByRole("button",{name:/Which delivery/}).click();

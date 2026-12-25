@@ -70,7 +70,7 @@ export async function GET(
           evidence_serving_scope: evidenceServingScope
         }
       : payload;
-    const response = signalJsonResponse(request, responsePayload, {
+    const response = signalJsonResponse(request, responsePayload, { contract: "GET brand-monitoring",
       team,
       etagSeed: JSON.stringify([
         servingScope ? signalServingScopeIdentityHashV1(servingScope) : null,

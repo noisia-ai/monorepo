@@ -43,17 +43,18 @@ for(const governed of [false,true]) test("insight GET sends published findings o
   clean(await failure.json());
 });
 
-test("the catalogue used by GET and hydration keeps client edit rights and label counts without lineage", () => {
+test("the catalogue used by GET and hydration keeps client edit rights without operational counts or lineage", () => {
   const catalog = {workspace:{slug:"demo"}, capabilities:{can_view:true,can_edit:true,can_execute:true,can_adopt:true},
     search_execution_id:"private", execution:privateData, discovered:{...privateData,items:[privateData]},
-    readiness:{state:"ready", ...privateData}, topics:[{label:"Delivery",source:privateData,counts:{relevant:7,doubt:1,excluded:0,...privateData}}]};
+    readiness:{state:"ready", ...privateData}, topics:[{label:"Delivery",localization:{es:{name:"Entrega",...privateData}},source:privateData,counts:{relevant:7,doubt:1,excluded:0,...privateData}}]};
   const input = catalog as unknown as Parameters<typeof topics.catalogForReader>[0];
   for(const role of ["client","unknown"]) {
     const view=topics.catalogForReader(input,role);
     clean(view);
     assert.equal(view.capabilities.can_edit,true);
     assert.equal(view.capabilities.can_execute,false);
-    assert.equal(view.topics[0]?.counts.relevant,7);
+    assert.ok(!("counts" in view.topics[0]!));
+    assert.deepEqual(view.topics[0]!.localization, {es:{name:"Entrega"}});
   }
   assert.equal(topics.catalogForReader(input,"noisia_internal").search_execution_id,"private");
 });

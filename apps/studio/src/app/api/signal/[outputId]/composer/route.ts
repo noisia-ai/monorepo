@@ -1,3 +1,4 @@
+import { teamReader, clientFields } from "@/lib/data-os/client-reader";
 import { readComposerCandidates, saveComposerDraft, readComposerEditorial, readComposerEngines, readComposerCoverage } from "@noisia/db/studio-composer";
 import { z } from "zod";
 
@@ -47,6 +48,7 @@ const composerSaveSchema = z.object({
 export async function GET(request: Request, context: { params: Promise<{ outputId: string }> }) {
   const session = await getAuthenticatedAppUser();
   if (!session) return unauthorized();
+  if (new URL(request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
 
   const { outputId } = await context.params;
   const output = await getSignalOutputForUser(session.appUser, outputId);
@@ -62,7 +64,7 @@ export async function GET(request: Request, context: { params: Promise<{ outputI
     result = await readComposerCandidates(pool, output, dateFrom, dateTo);
   } catch (error) {
     if (!isUndefinedTableError(error)) throw error;
-    return Response.json({
+    return Response.json(clientFields("GET signal/[outputId]/composer", {
       ok: false,
       unavailable: true,
       reason: "live_intelligence_schema_missing",
@@ -82,7 +84,7 @@ export async function GET(request: Request, context: { params: Promise<{ outputI
       modules: [],
       opportunities: [],
       risks: []
-    });
+    }, teamReader(request, session.appUser)));
   }
 
   const selection = {
@@ -118,7 +120,7 @@ export async function GET(request: Request, context: { params: Promise<{ outputI
   });
 
   return Response.json(
-    {
+    clientFields("GET signal/[outputId]/composer", {
       ok: true,
       scope: {
         brand_id: output.brandId,
@@ -146,7 +148,7 @@ export async function GET(request: Request, context: { params: Promise<{ outputI
         risks,
         draft
       }
-    },
+    }, teamReader(request, session.appUser)),
     { headers: { "Cache-Control": "no-store" } }
   );
 }

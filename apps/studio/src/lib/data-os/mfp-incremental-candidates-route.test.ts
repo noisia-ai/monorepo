@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import test from "node:test";
 import ts from "typescript";
+import { previewRequested } from "../navigation/listening-preview";
 import { appSessionAudience } from "../navigation/app-navigation";
 
 const workspaceId="11111111-1111-4111-8111-111111111111";
@@ -12,6 +13,7 @@ function fixture({deniedStatus,enabled=true,failFlag=false,client=false}:{denied
   const denied=deniedStatus?Response.json({error:"not_found"},{status:deniedStatus}):null;
   const pool={};
   const dependencies:Record<string,unknown>={
+    "@/lib/navigation/listening-preview":{previewRequested},
     "@/lib/navigation/app-navigation":{appSessionAudience},
     "../_lib":{
       loadSignalWorkspaceContextForTopics:async(id:string)=>{

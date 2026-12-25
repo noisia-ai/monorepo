@@ -4,12 +4,18 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import test from "node:test";
 import ts from "typescript";
+import { readerViews } from "./client-reader";
+import { clientContracts, type ClientContract } from "./client-contracts";
+import { type ReaderShape, leaf, pickReaderFields } from "./reader-shape";
 import { apiGuardPolicies } from "../auth/api-guard-policies.test-data";
 import { readsConsumerSignalV1 } from "./signal-consumer-signal-reader";
 
+const testUrl = process.env.DATABASE_URL;
 process.env.DATABASE_URL = "postgres://unit:test@127.0.0.1:1/noisia_test";
 const serving = await import("./signal-workspace-serving");
 
+const { signalClientServingViewFromRequestV1 } = await import("./signal-module-serving-scope");
+const { SIGNAL_CLIENT_GOVERNED_VIEW_KEYS, SignalBackendContractError } = await import("@noisia/query-engine");
 const root = join(process.cwd(), "src/app/api/data-os/signal");
 const workspaceId = "workspace";
 const topic = "topics-narratives/[kind]/[termKey]";
@@ -21,13 +27,13 @@ const readers = ["client_viewer", "client_admin", "preview"] as const;
 type Reader = typeof readers[number] | "team";
 
 // Each private number is distinct from public volume (100) and label count (23).
-const internal = { classified_mentions: 71, processed_mentions: 81, pending_mentions: 11,
+const internal = { future_private_measure: "internal-only", classified_mentions: 71, processed_mentions: 81, pending_mentions: 11,
   rejected_mentions: 13, share_of_classified: 23 / 71, analyzed_mentions: 79, sample_size: 67 };
 const coverage = { included_mentions: 100, ...internal };
 const term = { mention_count: 23, share_of_classified: 23 / 71 };
 const section = { coverage, terms: [term], series: [{ mention_count: 71, denominator: 100, share_of_included: 0.71 }] };
 const taxonomy = { topics: section, narratives: section };
-const evidence = { evidence_access: { state: "available", metric_denominator_count: 71, evidence_withheld_count: 11 },
+const evidence = { items: [{ mention_id: "example", text: "Synthetic", ...internal }], evidence_access: { state: "available", metric_denominator_count: 71, evidence_withheld_count: 11 },
   records: [{ mention_id: "example", nested: [internal] }], page: { total_count: 1, next_cursor: null } };
 const overview = { denominator: 100, coverage: { processed: 81 }, series: [{ assigned_unique: 71 }], nested: [internal] };
 const detail = { term, coverage, sentiment: { positive: 23, classified_mentions: 71 }, series: [] };
@@ -66,7 +72,11 @@ async function get(path: string, reader: Reader, params = query, volume: number 
   const load = {
     ...serving, ...operations, loadSignalWorkspaceContextForImport: context, loadSignalWorkspaceContextForSourceRead: context,
     requireIdempotencyKey: () => key, semanticContextResponse: (body: object, status = 200) => Response.json(body, {status}),
-    loadSignalWorkspaceModuleContext: context, loadSignalWorkspaceContext: context, loadSignalWorkspaceContextForTopics: context,
+    loadSignalWorkspaceModuleContext: async (_id: string, _module: string, req: Request) => {
+      try { signalClientServingViewFromRequestV1(req); }
+      catch (error) { return { response: serving.signalBackendErrorResponse(error) }; }
+      return context();
+    }, loadSignalWorkspaceContext: context, loadSignalWorkspaceContextForTopics: context,
     signalBackendErrorResponse: (e: Error) => { throw e; }, topicError: (e: Error) => { throw e; },
     resolveSignalModuleServingScopeV1: async () => scope, signalModuleServingEtagSeedV1: (v: string) => v,
     loadSignalWorkspaceHomeV1: async () => ({ topics_narratives: taxonomy, metric_groups: groups, strategic: { current: null } }),
@@ -104,24 +114,63 @@ async function get(path: string, reader: Reader, params = query, volume: number 
     loadSignalTriggersBarriersCutV2: async () => ({}), loadSignalTriggersBarriersFindingV2: async () => ({ actions: [internal] }),
     loadSignalTriggersBarriersEvidenceV2: async () => evidence, loadSignalTriggersBarriersSeriesV2: async () => evidence
   };
-  const file = join(root, "[workspaceId]", path, "route.ts");
-  if (!compiled.has(file)) compiled.set(file, ts.transpileModule(readFileSync(file, "utf8"), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
-  }).outputText);
-  const api: Record<string, Handler> = {};
-  const local = createRequire(file);
-  new Function("require", "exports", compiled.get(file)! )((id: string) => {
-    if (id === "@noisia/query-engine") return { ...require(id),
-      validateSignalAcquisitionImportInputV2: () => ({ supersedes_import_key: null, query_evidence: { class: "unavailable" } }) };
-    if (id === "zod" || id === "next/server") return require(id);
-    if (id === "@noisia/db/signal-listening-display") return { ...local(id), ...load };
-    const helpers = ["listening-preview", "workspace-monitoring-insights", "operation-view", "api/responses",
-      "app-navigation", "auth/roles", "import-receipt-projection", "signal-labeling-settings", "signal-listening-api",
-      "signal-study-api", "study-visibility", "signal-strategic-releases", "_lib"];
-    if (id.includes("reader") || helpers.some(helper => id.endsWith("/" + helper))) return { ...local(id), ...load };
-    return load;
-  }, api);
-  return api[method]!(request, { params: Promise.resolve({ workspaceId, importBatchId: id, studyId: id, kind: "topic", termKey: "example", findingId: "one" }) });
+  const published = /^(auth|corpora|signal|pulse|data-os|signal-v2)\//.test(path);
+  const file = published ? join(root, "../..", path, "route.ts") : join(root, "[workspaceId]", path, "route.ts");
+  const chain = { from: async () => [{ id, name: "One", ...internal }] };
+  const live = { total: 100, rows: [{ text: "Synthetic", mentionId: id, ...internal }], ...internal };
+  Object.assign(load, {
+    getAuthenticatedAppUser: async () => ({ appUser: { ...appUser, status: "active" }, kindeUser: { id } }),
+    db: { select: () => chain }, brands: {}, userBrandAccess: {}, organizations: {},
+    loadDataOsPulseContext: async () => ({ session: { appUser }, output: { id, studyCorpusId: id } }),
+    getPulseLiveData: async () => ({ ...internal, signals: [{ canonical_title: "One", ...internal }] }),
+    parsePulseLiveMetricFilters: () => ({}), parsePulseLiveCorpusFilters: () => ({}),
+    listPulseLiveMetrics: async () => ({ ...internal, metrics: [{ volume: 100, ...internal }] }),
+    listPulseLiveCorpus: async () => ({ ...internal, mentions: [{ title: "One", ...internal }] }),
+    resolveLegacyOutputSignalWorkspaceForUser: async () => ({ id }),
+    readMonthlyInsightRun: async () => ({ status: "completed", ...internal }),
+    retrieveSignalSemanticContext: async () => ({ embeddingAvailable: true, matches: [] }),
+    isSignalChatLlmEnabled: () => false,
+    readSignalHistory: async () => ({ rows: [] }), groupHistorySignals: () => [{ title: "One", ...internal }],
+    buildHistoryTimeline: () => [], getPublishedCorpusExplorer: async () => live,
+    readLiveExplorer: async () => [{ rows: [{ total: 100 }] }, live, ...Array(5).fill({ rows: [] })],
+    readComposerCandidates: async () => ({ rows: [] }), normalizeStudyAnalysisPlan: () => ({ selected_lenses: [] }),
+    normalizeComposerRow: (row: unknown) => row, filterComposerSignals: () => [], dedupeComposerSignals: () => [], buildComposerModules: () => [],
+    readComposerEditorial: async () => ({ rows: [] }), buildComposerDraft: () => ({}),
+    applyComposerEditorialCut: () => ({ modules: [], opportunities: [], risks: [], draft: {} }),
+    getSignalOutputForUser: async () => ({ methodologySlug: "signal-pulse", kind: "signal_pulse", snapshotId: id, tbAnalysisId: id, studyCorpusId: id }),
+    getSignalServingContractVersion: () => null, hasSignalServingContract: () => false,
+    loadPublishedSignalOverview: async () => body, isUndefinedTableError: () => false });
+  function handlers(file: string) {
+    if (!compiled.has(file)) compiled.set(file, ts.transpileModule(readFileSync(file, "utf8"), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+    }).outputText);
+    const api: Record<string, Handler> = {};
+    const local = createRequire(file);
+    new Function("require", "exports", compiled.get(file)! )((id: string) => {
+      if (id.endsWith("/corpus-explorer-route")) return handlers(join(root, "../../../../lib/live-intelligence/corpus-explorer-route.ts"));
+      if (id === "@noisia/query-engine") return { ...require(id),
+        validateSignalAcquisitionImportInputV2: () => ({ supersedes_import_key: null, query_evidence: { class: "unavailable" } }) };
+      if (id === "zod" || id === "next/server") return require(id);
+      if (id === "@noisia/db/signal-listening-display") return { ...local(id), ...load };
+      const helpers = ["listening-preview", "workspace-monitoring-insights", "operation-view", "api/responses",
+        "app-navigation", "auth/roles", "import-receipt-projection", "signal-labeling-settings", "signal-listening-api",
+        "signal-study-api", "study-visibility", "signal-strategic-releases", "_lib"];
+      if (id.includes("reader") || helpers.some(helper => id.endsWith("/" + helper))) return { ...local(id), ...load };
+      return load;
+    }, api);
+    return api;
+  }
+  const response = await handlers(file)[method]!(request, { params: Promise.resolve({ workspaceId, outputId: id, importBatchId: id, studyId: id, kind: "topic", termKey: "example", findingId: "one" }) });
+  if (reader !== "team" && response.ok) {
+    const base = method + " " + (path || "home");
+    const url = new URL(request.url);
+    const variant = url.searchParams.has("dashboard") ? "?dashboard=1" : url.searchParams.has("detail") ? "?detail"
+      : url.searchParams.get("view") === "all_conversations" ? "?view=all_conversations" : "";
+    const contract = base + variant in clientContracts ? base + variant : base;
+    assert.ok(Object.hasOwn(clientContracts, contract), contract);
+    assertPublished(await response.clone().json(), clientContracts[contract as ClientContract], contract);
+  }
+  return response;
 }
 
 const surfaces = ["", "bootstrap", "metric-groups", "facets", "interpretations", "lineage", "releases",
@@ -160,9 +209,11 @@ for (const reader of readers) {
         assert.equal(body.topics_narratives.narratives.terms[0].mention_count, 23);
         assert.deepEqual(body.topics_narratives.topics.series, []);
       }
-      if (path.endsWith("/evidence")) {
+      if (path.endsWith("/evidence") && params === native) {
+        assert.equal(body.items[0].mention_id, "example");
+      } else if (path.endsWith("/evidence")) {
         assert.equal(body.records[0].mention_id, "example");
-        assert.equal(body.evidence_access.state, "available");
+        if (path.startsWith("topics-narratives")) assert.equal(body.evidence_access.state, "available");
       }
       if (path === "brand-monitoring" || path === "monitoring/monthly-insights")
         assert.equal(body.monthly_insights.items[1].metric.current, 0.23);
@@ -217,24 +268,30 @@ const ticket = "a".repeat(48);
 const receipt = { id, ...internal };
 const importResult = { batch: receipt, replayed: false };
 const result = async () => ({ status: "ready", items: [{ ...internal, classification_processed_roots: 81 }] });
+const decision = { owner_id: id, status: "completed", expected_roots: 71, manifest_roots: 71, accepted_roots: 71,
+  unsettled_calls: 0, unknown_batches: 0, classification_status: "running", classification_processed_roots: 11,
+  classification_total_roots: 71, generation_status: "pending", future_private_measure: "internal-only" };
+const facets = { counts: [{ status: "pending", count: 11 }], pending: 11, stale_count: 13,
+  latest: { id, cap_micro_usd: 71, actual_micro_usd: 11 }, estimated_micro_usd: 81 };
 const operations = {
   isSignalListeningEnabled: () => true, nativeTopicsQueryV1: () => ({}),
   getSignalListeningStateV1: async () => ({ ...internal, configuration: { questions: [] } }),
   readSignalListeningQuestionMetricsV1: async () => ({ question_key: "q", answered: 71,
     distribution: [{ option: "one", roots: 23, ...internal }], by_topic: [], trend: [] }),
-  readTopicsDashboard: result, offerExport: async () => false,
+  readTopicsDashboard: async () => ({ editable: false, map_status: "ready", groups: [{ key: topicKey,
+    name: { es: "Uno", en: "One", ...internal }, current: { mentions: 23, ...internal }, topics: [], ...internal }], ...internal }), offerExport: async () => false,
   readSignalDisplayMapV1: async () => ({ workspace_id: workspaceId, themes: [], cycle_id: null, ...internal }),
   readSignalTopicDetailStatsV1: async () => ({ total: 23, daily: [], platforms: [], shareOfMap: 23/71 }),
   readSignalDisplayMentionsV1: async () => ({ mentions: evidence.records, total: 1 }),
   applySignalDisplayEditV1: async () => ({ updated: 1 }),
-  loadMentionFacetsStatusForActorV1: result, loadMentionFacetsAvailabilityV1: async () => ({}),
-  loadMentionFacetBrowserForActorV1: result, confirmMentionFacetsForActorV1: result,
+  loadMentionFacetsStatusForActorV1: async () => facets, loadMentionFacetsAvailabilityV1: async () => ({}),
+  loadMentionFacetBrowserForActorV1: async () => ({ distributions: [{ dimension: "status", value: "pending", count: 11 }], items: [], next_cursor: null }), confirmMentionFacetsForActorV1: result,
   overrideMentionFacetsForActorV1: async () => ({ updated: 1 }),
   selectMembershipForActorV1: async () => ({ selected: true, selection_revision: 2, ...internal }),
   loadSignalWorkspaceCapabilitiesStoreV1: async () => ({ can_view: true, ...internal }),
-  loadSignalTopicsManagementProductV1: result, createSignalTopicProductV1: result, updateSignalTopicProductV1: result,
+  loadSignalTopicsManagementProductV1: async () => ({ topics: [{ label: "One", counts: { relevant: 71, doubt: 11, excluded: 13 } }], execution: { progress: 81 } }), createSignalTopicProductV1: result, updateSignalTopicProductV1: result,
   loadNativeTopicSelectionV1: result, selectNativeTopicSignalV1: result,
-  definedInterestDecisionV2Enabled: () => true, loadDefinedInterestDecisionProductV2: result,
+  definedInterestDecisionV2Enabled: () => true, loadDefinedInterestDecisionProductV2: async () => decision,
   startDefinedInterestDecisionSelfServiceV2: result, loadDefinedInterestSelectionProductV1: result,
   parseDefinedInterestSelectionCommandV1: () => ({}), mutateDefinedInterestSelectionProductV1: result,
   loadWorkspaceTopicConsolidationActivationV1: result, mutateWorkspaceTopicConsolidationActivationV1: result,
@@ -263,11 +320,11 @@ const additional: Case[] = [
   ["GET acquisition-plan"], ["GET acquisition-plan/imports"], ["POST acquisition-plan/imports", "", {}, 202],
   ["GET acquisition-plan/imports/[importBatchId]"], ["POST acquisition-plan/imports/[importBatchId]", "", { action: "fail-upload" }],
   ["GET imports/setup"], ["POST imports/setup"], ["GET sources"],
-  ["GET facets", "view=labeling"], ["GET facets", "view=mentions"],
+  ["GET facets", "view=labeling", {}, 403], ["GET facets", "view=mentions", {}, 403],
   ["POST facets", "", { confirm_run_id: id, entity_context_digest: digest }],
   ["PATCH facets", "", { overrides: [{ root_id: id, dimension: "language", value: "en" }] }],
   ["GET labeling/settings"], ["PUT labeling/settings", "", { expected_revision: 0, category: "sample", lexicon_terms: [] }],
-  ["GET listening"], ["GET listening/map"], ["GET listening/map", "dashboard=1"], ["GET listening/map", "detail=" + topicKey],
+  ["GET listening", "view=estimate", {}, 403], ["GET listening"], ["GET listening/map"], ["GET listening/map", "dashboard=1"], ["GET listening/map", "detail=" + topicKey],
   ["GET listening/map/mentions", "topic=" + topicKey], ["GET listening/metrics", "question=sample"],
   ["POST listening/map/edits", "", { operation: "remove_label", root_id: "m" + "a".repeat(32), topic_key: topicKey }],
   ["PATCH memberships", "", { idempotency_key: key, selection: { concept_key: "example", selected: true, expected_selection_revision: 0 } }],
@@ -292,18 +349,20 @@ const denied = [
   "POST studies/[studyId]/promotions", "GET study-stance", "PUT study-stance",
   "GET topics-narratives/consumers/evidence", "GET topics/incremental-candidates"
 ];
-for (const [action, params = "", body, expected = 200] of additional) {
-  test("client_admin " + action + " " + params, async () => {
+for (const reader of readers) for (const [action, params = "", body, expected = 200] of additional) {
+  test(reader + " " + action + " " + params, async () => {
     const [method, path] = action.split(" ");
-    const response = await get(path!, "client_admin", params, 100, "", method, body);
+    const response = await get(path!, reader, params, 100, "", method, body);
     const output = await response.json();
-    assert.equal(response.status, expected, JSON.stringify(output));
+    const restricted = (reader !== "client_admin" && ["labeling/settings", "memberships"].includes(path!))
+      || reader === "preview" && ["conversation-exports", "semantic-context/reconcile"].includes(path!);
+    assert.equal(response.status, restricted ? 403 : expected, JSON.stringify(output));
     clean(output);
   });
 }
-for (const action of denied) test("refuses client_admin " + action, async () => {
+for (const reader of readers) for (const action of denied) test("refuses " + reader + " " + action, async () => {
   const [method, path] = action.split(" ");
-  const response = await get(path!, "client_admin", "", 100, "", method);
+  const response = await get(path!, reader, "", 100, "", method);
   assert.equal(response.status, path?.endsWith("/evidence") ? 404 : 403);
   clean(await response.json());
 });
@@ -331,7 +390,7 @@ test("every client-capable Signal method in the API tree has a response case", (
 test("public series keep collected totals and omit the number of measured mentions", async () => {
   function points(metric_key: string, point: object) {
     const request = new Request("https://studio.invalid/series");
-    return serving.signalJsonResponse(request, { metric_key, points: [point] }).json();
+    return serving.signalJsonResponse(request, { metric_key, points: [point] }, { contract: "GET series" }).json();
   }
   const volume = await points("conversation.volume", { value: 100, sample_size: 100, denominator: null });
   assert.equal(volume.points[0].value, 100);
@@ -346,4 +405,156 @@ test("a 202 response never bypasses the projection", async () => {
     { status: "pending", payload: { state: "pending", nested: [internal] } });
   assert.equal(response.status, 202);
   clean(await response.json());
+});
+
+for (const reader of readers) {
+  for (const view of ["labeling", "mentions", "future", "mentions&view=labeling"]) {
+    test(reader + " cannot inspect operational facets " + view, async () => {
+      const response = await get("facets", reader, "view=" + view);
+      assert.ok([400, 403, 422].includes(response.status));
+    });
+  }
+  test(reader + " sees decision phase without operational counters", async () => {
+    const response = await get("topics/[termKey]/decision", reader, "");
+    assert.deepEqual(await response.json(), { owner_id: id, status: "completed", phase: "materializing" });
+  });
+  test(reader + " gets editable topics without operational counts", async () => {
+    const body = await (await get("topics", reader, "")).json();
+    assert.deepEqual(body.topics, [{ label: "One" }]);
+    assert.ok(!body.execution);
+    assert.deepEqual(await (await get("topics/analysis", reader, "")).json(), { can_view: true, can_execute: false });
+  });
+}
+test("published overview keeps collected volume and drops unknown fields at every level", {
+  skip: process.env.NOISIA_NATIONAL_IMPORT_TEST_APPROVED !== "true"
+}, async () => {
+  const url = new URL(testUrl!);
+  assert.ok(["localhost", "127.0.0.1"].includes(url.hostname) && url.pathname.startsWith("/noisia_national_import_test_"));
+  const pg = await import("pg");
+  const db = new pg.default.Client({ connectionString: url.href });
+  await db.connect();
+  try {
+    const { rows: [data] } = await db.query(`SELECT true AS ok, 81 AS future_private_measure,
+      jsonb_build_object('total_mentions',100,'future_private_measure',81) AS corpus,
+      jsonb_build_object('coded_mentions_total',71,'future_private_measure',81) AS metrics`);
+    for (const reader of readers) {
+      const body = await (await get("signal/[outputId]/overview", reader, "", 100, "", "GET", data)).json();
+      assert.equal(body.corpus.total_mentions, 100);
+      clean(body);
+    }
+    const team = await (await get("signal/[outputId]/overview", "team", "", 100, "", "GET", data)).json();
+    assert.equal(team.metrics.coded_mentions_total, 71);
+  } finally { await db.end(); }
+});
+
+const otherRoutes = [
+  "GET auth/me", "GET corpora/[id]/engine-analysis/selected", "GET data-os/pulse/[outputId]/corpus",
+  "GET data-os/pulse/[outputId]/metrics", "GET data-os/pulse/[outputId]/live", "GET pulse/[outputId]/corpus",
+  "GET signal-v2/[outputId]/monthly-insights", "GET signal/[outputId]/composer", "GET signal/[outputId]/history",
+  "GET signal/[outputId]/corpus", "GET signal/[outputId]/overview", "POST signal/[outputId]/chat"
+];
+test("all other scoped Studio endpoints have an audience test", () => {
+  assert.deepEqual(new Set(apiGuardPolicies.scoped.filter(item => !item.includes(" data-os/signal/"))), new Set(otherRoutes));
+});
+for (const reader of readers) {
+  for (const action of otherRoutes) test(reader + " " + action, async () => {
+    const [method, path] = action.split(" ");
+    const response = await get(path!, reader, "", 100, "", method, {
+      question: "Example", corpus: { total_mentions: 100 }, metrics: { coded_mentions_total: 71 }, ...internal
+    });
+    const payload = await response.json();
+    assert.equal(response.status, path!.startsWith("corpora/") ? 403 : 200, JSON.stringify(payload));
+    clean(payload);
+    if (path!.endsWith("/corpus") && !path!.startsWith("data-os")) assert.equal(payload.rows[0].text, "Synthetic");
+    if (path!.endsWith("/overview")) assert.equal(payload.corpus.total_mentions, 100);
+  });
+  test(reader + " rejects unregistered and duplicate views across Studio", async () => {
+    for (const action of apiGuardPolicies.scoped) {
+      const [method, route] = action.split(" ");
+      const path = route!.replace(/^data-os\/signal\/\[workspaceId\]\/?/, "");
+      for (const view of ["view=future_operation", "view=all_conversations&view=future_operation"]) {
+        const response = await get(path, reader, view, 100, "", method);
+        assert.ok([400, 403, 404, 422].includes(response.status), action + " " + response.status);
+      }
+    }
+  });
+}
+
+// Independent walk of the serialized response. A route that bypasses the
+// boundary must fail even when its new property has a perfectly ordinary name.
+function assertPublished(value: unknown, shape: ReaderShape, path: string) {
+  if (value == null) return;
+  if (shape === leaf) {
+    assert.notEqual(typeof value, "object", path);
+  } else if (shape.kind === "list") {
+    assert.ok(Array.isArray(value), path);
+    value.forEach(item => assertPublished(item, shape.item, path + "[]"));
+  } else {
+    assert.ok(typeof value === "object" && !Array.isArray(value), path);
+    for (const [key, item] of Object.entries(value)) {
+      const field = shape.properties.get(key);
+      assert.ok(field, path + "." + key);
+      assertPublished(item, field, path + "." + key);
+    }
+  }
+}
+
+test("every level of every contract strips future keys, including objects placed in scalar slots", () => {
+  const unknown = "field_" + crypto.randomUUID();
+  function sample(shape: ReaderShape, inject: boolean): unknown {
+    if (shape === leaf) return "value";
+    if (shape.kind === "list") return [sample(shape.item, inject)];
+    return Object.fromEntries([...Array.from(shape.properties, ([key, child]) => [key, sample(child, inject)]),
+      ...(inject ? [[unknown, { count: 7 }]] : [])]);
+  }
+  for (const [name, shape] of Object.entries(clientContracts)) {
+    const clean = sample(shape, false);
+    const dirty = sample(shape, true);
+    assert.throws(() => assertPublished(dirty, shape, name), new RegExp(unknown));
+    assert.deepEqual(pickReaderFields(shape, dirty), clean, name);
+  }
+  assert.equal(pickReaderFields(leaf, { nested: true }), undefined);
+  assert.equal(pickReaderFields(leaf, [{ nested: true }]), undefined);
+});
+
+test("a new governed view needs an explicit review of its audience cases", () => {
+  assert.deepEqual(SIGNAL_CLIENT_GOVERNED_VIEW_KEYS, ["brand", "competition", "category", "all-governed"]);
+  const nativePaths = ["mentions", "mentions/attributes", "listening/metrics", "topics-narratives",
+    "topics-narratives/page", "topics-narratives/monitoring", topic, topic + "/inspection", topic + "/evidence"];
+  assert.deepEqual(readerViews, { facets: ["mentions", "labeling"], listening: ["estimate"],
+    ...Object.fromEntries(nativePaths.map(path => [path, ["all_conversations"]])) });
+  for (const action of apiGuardPolicies.scoped) {
+    const [method, route] = action.split(" ");
+    if (method !== "GET") continue;
+    const source = readFileSync(join(root, "../..", route!, "route.ts"), "utf8");
+    const path = route!.replace(/^data-os\/signal\/\[workspaceId\]\//, "");
+    if (Object.hasOwn(readerViews, path)) assert.ok(source.includes('validReaderView(request, "' + path + '")'), path);
+    else assert.doesNotMatch(source, /\.get(?:All)?\(["']view["']\)/, path);
+  }
+});
+for (const reader of readers) test(reader + " retains the four governed views after authorization", async () => {
+  for (const view of SIGNAL_CLIENT_GOVERNED_VIEW_KEYS) {
+    for (const path of ["", "brand-monitoring", "facets", "topics-narratives", "mentions"]) {
+      const response = await get(path, reader, query + "&view=" + view);
+      assert.equal(response.status, 200, path + " " + view);
+      clean(await response.json());
+    }
+  }
+  assert.equal((await get("facets", reader, "view=brand&view=category")).status, 400);
+});
+test("the team keeps operational facet status without monetary fields", async () => {
+  const body = await (await get("facets", "team", "view=labeling")).json();
+  assert.deepEqual(body.counts, facets.counts);
+  assert.equal(body.pending, 11);
+  assert.equal(body.stale_count, 13);
+  assert.doesNotMatch(JSON.stringify(body), /usd/i);
+});
+
+test("a backend error does not publish an open details object", async () => {
+  const error = new SignalBackendContractError("invalid_filter", "Invalid filter", {
+    field: "view", reason: "duplicate_view", ...internal, nested: [internal]
+  });
+  const response = serving.signalBackendErrorResponse(error);
+  assert.equal(response.status, 400);
+  assert.deepEqual((await response.json()).details, { field: "view", reason: "duplicate_view" });
 });

@@ -355,7 +355,7 @@ function ScopedTopicsManager({ brandId, initial, workspaceId, actorId, initialCo
       status={topic=><UiTag tone={topicStatusTone(topic)}>{topicStatusLabel(topic)}</UiTag>}
       counts={processingVisible && !workspaceSearch ? topic=>topic.origin==="workspace_discovery" ? "—"
         : ["searching","updating"].includes(topic.status) ? "…"
-        : topic.status==="draft" ? t("list.notSearched") : t("list.mentions",{count:topic.counts.relevant}) : undefined}
+        : topic.status==="draft" || !topic.counts ? t("list.notSearched") : t("list.mentions",{count:topic.counts.relevant}) : undefined}
     />;
   }
 
@@ -1225,7 +1225,7 @@ function ScopedTopicsManager({ brandId, initial, workspaceId, actorId, initialCo
                                       type="button"
                                     >
                                       {t(`results.${state}`)}
-                                      <span>{selected.counts[state]}</span>
+                                      <span>{selected.counts?.[state]}</span>
                                     </UiButton>
                                   ))}
                                 </nav>

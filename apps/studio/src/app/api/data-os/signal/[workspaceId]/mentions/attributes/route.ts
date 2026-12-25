@@ -1,4 +1,4 @@
-import { signalReaderResponse } from "@/lib/data-os/signal-reader-payload";
+import { signalReaderResponse, validReaderView } from "@/lib/data-os/signal-reader-payload";
 import { loadSignalWorkspaceMentionAttributeOptionsV1 } from "@noisia/db";
 
 import { allowImportedSignalFallbackV1 } from "@/lib/data-os/signal-imported-serving";
@@ -17,9 +17,10 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
     scoped.response?.headers.set("Cache-Control", "private, no-store");
     return scoped.response;
   }
+  if (!validReaderView(request, "mentions/attributes")) return Response.json({ error: "invalid_view" }, { status: 422 });
   try {
     // The options carry the brand's own markets too: they are read with the rest, where the reader's right is checked.
-    return signalReaderResponse(request, scoped, { options: await loadSignalWorkspaceMentionAttributeOptionsV1({ database: pool, workspace_id: scoped.workspace.id,
+    return signalReaderResponse(request, scoped, "GET mentions/attributes", { options: await loadSignalWorkspaceMentionAttributeOptionsV1({ database: pool, workspace_id: scoped.workspace.id,
       actor_user_id: scoped.session.appUser.id, imported_fallback: allowImportedSignalFallbackV1(scoped.workspace) }) });
   } catch (error) { return nativeMentionsErrorResponseV1(error); }
 }

@@ -1,3 +1,4 @@
+import { previewRequested } from "@/lib/navigation/listening-preview";
 import { getSignalStudyStanceV1, setSignalStudyStanceV1 } from "@noisia/db";
 import { readsWholeListeningSetup } from "@/lib/data-os/signal-listening-api";
 import { studyStanceInputSchemaV1 } from "@/lib/data-os/signal-study-stance-api";
@@ -16,6 +17,8 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
   const { workspaceId } = await context.params;
   const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
   if ("response" in loaded) return loaded.response;
+  if (previewRequested(request, (await context.params).workspaceId)) return Response.json({ error: "forbidden" }, { status: 403 });
+  if (new URL(request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
   if (new URL(request.url).search) return topicResponse({ error: "study_stance_request_invalid" }, 422);
   // It is part of the setup the team works with, beside the category. No screen of a client paints it.
   if (!readsWholeListeningSetup(loaded.session.appUser)) return topicResponse({ error: "study_stance_forbidden" }, 403);
@@ -29,6 +32,8 @@ export async function PUT(request: Request, context: { params: Promise<{ workspa
   const { workspaceId } = await context.params;
   const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
   if ("response" in loaded) return loaded.response;
+  if (previewRequested(request, (await context.params).workspaceId)) return Response.json({ error: "forbidden" }, { status: 403 });
+  if (new URL(request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
   if (!readsWholeListeningSetup(loaded.session.appUser)) return topicResponse({ error: "study_stance_forbidden" }, 403);
   try {
     const input = studyStanceInputSchemaV1.parse(await request.json());

@@ -1,3 +1,4 @@
+import { clientFields } from "./client-reader";
 import { operationView } from "@/lib/api/operation-view";
 import { createHmac } from "node:crypto";
 import {
@@ -50,14 +51,15 @@ export async function loadSignalTopicCandidatesForAccessV1(args: {
   return { current, legacy };
 }
 
-export async function loadSignalTopicsManagementProductV1(args: { workspace: ResolvedSignalWorkspace; actor: SignalWorkspaceUser }) {
-  return catalogForReader((await loadTopicCommandContext(args)).management, args.actor.userType);
+export async function loadSignalTopicsManagementProductV1(args: { preview?: boolean; workspace: ResolvedSignalWorkspace; actor: SignalWorkspaceUser }) {
+  return catalogForReader((await loadTopicCommandContext(args)).management, args.preview ? "client" : args.actor.userType);
 }
 
 type Management = Awaited<ReturnType<typeof loadTopicCommandContext>>["management"];
 
 /** Shared by the initial server render and subsequent API refreshes. */
-type ReaderCatalog = Omit<Management, "discovered" | "search_execution_id" | "embedding_preflight" | "profile"> & {
+type ReaderCatalog = Omit<Management, "topics" | "discovered" | "search_execution_id" | "embedding_preflight" | "profile"> & {
+  topics: Array<Omit<Management["topics"][number], "counts"> & { counts?: Management["topics"][number]["counts"] }>;
   discovered: Pick<Management["discovered"], "available" | "items"> & { run_key?: string | null };
   search_execution_id?: string | null;
   profile: Pick<NonNullable<Management["profile"]>, "id" | "version" | "status"> | null;
@@ -67,7 +69,7 @@ type ReaderCatalog = Omit<Management, "discovered" | "search_execution_id" | "em
 export function catalogForReader(data: Management, userType: string): ReaderCatalog {
   if (userType === "noisia_internal") return data;
   const { workspace, capabilities, readiness, profile } = data;
-  return {
+  const catalog: ReaderCatalog = {
     contract_version: data.contract_version, workspace_id: data.workspace_id,
     workspace: { id: workspace.id, slug: workspace.slug, name: workspace.name, timezone: workspace.timezone, operational_corpus: null },
     profile: profile && {id:profile.id, version:profile.version, status:profile.status},
@@ -86,10 +88,10 @@ export function catalogForReader(data: Management, userType: string): ReaderCata
       lifecycle:topic.lifecycle, origin:topic.origin, discovery_guidance:topic.discovery_guidance,
       definition_revision:topic.definition_revision, definition_digest:topic.definition_digest,
       created_at:topic.created_at, updated_at:topic.updated_at, taxonomy_term_id:topic.taxonomy_term_id,
-      source:null, status:topic.status,
-      counts:{relevant:topic.counts.relevant, doubt:topic.counts.doubt, excluded:topic.counts.excluded}
+      source:null, status:topic.status
     }))
   };
+  return clientFields("GET topics", catalog) as ReaderCatalog;
 }
 
 export async function loadTopicCommandContext(args: {

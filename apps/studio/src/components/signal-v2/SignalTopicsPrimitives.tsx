@@ -47,13 +47,14 @@ export function SignalTopicsRankingCard<View extends string>({
 }
 
 export function SignalTopicSentimentLegend({ counts, labels }: {
-  counts: { negative: ReactNode; neutral: ReactNode; positive: ReactNode };
-  labels: { negative: string; neutral: string; positive: string };
+  counts: { negative: ReactNode; neutral: ReactNode; positive: ReactNode; unclear?: ReactNode };
+  labels: { negative: string; neutral: string; positive: string; unclear?: string };
 }) {
   return <div className="signal-v2-tn__sentiment-legend">
     {(["positive", "neutral", "negative"] as const).map((key) => <div key={key}>
       <i aria-hidden className={`is-${key}`} /><span>{labels[key]}</span><strong>{counts[key]}</strong>
     </div>)}
+    {counts.unclear && <div><i aria-hidden className="is-unclear" /><span>{labels.unclear}</span><strong>{counts.unclear}</strong></div>}
   </div>;
 }
 

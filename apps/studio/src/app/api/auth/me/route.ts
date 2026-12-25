@@ -1,3 +1,4 @@
+import { teamReader, clientFields } from "@/lib/data-os/client-reader";
 import { and, eq, isNull } from "drizzle-orm";
 
 import { brands, organizations, userBrandAccess } from "@noisia/db";
@@ -6,12 +7,13 @@ import { getAuthenticatedAppUser } from "@/lib/auth/session";
 import { appSessionAudience } from "@/lib/navigation/app-navigation";
 import { forbidden, unauthorized } from "@/lib/api/responses";
 
-export async function GET() {
+export async function GET(request: Request) {
   const session = await getAuthenticatedAppUser();
 
   if (!session) {
     return unauthorized();
   }
+  if (new URL(request.url).searchParams.has("view")) return Response.json({ error: "invalid_view" }, { status: 422 });
 
   const { appUser, kindeUser, kindeOrganization, kindeRoles } = session;
 
@@ -59,7 +61,7 @@ export async function GET() {
         .limit(1)
     : [null];
 
-  return Response.json({
+  return Response.json(clientFields("GET auth/me", {
     data: {
       user: {
         id: appUser.id,
@@ -77,5 +79,5 @@ export async function GET() {
       organization,
       accessible_brands: normalizedAccessibleBrands
     }
-  }, { headers: { "Cache-Control": "private, no-store" } });
+  }, teamReader(request, session.appUser)), { headers: { "Cache-Control": "private, no-store" } });
 }
