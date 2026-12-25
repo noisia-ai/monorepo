@@ -1,3 +1,4 @@
+import * as clientReader from "./client-reader";
 import * as signalReader from "./signal-reader-payload";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -339,7 +340,7 @@ test("all eight module GETs pass the preview audience to their reader", async ()
   let audience:unknown;
   const receive=(internal:unknown)=>{audience=internal;throw stop;};
   const reader=(args:{isInternalUser:boolean})=>receive(args.isInternalUser);
-  const routes={...deps,...shared,readsConsumerSignalV1:monitoringReader.readsConsumerSignalV1,signalBackendErrorResponse:(error:unknown)=>{assert.equal(error,stop);return new Response();},
+  const routes={...deps,...shared,...clientReader,readsConsumerSignalV1:monitoringReader.readsConsumerSignalV1,signalBackendErrorResponse:(error:unknown)=>{assert.equal(error,stop);return new Response();},
     loadSignalWorkspaceHomeV1:(_:unknown,internal:boolean)=>receive(internal),
     loadSignalTaxonomyInsightsV1:(_:unknown,args:{includeInternalContextRefs:boolean})=>receive(args.includeInternalContextRefs),
     loadSignalTaxonomyEvidenceV1:reader,loadSignalTaxonomyTermDetailV1:reader,loadSignalFacetsV1:reader,
