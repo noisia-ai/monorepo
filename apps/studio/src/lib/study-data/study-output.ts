@@ -14,7 +14,7 @@ export async function fixed(c:Session,f:F,monthly=false,quotes=false) {
   const source=await readStudy(c.db,c.s,monthly,c.periodScope);
   if (f.periodo && (f.periodo.from!==source.period.from || f.periodo.to!==source.period.to)) unsupported("periodo");
   const motives=source.motives.map((m,i)=>{
-    const key=code("m",i);
+    const key=code("m",source.positions.get(m.key)??i);
     c.internal[key]=m.key;
     return {m,motivo:label(key,m.wording[c.locale==="en-US"?"en":"es"].name)};
   });

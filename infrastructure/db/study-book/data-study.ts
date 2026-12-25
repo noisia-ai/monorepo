@@ -172,12 +172,22 @@ export async function readStudy(database: Database, s: StudyScope, monthly=false
     if (!s.study) deny();
     const {map,period,first,last}=await mapPeriod(db,s,ctx,periodScope && {scope:periodScope,database});
     const result = await db.query(`SELECT subject,output FROM signal_studies WHERE workspace_id=$1 AND id=$2 AND base_map_id=$3`,
-      [s.workspace,s.study,map]);
+      [s.workspace,ctx.measurement??s.study,map]);
     const output = projectStudyOutput(result.rows[0]?.output,result.rows[0]?.subject);
+    // Local keys (m01, m02...) belong to the original edition. The worker
+    // sorts by volume and can set aside a motive. Never compact a missing key.
+    const positions=new Map<string,number>();
+    if(ctx.measurement){
+      const saved=await db.query<{key:string}>(`SELECT motive->>'motive_key' key FROM signal_studies st
+        CROSS JOIN LATERAL jsonb_array_elements(st.output->'motives') WITH ORDINALITY m(motive,rank)
+        WHERE st.workspace_id=$1 AND st.id=$2 ORDER BY rank`,[s.workspace,s.study]);
+      saved.rows.forEach(({key},i)=>positions.set(key,i));
+      for(const m of output.motives)if(!positions.has(m.key))positions.set(m.key,positions.size);
+    }
     const series = new Map<string,(Counts & {month:string; mentions:number})[]>();
     if (monthly) {
       const params: unknown[] = [s.workspace,map];
-      const cut = await answerCut(db,s,v=>"$"+params.push(v),true);
+      const cut = await answerCut(db,{...s,study:ctx.measurement??s.study},v=>"$"+params.push(v),true);
       const rows = await db.query<Counts & {key:string; month:string}>(`WITH members AS (
         SELECT motive.motive_key AS key,coalesce(to_char(r.published_at AT TIME ZONE 'UTC','YYYY-MM'),'unknown') AS month,
           ${cut.direction} AS movement FROM signal_mass_labeling_items item
@@ -215,6 +225,6 @@ export async function readStudy(database: Database, s: StudyScope, monthly=false
             total.up+total.down+total.tension!==m.mentions) unsupported("serie");
       }
     }
-    return { ...output,series,period };
+    return { ...output,series,period,positions };
   });
 }

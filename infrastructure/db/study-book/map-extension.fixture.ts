@@ -48,6 +48,16 @@ export async function mapExtension(client:PoolClient,workspace:string,refresh:()
     await refresh();
   }
   await select(a);
-  return {a,b,c,middle,sibling,extend:()=>select(b),project:(id:string)=>client.query(
+  async function laterProjection(){
+    const id=randomUUID();
+    await fixture(async()=>{
+      await client.query(`INSERT INTO signal_mass_labeling_maps
+        SELECT (jsonb_populate_record(NULL::signal_mass_labeling_maps,to_jsonb(m)||jsonb_build_object(
+          'id',$2::uuid,'input_revision',m.input_revision+1,'map_digest','sha256:'||md5($2::uuid::text)||md5($2::uuid::text),
+          'extends_map_id',$1::uuid))).* FROM signal_mass_labeling_maps m WHERE id=$1`,[b,id]);
+    });
+    return id;
+  }
+  return {a,b,c,middle,sibling,laterProjection,extend:()=>select(b),project:(id:string)=>client.query(
     "UPDATE signal_studio_maps SET map_id=$2 WHERE workspace_id=$1",[workspace,id])};
 }

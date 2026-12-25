@@ -3,7 +3,8 @@ import type { PoolClient } from "pg";
 import { authorized } from "../study-revisions";
 import { businessFeature } from "../noisia-features";
 import { studyReadLimits } from "../study-read-limits";
-import { loadSignalWorkspaceMentionsV1, readMentionCut } from "../signal-workspace-topics-serving";
+import { studyMapReady } from "./study-map";
+import { readMentionCut } from "../signal-workspace-topics-serving";
 import { focusLabels, voiceCut } from "./data-corpus";
 import { answerCut } from "./data-study";
 import type { Search } from "./data-mentions";
@@ -15,10 +16,13 @@ export type Grant = Scope & { revision: string; token?: string };
 async function authorize(db: PoolClient, s: Grant) {
   if (!(await authorized(db, s, false, false)) || !(await businessFeature(db, "studies", s.organization))) deny();
   const row = (
-    await db.query<{ timezone: string; map: string }>(
-      `SELECT w.timezone,st.base_map_id map
+    await db.query<{ timezone: string; map: string; measurement:string }>(
+      `SELECT w.timezone,st.base_map_id map,st.id measurement
     FROM study_example_publications p JOIN study_spec_revisions r ON r.id=p.spec_revision_id AND r.workspace_id=p.workspace_id
-    JOIN signal_studies st ON st.id=r.study_id AND st.workspace_id=p.workspace_id
+    LEFT JOIN LATERAL (SELECT measurement_id FROM study_edition_updates u
+      WHERE u.workspace_id=p.workspace_id AND u.study_id=r.study_id AND u.state='ready'
+        AND u.base_revision<r.revision ORDER BY base_revision DESC LIMIT 1) edition ON true
+    JOIN signal_studies st ON st.id=coalesce(edition.measurement_id,r.study_id) AND st.workspace_id=p.workspace_id
     JOIN signal_workspaces w ON w.id=p.workspace_id
     WHERE p.workspace_id=$1 AND p.brand_id=$2 AND p.organization_id=$3 AND r.study_id=$4 AND r.id=$5
       AND p.withdrawn_at IS NULL AND st.status='completed' AND NOT st.receipt ? 'discarded'
@@ -73,7 +77,12 @@ export async function chartRows(pool: Database, s: Grant) {
   }
 }
 export async function detail(pool: Database, s: Grant, timezone: string, f: Search) {
-  const args = {
+  const args:Parameters<typeof readMentionCut>[0] = {
+    studyMap:async(db,current)=>{
+      const auth=await authorize(db,s);
+      if(!await studyMapReady(db,s.workspace,auth.map,current))deny();
+      return auth.map;
+    },
     database: pool,
     studyLimits: true,
     workspace_id: s.workspace,
@@ -90,7 +99,7 @@ export async function detail(pool: Database, s: Grant, timezone: string, f: Sear
     topic: f.topic,
     limit: 1,
   };
-  const page = await loadSignalWorkspaceMentionsV1(args);
+  const page = await readMentionCut(args);
   if (
     !page?.is_current ||
     !page.mention_attributes?.current ||
@@ -106,7 +115,7 @@ export async function detail(pool: Database, s: Grant, timezone: string, f: Sear
       if (!map || auth.map !== map) deny();
       const bind = (v: unknown) => "$" + params.push(v);
       const voice = await voiceCut(db, s, map, f.voz, bind);
-      const study = f.motive ? await answerCut(db, s, bind, true) : undefined;
+      const study = f.motive ? await answerCut(db, {...s,study:auth.measurement}, bind, true) : undefined;
       const rows = await db.query(
         `WITH visible AS (${sql})
       SELECT left(hit.body,2000) AS text,(m.published_at AT TIME ZONE ${bind(timezone)})::date::text AS date,

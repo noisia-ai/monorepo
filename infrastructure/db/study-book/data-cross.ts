@@ -30,7 +30,7 @@ export function readTopicUnions(database:Database,s:StudyScope,keys:string[],mot
     if (wanted.size) {
       const params:unknown[]=[s.workspace,map];
       const bind=(value:unknown)=>"$"+params.push(value);
-      const cut=await answerCut(db,s,bind,motive!==undefined);
+      const cut=await answerCut(db,{...s,study:ctx.measurement??s.study},bind,motive!==undefined);
       const members=[...wanted];
       for (const [from,to] of merged) if (wanted.has(to)) members.push(from);
       const result=await db.query<Counts & {key:string;mentions:number}>(`WITH members AS (
@@ -54,7 +54,7 @@ export function readCross(database:Database,s:StudyScope,dimensions:[Dimension,D
     const map=await requireMap(db,s,ctx);
     const params:unknown[]=[s.workspace,map];
     const bind=(value:unknown)=>"$"+params.push(value);
-    const cut=await answerCut(db,s,bind,dimensions.includes("motivo"),dimensions.includes("marca"));
+    const cut=await answerCut(db,{...s,study:ctx.measurement??s.study},bind,dimensions.includes("motivo"),dimensions.includes("marca"));
     const fields:Record<Dimension,string>={
       motivo:"motive.motive_key",marca:cut.brand ?? "NULL",topico:"topic.concept_key",
       red:"coalesce(nullif(trim(r.platform),''),'unknown')",pais:"coalesce(attr.country,'ND')",

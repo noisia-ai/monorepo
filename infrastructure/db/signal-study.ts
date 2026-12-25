@@ -1571,7 +1571,7 @@ export async function readSignalStudiesV1(access: { database: Database; workspac
           'similarity',state#>'{agent_plan,similarity}') END book,
         state->'quote' quote,receipt ? 'discarded' discarded,
         CASE WHEN $2::uuid IS NULL THEN NULL ELSE output END output,methodology->>'key' methodology_key,methodology->>'version' methodology_version
-       FROM signal_studies WHERE workspace_id=$1 AND ($2::uuid IS NULL OR id=$2)
+       FROM signal_studies WHERE workspace_id=$1 AND NOT receipt ? 'edition_of' AND ($2::uuid IS NULL OR id=$2)
          -- A study set aside leaves the list; asked for by its id it is still read.
          AND ($2::uuid IS NOT NULL OR NOT receipt ? 'discarded') ORDER BY created_at DESC LIMIT 50`, [access.workspace_id, access.study_id ?? null, caps.can_edit_topics && caps.can_request_processing])).rows;
     const promotions = access.study_id ? (await client.query<{ motive_key: string; defined_topic_key: string }>(
@@ -1580,7 +1580,7 @@ export async function readSignalStudiesV1(access: { database: Database; workspac
     // out here. It is what a person can be shown before asking for another one, in place of a fixed sentence.
     const last = (await client.query<{ study_id: string; spent_micro_usd: number; cut_mentions: number | null; completed_at: string }>(
       `SELECT id study_id,spent_micro_usd::float8 spent_micro_usd,(output#>>'{cut,mentions}')::int cut_mentions,completed_at::text
-       FROM signal_studies WHERE workspace_id=$1 AND status='completed' ORDER BY completed_at DESC LIMIT 1`, [access.workspace_id])).rows[0] ?? null;
+       FROM signal_studies WHERE workspace_id=$1 AND status='completed' AND NOT receipt ? 'edition_of' ORDER BY completed_at DESC LIMIT 1`, [access.workspace_id])).rows[0] ?? null;
     return { contract_version: "signal-studies-v1" as const, workspace_id: access.workspace_id, can_edit: caps.can_edit_topics, last_completed: last,
       default_language:access.include_language && caps.can_edit_topics && caps.can_request_processing
         ? marketLanguage(await studyCountries(client,access.workspace_id)) : undefined,

@@ -20,12 +20,13 @@ import type {ResolvedPage} from "@/lib/study-spec/resolved";
 import {usePathname,useSearchParams} from "next/navigation";
 import {UiPresentation,UiStudyVideo} from "./ui/UiPresentation";
 
-type UnitAction={op:"photo";study:string;expected:string;action:"view"|"approve";key:string}|{op:"editorial";study:string;expected:string;action:"accept"|"discard"|"keepStories";index?:number}|{op:"unit";study:string;request:"start"|"approve"|"continue"|"restart"|"dismiss";expected:string;reason?:string};
+type EditionUpdate=import("@noisia/db/study-book/edition-update").EditionStatus;
+type UnitAction={op:"update";study:string;revision:string}|{op:"photo";study:string;expected:string;action:"view"|"approve";key:string}|{op:"editorial";study:string;expected:string;action:"accept"|"discard"|"keepStories";index?:number}|{op:"unit";study:string;request:"start"|"approve"|"continue"|"restart"|"dismiss";expected:string;reason?:string};
 type Hit={text:string;date:string;network:string;author?:string};
 type ChatHistory=Awaited<ReturnType<typeof import("@noisia/db/study-book/composition-revisions").chatChanges>>;
 type OlderChanges=(study:string,before:number)=>Promise<ChatHistory|null>;
-export type OnlineView=StudyView | {kind:"photo_repair";arreglo:"photo_low_luminance"} | {kind:"gates";issues:string[]} | {kind:"done";reviewUnavailable:boolean} | {kind:"changed";slides:string[]}
-  | {kind:"agent";photos?:{key:string;scene:string;reason:string;defects:string[]}[];preview?:{key:string;src:string};study:string;state:string;changes?:ChatHistory["changes"];moreChanges?:boolean;suggestions?:{label:string;text:string}[];keepStories?:boolean;progress?:{label:string;number?:number;status:string}[];storyRevision?:number;restartInMs?:number;expected:string;late:boolean;eta:number;pending?:string[];summary?:string[];high?:boolean;page?:ResolvedPage;revision?:string};
+export type OnlineView=(StudyView & {editionUpdate?:EditionUpdate}) | null | {kind:"photo_repair";arreglo:"photo_low_luminance"} | {kind:"gates";issues:string[]} | {kind:"done";reviewUnavailable:boolean} | {kind:"changed";slides:string[]}
+  | {kind:"agent";editionUpdate?:EditionUpdate;photos?:{key:string;scene:string;reason:string;defects:string[]}[];preview?:{key:string;src:string};study:string;state:string;changes?:ChatHistory["changes"];moreChanges?:boolean;suggestions?:{label:string;text:string}[];keepStories?:boolean;progress?:{label:string;number?:number;status:string}[];storyRevision?:number;restartInMs?:number;expected:string;late:boolean;eta:number;pending?:string[];summary?:string[];high?:boolean;page?:ResolvedPage;revision?:string};
 export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,detail,older}:{older?:OlderChanges;detail?:(token:string,link?:string)=>Promise<Hit[]|undefined>;catalog?:boolean;initialStudy?:string;ready?:()=>Promise<boolean>;release?:()=>Promise<void>;team:boolean;ask?:(input:unknown,study?:string)=>ReturnType<AskStudy>;act:(cmd:StudyCommand|UnitAction)=>Promise<OnlineView>}){
   const params=useSearchParams();
   const base=usePathname()?.replace(/\/+$/, "");
@@ -49,6 +50,8 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
     return ()=>{canceled=true;clearTimeout(timer);};
   },[ready,team,finished]);
   const [view,setView]=useState<OnlineView>();
+  const edition=team && (view?.kind==="agent" || view?.kind==="spec")?view.editionUpdate:undefined;
+  const updating=edition?.state==="running";
   const a=useTranslations("StudyAgent");
   const [detailRows,showDetail]=useState<Hit[]>();
   const [issues,showIssues]=useState<string[]>();
@@ -56,13 +59,14 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
   const [reason,setReason]=useState("");
   useEffect(()=>{
     showDetail(undefined);
-    if(view?.kind!=="agent")return;
-    const delay=view.state==="running"?8000:view.state==="paused"?view.restartInMs:undefined;
-    if(delay===undefined)return;
+    const study=view?.kind==="agent"?view.study:updating && view?.kind==="spec"?view.publicationStudy:undefined;
+    const delay=updating || (view?.kind==="agent" && view.state==="running")?8000:
+      view?.kind==="agent" && view.state==="paused"?view.restartInMs:undefined;
+    if(!study || delay===undefined)return;
     let alive=true;
-    const id=setTimeout(()=>void act({op:"select",study:view.study}).then(next=>{if(alive)setView(next);}).catch(()=>{if(alive)say("error");}),delay);
+    const id=setTimeout(()=>void act({op:"select",study}).then(next=>{if(alive)setView(next);}).catch(()=>{if(alive)say("error");}),delay);
     return ()=>{alive=false;clearTimeout(id);};
-  },[act,view]);
+  },[act,view,updating]);
   const [target,pointTo]=useState<string>();
   const [jump,resetFrame]=useState(0);
   const [index,go]=useState(0);
@@ -194,7 +198,7 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
       {team && finished && <UiNotice>{t("chat.ready")}</UiNotice>}
       {team && release && <UiNotice tone="warning">{t("chat.clientPause")} <UiButton onClick={()=>void release()}>{t("chat.resume")}</UiButton></UiNotice>}
       <UiSplit shown="both" aside=
-      {ask && view && canOpenStudyChat(team,view) && <StudyConversation key={initialStudy ?? published ?? storyId} ask={raw=>ask(raw,selected)} team={team}
+      {ask && !updating && view && canOpenStudyChat(team,view) && <StudyConversation key={initialStudy ?? published ?? storyId} ask={raw=>ask(raw,selected)} team={team}
         onResult={async result=>{
           if(result.published && team){setView(await refreshPublication(act,selected));go(0);}
           if(!result.published && view.kind==="agent")setView(await act({op:"select",study:view.study}));
@@ -202,6 +206,21 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
           if(result.page){go(result.page-1);resetFrame(n=>n+1);}
         }}/>}
       main={<UiStack>
+      {edition && selected && <UiSheet><UiSection title={a("edition_"+edition.state)}>
+        <UiStack>
+          {edition.state!=="replaced" && <UiNotice>{a("editionDates",{through:edition.through,until:edition.until})}</UiNotice>}
+          {(edition.state==="available" || edition.state==="failed") &&
+            <UiButton variant="primary" disabled={busy} busy={busy} onClick={()=>void submit({op:"update",study:selected,revision:edition.revision})}>
+              {a("updateStudy")}
+            </UiButton>}
+          {edition.changes && <>
+            {edition.changes?.length?edition.changes.map(change=>
+              <UiNotice key={change.kind+change.id}>{a(change.kind==="slide"?"updatedSlide":"updatedStory",{id:change.id})} · {change.reason}</UiNotice>
+            ):<UiNotice>{a("editionSame")}</UiNotice>}
+            {view?.kind==="spec" && <UiButton onClick={()=>void submit({op:"select",study:selected})}>{a("openEdition")}</UiButton>}
+          </>}
+        </UiStack>
+      </UiSection></UiSheet>}
       {team && view?.kind==="catalog" && <UiSheet><UiSection title={t("choose")}>
         <UiStack>{view.studies.length?view.studies.map(study=>base && chooseStory && study.published
           ? <UiLinkButton key={study.id} href={base+"/historias/"+chooseStory+"?published="+encodeURIComponent(study.id)}>{study.name}</UiLinkButton>
@@ -225,7 +244,7 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
         </UiStack>
       </UiSection></UiSheet>}
       {view?.kind==="changed" && <UiNotice tone="warning">{a("changed",{slides:view.slides.join(", ")})}</UiNotice>}
-      {team && view?.kind==="agent" && <UiSheet><UiSection title={a("title")}>
+      {team && view?.kind==="agent" && !updating && <UiSheet><UiSection title={a("title")}>
         <UiStack>
           {view.progress && <Progress steps={view.progress} state={view.state}/>}
           {view.changes?.length ? <ChangeLog key={view.study+":"+view.changes[0]!.revision}
@@ -260,14 +279,14 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
           {(view.state==="new" || view.state==="approval" || restart || (view.state==="paused" && view.pending?.includes("limitReached"))) && <UiButton variant="primary" disabled={busy} onClick={()=>void submit({
             op:"unit",study:view.study,expected:view.expected,request:view.state==="new"?"start":view.state==="approval"?"approve":restart?"restart":"continue"
           })}>{view.state==="new"?a("compose"):view.state==="approval"?a("approve"):restart?a("restart"):a("resume")}</UiButton>}
-          {view.storyRevision && <StoryEntry study={view.study} revision={view.storyRevision} shared={false} automatic={!!initialStudy && !busy}/>}
+          {view.storyRevision && <StoryEntry study={view.study} revision={view.storyRevision} shared={false} automatic={!!initialStudy && !busy && !edition}/>}
           {view.page && view.revision && <><UiStudyPage page={view.page} preserveFragment/>
             <UiButton variant="primary" disabled={busy} onClick={()=>void submit({op:"publish",study:view.study,revision:view.revision!})}>{a("publish")}</UiButton></>}
         </UiStack>
       </UiSection></UiSheet>}
       {view?.kind==="spec" && <UiSheet>
         <UiSection>
-          {view.stories && <StoryEntry study={view.studyId} shared={!team} automatic={!advice}/>}
+          {view.stories && <StoryEntry study={view.studyId} shared={!team} automatic={!advice && !edition}/>}
           <UiStudyPage key={jump} page={view.page} initialSlide={jump?index:target??index} preserveFragment onDrill={detail?token=>{
             const link=team?undefined:window.location.hash.slice(1);
             showDetail(undefined);

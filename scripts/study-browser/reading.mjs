@@ -30,6 +30,14 @@ const bundle = await build({
     const router={replace:href=>window.calls.push(href),push:href=>window.calls.push(href)};
     const open=async()=>{window.calls.push("open");throw Error("projection")};
     const act=async cmd=>{
+      if(window.edition){
+        if(cmd.op==="publication")return {kind:"spec",publicationStudy:"synthetic",studyId:"synthetic",stories:true,page:syntheticResolvedPage,editionUpdate:window.edition};
+        if(cmd.op==="update"){
+          window.calls.push(cmd);
+          window.edition={...window.edition,state:"ready",changes:[{kind:"slide",id:"s02",reason:"Aumentó el volumen."},{kind:"story",id:"a",reason:"Cambió la conclusión."}]};
+        }
+        return {kind:"agent",study:"synthetic",state:"done",expected:"stamp",editionUpdate:window.edition};
+      }
       if(window.stopped)return {kind:"agent",study:"synthetic",state:"failed",pending:[window.stopped]};
       if(window.composed)return {kind:"agent",study:"synthetic",expected:"stamp",state:"done",revision:1,page:syntheticResolvedPage};
       if(window.photos){
@@ -55,10 +63,10 @@ const bundle = await build({
           {view==="legacy"?<StoryRedirect latest={async token=>{window.calls.push(token);return new Promise(done=>window.resolveLink=done)}}/>:
           view==="draft"?<StoryEntry study="synthetic" revision={revision} shared={false}/>:
           view==="reading"?<StoryReading studyId="synthetic" team target={{study:"synthetic",revision}} initial={1} open={open}/>:
-          view==="pause"||view==="client"?<OnlineStudy key={view} team={view==="pause"} act={act} older={async(study,before)=>{
+          view==="pause"||view==="client"||view==="published"?<OnlineStudy key={view} team={view!=="client"} act={act} older={async(study,before)=>{
             window.calls.push([study,before]);
             return {changes:[{revision:1,person:"Otra persona",tool:"exploracion.agregar"}],moreChanges:false};
-          }} initialStudy="synthetic"/>:
+          }} initialStudy={view==="published"?undefined:"synthetic"}/>:
           <StoryReading studyId="synthetic" team={false} initial={1} open={async()=>{throw Error("projection")}}/>}
         </NextIntlClientProvider>
       </AppRouterContext.Provider>));
@@ -95,6 +103,22 @@ for (const engine of [chromium, webkit]) {
     return page;
   }
   for (const width of [390, 1440]) {
+    test("B.7 one click and team-only change report "+engine.name()+" "+width,async t=>{
+      const page=await load(t,base,width);
+      await page.evaluate(()=>{
+        window.edition={state:"available",through:"2026-11-30",until:"2026-12-23",revision:"original"};
+        window.show("published");
+      });
+      const action=page.getByRole("button",{name:"Actualizar estudio",exact:true});
+      await action.waitFor({timeout:5000});
+      assert.match(await page.locator("main").innerText(),/Hay menciones nuevas desde este estudio[\s\S]*2026-11-30.*2026-12-23/);
+      await action.click();
+      await page.getByText(/Aumentó el volumen/).waitFor();
+      assert.match(await page.locator("main").innerText(),/Cambió la conclusión/);
+      assert.deepEqual(await page.evaluate(()=>window.calls),[{op:"update",study:"synthetic",revision:"original"}]);
+      await page.evaluate(()=>window.show("client"));
+      assert.doesNotMatch(await page.locator("main").innerText(),/Aumentó el volumen|Actualizar estudio|Hay menciones nuevas/);
+    });
     for(const [code,message] of [["acceso_denegado",/Revisa los permisos y el mapa/],["mapa_reemplazado",/Se reemplazó el mapa/]])
     test(code+" stays with the team " + engine.name() + " " + width, async t => {
       const page = await load(t, base, width);

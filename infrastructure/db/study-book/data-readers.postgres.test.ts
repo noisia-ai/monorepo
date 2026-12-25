@@ -911,8 +911,125 @@ test("migrated study references and readers on a classified synthetic brand",{
       assert.ok(byTopic.items.length);
       await book.finish(one,"done",1000);
       await client.query("UPDATE study_agent_units SET finished_at=now()-interval '3 minutes' WHERE key=$1",[one.key]);
+      const source=await variant(quoted,maps.a);
+      await client.query("UPDATE signal_studies SET cut=cut||jsonb_build_object('end_at','2026-10-01T06:00:00Z') WHERE id=$1",[source]);
+      const updated={...s,study:source};
+      const context={...request,scope:{...request.scope,studyId:source}};
+      const packet=await runStudyDataTool("corpus.total",{agrupar_por:"nada"},context);
+      const {syntheticDocument,syntheticResolvedPage}=await import(new URL("study-spec/fixtures.ts",studio).href);
+      const doc=structuredClone(syntheticDocument);
+      doc.edition.period=packet.base.period;
+      doc.page.slides=doc.page.slides.slice(0,2);
+      doc.findings={claims:[],three:{repeat:"Una pregunta",obvious:"Una respuesta",cannot:"Una duda"}};
+      doc.plan.chapters=[];
+      doc.stories.stories=doc.stories.stories.slice(0,1);
+      doc.stories.stories[0].scenes.pop();
+      delete doc.story_list;
+      const voices=await runStudyDataTool("citas.candidatas",{estudio,motivo:"m01",n:5},context);
+      const voice=voices.items[0];
+      assert.ok(voice);
+      const quoteSlide=structuredClone(syntheticDocument.page.slides[4]);
+      quoteSlide.blocks[0].data.voice=[voice.id];
+      doc.page.slides.push(quoteSlide);
+      doc.stories.stories[0].scenes.push({type:"quote",text:voice.text,platform:voice.network,from_slide:"s05"});
+      const original=JSON.parse(JSON.stringify(doc).replaceAll("q_000000000001",packet.ref));
+      const firstEdition=await publishFixture(pool,s,email,source,0,original);
+      const opened=()=>studyPublication(pool,reader,{op:"read",token:firstEdition.token,includeStories:true});
+      const priorEdition=await opened();
+      assert.ok(priorEdition?.kind==="reader");
+      await t.test("B.7 no notice on the same map and no client command",async()=>{
+        const {editionStatus,startEdition}=await import("./edition-update");
+        assert.equal(await editionStatus(pool,updated),undefined);
+        await assert.rejects(startEdition(pool,{...updated,team:false},firstEdition.spec.id),/acceso_denegado/);
+      });
       await maps.extend();
       assert.ok((await readCorpus(pool,s,filters,"nada"))[0]!.mentions>count[0]!.mentions);
+      await t.test("B.7 one click pins a measurement, resumes once and publishes both formats together",async()=>{
+        const {editionStatus,startEdition,claimEdition,pendingEditions}=await import("./edition-update");
+        const {finishEdition}=await import(new URL("study-agent/edition-update.ts",studio).href);
+        const notice=await editionStatus(pool,updated);
+        assert.equal(notice?.state,"available");
+        assert.equal(notice?.through,"2026-09-30");
+        assert.ok(notice.until>notice.through);
+        const start=()=>startEdition(pool,updated,firstEdition.spec.id);
+        const [a,b]=await Promise.all([start(),start()]);
+        assert.equal(a,b);
+        assert.ok(a);
+        assert.equal(await claimEdition(pool,updated),undefined);
+        assert.deepEqual(await opened(),priorEdition);
+        assert.equal((await editionStatus(pool,updated))?.state,"running");
+        const later=await maps.laterProjection();
+        await maps.project(later);
+        const permissions=(ok:boolean)=>client.query(`UPDATE signal_studio_roots SET evidence=$2
+          WHERE workspace_id=$1 AND root_id=(SELECT root FROM labeled WHERE w=$1 AND n=1)`,[s.workspace,ok]);
+        await permissions(false);
+        try{
+          const {stepSignalStudyV1}=await import(new URL("../../../services/workers/src/workers/signal-study-job.ts",import.meta.url).href);
+          const job=await client.query("UPDATE signal_studies SET status='running',step='axes_asked',lease_token=gen_random_uuid(),lease_until=now()+interval '1 minute' WHERE id=$1 AND status='queued' RETURNING *",[a]);
+          await stepSignalStudyV1({database:pool,study:job.rows[0],agent:()=>assert.fail("unexpected approval")});
+          // A change of rank must not transfer m01 to another motive.
+          const ranked=structuredClone(output);
+          ranked.motives.unshift({...ranked.motives[0]!,motive_key:"other",verbatims:[]});
+          const measured=await client.query(`UPDATE signal_studies SET status='completed',step='published',
+            output=$2,completed_at=now(),lease_token=NULL,lease_until=NULL WHERE id=$1 AND step='motives_named' RETURNING base_map_id`,[a,ranked]);
+          assert.equal(measured.rows[0].base_map_id,maps.b);
+          assert.ok((await pendingEditions(pool)).some(candidate=>candidate.study===source && candidate.actor===s.actor));
+          const lease=await claimEdition(pool,updated);
+          assert.ok(lease);
+          assert.equal(await claimEdition(pool,updated),undefined);
+          await client.query("UPDATE study_edition_updates SET lease_until=now()-interval '1 minute' WHERE measurement_id=$1",[a]);
+          const recovered=await claimEdition(pool,updated);
+          assert.ok(recovered);
+          const agent=async()=>[{path:"page.slides.1.title",text:"Así crece la conversación",reason:"Aumentó la conversación observada."}];
+          await assert.rejects(finishEdition(context,lease,agent),/lease_changed/);
+          const {resolveDocument}=await import(new URL("study-data/resolve.ts",studio).href);
+          const {refresh,references}=await import(new URL("study-data/refresh.ts",studio).href);
+          const options={role:"client",theme:syntheticResolvedPage.theme,locale:"es-MX"};
+          const presentation=async(d:typeof doc)=>{
+            const ids=[...new Set(JSON.stringify(d).match(/[qc]_[a-f0-9]{12}/g)??[])];
+            return {...options,refs:references(await getRefs(pool,updated,ids),"client")};
+          };
+          await finishEdition(context,recovered,agent,presentation);
+          const {revisionStore}=await import("./composition-revisions");
+          const head=await revisionStore(pool,updated).read();
+          assert.equal(head?.revision,2);
+          const fresh=head!.document as typeof doc;
+          assert.deepEqual(fresh.page.slides[0],original.page.slides[0]);
+          assert.equal(fresh.edition.period.to,notice.until);
+          assert.equal((await scoped(pool,updated,async(_,c)=>c.map)),maps.b);
+          const replacement=fresh.page.slides[2].blocks[0].data.voice[0];
+          assert.notEqual(replacement,voice.id);
+          const [newVoice]=await getRefs(pool,updated,[replacement]);
+          assert.equal(fresh.stories.stories[0].scenes[3].text,(newVoice!.snapshot as typeof voice).text);
+          assert.notEqual(fresh.stories.stories[0].scenes[3].text,voice.text);
+          assert.equal(fresh.page.slides[1].title,"Así crece la conversación");
+          const nextRef=fresh.page.slides[1].blocks[0].data.total.split(".")[0];
+          assert.notEqual(nextRef,packet.ref);
+          assert.ok(fresh.stories.stories[0].scenes[2].value.ref.startsWith(nextRef));
+          const [entry]=await getRefs(pool,updated,[nextRef]);
+          assert.ok((entry!.snapshot as typeof packet).rows[0].mentions>packet.rows[0].mentions);
+          const {refs}=await presentation(fresh);
+          const resolved=resolveDocument(fresh,refs,options);
+          assert.equal(resolved.page.slides[1].blocks[0].values.total.value,
+            resolved.stories.stories[0].scenes[2].value.value);
+          assert.equal(resolved.page.slides[1].blocks[0].values.total.value,(entry!.snapshot as typeof packet).rows[0].mentions);
+          assert.deepEqual(await refresh(fresh,context,options),[]);
+          const status=await editionStatus(pool,updated);
+          assert.deepEqual(status?.changes?.map(c=>c.id),["s02","s05","a"]);
+          assert.ok(status?.changes?.every(c=>c.reason.length));
+          assert.deepEqual(await opened(),priorEdition);
+          const next=await publishFixture(pool,s,email,source,1,fresh,head!.id);
+          assert.equal(await opened(),null);
+          assert.equal(await editionStatus(pool,updated),undefined);
+          assert.equal((await studyPublication(pool,reader,{op:"read",token:next.token}))?.kind,"reader");
+          await maps.project(maps.c);
+          try{
+            assert.equal((await editionStatus(pool,updated))?.state,"replaced");
+            await assert.rejects(startEdition(pool,updated,head!.id),/mapa_reemplazado/);
+          }
+          finally{await maps.project(maps.b)}
+        }finally{await permissions(true);await maps.project(maps.b)}
+      });
       await t.test("published link and publication material retain the same edition",async()=>{
         assert.deepEqual(await open(),saved);
         assert.deepEqual(await readStudyDraft(pool,s,legacy),draft);

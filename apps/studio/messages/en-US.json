@@ -503,6 +503,18 @@
     }
   },
   "StudyAgent": {
+    "edition_blocked": "The new measurement could not finish. Check the brand data.",
+    "edition_available": "New mentions have arrived since this study",
+    "edition_running": "Updating the study. You can close this page.",
+    "edition_ready": "The new edition is ready for review",
+    "edition_failed": "The update stopped. You can try again.",
+    "edition_replaced": "The brand map was replaced. Create a study with the new map.",
+    "editionDates": "Study through {through} · Brand through {until}. The shared link stays live until you publish another edition.",
+    "updateStudy": "Update study",
+    "updatedSlide": "Slide {id}",
+    "updatedStory": "Story {id}",
+    "editionSame": "The new mentions left the findings unchanged.",
+    "openEdition": "Review new edition",
     "viewPhoto": "View candidate {number} · {scene}",
     "photoAlt": "Candidate photo for {scene}",
     "approvePhoto": "Approve this photo",

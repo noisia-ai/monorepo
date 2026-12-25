@@ -1,3 +1,5 @@
+import { pendingEditions } from "@noisia/db/study-book/edition-update";
+import { runEdition } from "./edition-update";
 import type { Pool } from "pg";
 import { interruptedStudies, ledger, spendingPause, terminalUnit, type RecoveryCursor, type Unit } from "@noisia/db/study-book/composition-units";
 import { prepareRecoveryMap } from "@noisia/db/study-book/composition-map";
@@ -63,6 +65,15 @@ export function startStudyRecovery(db: Pool) {
     if (scanning || active.size >= 2) return;
     scanning = true;
     void afterUnit(async () => {
+      if(composerEnabled())await afterUnit(async()=>{
+        for(const row of await pendingEditions(db)){
+          if(active.size>=2)break;
+          if(active.has(row.study))continue;
+          const actor={id:row.actor,status:"active",userType:"noisia_internal",primaryRole:row.primaryRole,organizationId:null};
+          active.add(row.study);
+          void afterUnit(()=>runEdition(context(db,row,actor,row.language))).finally(()=>active.delete(row.study));
+        }
+      });
       cursor = await sweepStudyUnits(db, async (pool, ctx, action) => {
         const id = ctx.scope.studyId!;
         if (active.has(id) || active.size >= 2) return;
