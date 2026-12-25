@@ -23,14 +23,33 @@ const cover="What makes a buyer order again?";
 // Check the real screen before the isolated worker consumes the invalidation.
 export async function blockedEdition(team,db,base,scope,study){
   const {main,button,press,visit,snap}=team;
-  assert.equal(await readStudyDraft(db,{...scope,team:true},study.id),null);
-  await visit(base+"/studies/online","Online study","07-before-refresh");
-  await press(button("Journey"));
-  await main.getByText(/There is not enough verified evidence for two chapters/).waitFor();
-  await snap("07-insufficient");
-  assert.equal(await button("Write draft").count(),0);
-  assert.equal(await button("Publish revision").count(),0);
-  assert.equal((await db.query("SELECT FROM study_writing_jobs WHERE study_id=$1",[study.id])).rowCount,0);
+  const s={...scope,team:true};
+  const pending=await db.query("SELECT FROM signal_studio_pending WHERE workspace_id=$1 AND NOT coverage",[s.workspace]);
+  assert.ok(pending.rowCount,"the worker has not refreshed the projection yet");
+  const draft=await readStudyDraft(db,s,study.id);
+  assert.equal(draft?.source.collected,40);
+  assert.equal(draft.job,undefined);
+  // Explicitly withdraw the evidence grant in the isolated fixture. Keep
+  // the original negative UI assertion, then restore only those grants.
+  const withheld=await db.query(`UPDATE signal_studio_roots r SET evidence=false
+    FROM signal_mass_labeling_items i WHERE r.workspace_id=$1 AND r.evidence
+    AND i.workspace_id=r.workspace_id AND i.map_id=$2 AND i.root_id=r.root_id RETURNING r.root_id`,
+    [s.workspace,study.base_map_id]);
+  assert.equal(withheld.rowCount,40);
+  try{
+    assert.equal(await readStudyDraft(db,s,study.id),null);
+    await visit(base+"/studies/online","Online study","07-before-refresh");
+    await press(button("Journey"));
+    await main.getByText(/There is not enough verified evidence for two chapters/).waitFor();
+    await snap("07-insufficient");
+    assert.equal(await button("Write draft").count(),0);
+    assert.equal(await button("Publish revision").count(),0);
+    assert.equal((await db.query("SELECT FROM study_writing_jobs WHERE study_id=$1",[study.id])).rowCount,0);
+  }finally{
+    await db.query("UPDATE signal_studio_roots SET evidence=true WHERE workspace_id=$1 AND root_id=ANY($2::uuid[])",
+      [s.workspace,withheld.rows.map(row=>row.root_id)]);
+  }
+  assert.deepEqual((await readStudyDraft(db,s,study.id))?.source.cut,draft.source.cut);
   await checkStudyReviewLink(team, db, scope, base, study.id);
 }
 
