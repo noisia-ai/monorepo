@@ -1,3 +1,6 @@
+import { appendCovers } from "./signal-append-cut";
+import {embeddingAssets} from "./signal-embedding-coverage";
+import { stageEmbeddingGaps } from "./signal-embedding-gaps";
 import {admitSignalProcessingWithClientV1} from './signal-processing-policy';
 import { randomUUID } from "node:crypto";
 import { assertSignalWorkspaceEmbeddingProfileV1, quoteSignalWorkspaceEmbeddingCostV1,
@@ -104,13 +107,11 @@ async function quote(queryable: SignalWorkspaceEmbeddingsQueryableV1, workspace:
   // no full corpus text is transferred to Node or sampled to derive the quote.
   const result = await queryable.query<Record<string, unknown>>(`WITH prepared AS MATERIALIZED (
     SELECT run.* FROM signal_corpus_preparation_runs run JOIN signal_corpus_preparation_input_state state USING(workspace_id)
-    WHERE run.workspace_id=$1::uuid AND run.status='completed' AND run.input_revision=state.input_revision
+    WHERE run.workspace_id=$1::uuid AND run.status='completed'
+      AND (run.input_revision=state.input_revision OR ${appendCovers("state","run.input_revision")})
       AND run.chunk_policy_version=$2 AND (run.policy_valid_until IS NULL OR run.policy_valid_until>statement_timestamp())
-    ORDER BY run.completed_at DESC,run.id DESC LIMIT 1
-  ), assets AS MATERIALIZED (
-    SELECT item.asset_sha256,count(*) root_count FROM signal_corpus_preparation_items item JOIN prepared ON prepared.id=item.run_id
-      WHERE item.disposition='eligible' GROUP BY item.asset_sha256
-  ), sizes AS MATERIALIZED (
+    ORDER BY run.input_revision DESC,run.completed_at DESC,run.id DESC LIMIT 1
+  ), ${embeddingAssets("$3")}, sizes AS MATERIALIZED (
     SELECT assets.asset_sha256,assets.root_count,min(octet_length(text.full_text))::bigint full_text_bytes,
       count(*) chunk_count,count(cache.chunk_sha256) cached_count
     FROM assets JOIN signal_corpus_text_assets text ON text.workspace_id=$1::uuid AND text.text_sha256=assets.asset_sha256 AND text.chunk_policy_version=$2
@@ -120,10 +121,10 @@ async function quote(queryable: SignalWorkspaceEmbeddingsQueryableV1, workspace:
   ) SELECT prepared.id preparation_run_id,prepared.input_revision,
     to_char(prepared.policy_valid_until AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') policy_valid_until,
     to_char(statement_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') observed_at,
-    COALESCE((SELECT sum(root_count) FROM sizes),0)::text eligible_roots,
-    COALESCE((SELECT sum(root_count*chunk_count) FROM sizes),0)::text total_chunk_references,
-    COALESCE((SELECT sum(chunk_count) FROM sizes),0)::text total_asset_chunks,
-    COALESCE((SELECT sum(cached_count) FROM sizes),0)::text cached_asset_chunks,
+    (COALESCE((SELECT sum(root_count) FROM sizes),0)+COALESCE((SELECT roots FROM covered),0))::text eligible_roots,
+    (COALESCE((SELECT sum(root_count*chunk_count) FROM sizes),0)+COALESCE((SELECT refs FROM covered),0))::text total_chunk_references,
+    (COALESCE((SELECT sum(chunk_count) FROM sizes),0)+COALESCE((SELECT chunks FROM covered),0))::text total_asset_chunks,
+    (COALESCE((SELECT sum(cached_count) FROM sizes),0)+COALESCE((SELECT chunks FROM covered),0))::text cached_asset_chunks,
     COALESCE((SELECT sum(full_text_bytes) FILTER(WHERE chunk_count>cached_count) FROM sizes),0)::text full_text_bytes
    ,(SELECT run.id FROM signal_workspace_embedding_runs run WHERE run.workspace_id=$1::uuid
       AND run.input_contract='corpus' AND run.preparation_run_id=prepared.id AND run.input_revision=prepared.input_revision AND run.config_digest=$3
@@ -258,6 +259,17 @@ export async function requestSignalWorkspaceEmbeddingsStoreV1(args: {
       JSON.stringify(args.profile), args.profile.config_digest, current.quote_digest,
       JSON.stringify({ [args.idempotency_key]: { actor_user_id: args.actor_user_id, request_digest: requestDigest } }),
       effectiveCap, current.estimated_upper_micro_usd, JSON.stringify(counts), `workspace-embeddings-${runId}-1`,admissionId]);
+    // Run under the admission lock. Replays and retries keep the original
+    // work list, including a call whose response has not been committed yet.
+    if (current.cached_asset_chunks && (await client.query(
+      "SELECT to_regclass('public.signal_embedding_gaps') IS NOT NULL ready")).rows[0]?.ready) {
+      const pending = await stageEmbeddingGaps(client, runId, current);
+      if (pending.chunks !== current.missing_asset_chunks) return fail("workspace_embedding_quote_changed");
+      await client.query("UPDATE signal_workspace_embedding_runs SET counts=$2::jsonb WHERE id=$1", [runId,
+        JSON.stringify({...counts, sparse:true, completed_roots:counts.eligible_roots-pending.roots,
+          pending_roots:pending.roots, processed_chunk_references:counts.total_chunk_references-pending.refs,
+          processed_asset_chunks:current.cached_asset_chunks, cache_hits:current.cached_asset_chunks})]);
+    }
     await client.query("COMMIT"); return { run_id: runId, replayed: false };
   } catch (error) { await client.query("ROLLBACK").catch(() => undefined); throw error; }
   finally { client.release(); }

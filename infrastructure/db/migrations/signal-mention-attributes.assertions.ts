@@ -32,8 +32,25 @@ export async function assertSignalMentionAttributesKeptV1(fixture: { database: P
       // nothing out and no page is empty before the first refresh.
       assert.deepEqual([await shown(), await shown({ countries: [""] }), await shown({ category_focus: ["passing", "other_sense"] }), await shown({ countries: ["MX"] })],
         [roots, roots, 0, 0]);
+      if(map_id===fixture.extension_map_id) {
+        // Isolate the second statement's transition set in this rollback fixture.
+        await query("DELETE FROM signal_root_changes WHERE workspace_id=$1 AND kind='fact'",[workspace_id]);
+      }
       const done = await refreshSignalMentionAttributesV1({ database, workspace_id, map_id });
       assert.deepEqual([done.map_id, done.mentions, done.written], [map_id, roots, roots]);
+      if(map_id===fixture.extension_map_id) {
+        const changed=await query(`SELECT root_id FROM signal_root_changes WHERE workspace_id=$1 AND kind='fact'
+          ORDER BY root_id`,[workspace_id]);
+        const diff=await query(`SELECT child.root_id FROM signal_mass_labeling_root_attributes child
+          LEFT JOIN signal_mass_labeling_root_attributes parent ON parent.workspace_id=child.workspace_id
+            AND parent.map_id=$2 AND parent.root_id=child.root_id
+          WHERE child.workspace_id=$1 AND child.map_id=$3 AND
+            (parent.root_id IS NULL OR (child.country,child.country_source,child.category_focus,child.category_focus_probability)
+              IS DISTINCT FROM (parent.country,parent.country_source,parent.category_focus,parent.category_focus_probability))
+          ORDER BY child.root_id`,[workspace_id,fixture.served_map_id,map_id]);
+        assert.ok(diff.rows.length>0 && diff.rows.length<roots);
+        assert.deepEqual(changed.rows,diff.rows,"inheriting the same attributes does not invalidate the whole map");
+      }
       // Every mention of the map, once.
       const kept = (await query("SELECT count(*)::int n,count(DISTINCT root_id)::int roots FROM signal_mass_labeling_root_attributes WHERE workspace_id=$1 AND map_id=$2", [workspace_id, map_id])).rows[0]!;
       assert.deepEqual([kept.n, kept.roots], [roots, roots]);

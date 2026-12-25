@@ -1,3 +1,4 @@
+import { listeningIncrement, listeningPageRange } from "./signal-listening-increment";
 import type { PoolClient } from "pg";
 import {
   signalCategoryFocusQuestionV1, signalCategoryFocusStateV1,
@@ -7,7 +8,7 @@ import {
 import { SIGNAL_CATEGORY_FOCUS_TEXT_SQL_V1, SIGNAL_STUDY_PARENT_TEXT_SQL_V1 } from "./signal-focus-input";
 
 type Queryable = Pick<PoolClient, "query">;
-type Context = { workspace: string; map: string; revision: number; configuration: SignalListeningConfigurationV1 };
+type Context = { incremental?: boolean; workspace: string; map: string; revision: number; configuration: SignalListeningConfigurationV1 };
 type Row = { ordinal: number; root_id: string; text: string; parent: string | null; cached: string | null };
 
 export function focusQuestions({ model, category }: SignalListeningConfigurationV1) {
@@ -22,13 +23,14 @@ export function listeningFocusSource(db: Queryable, ctx: Context, ids: Map<strin
   const [post, reply] = focusQuestions(configuration);
   const terms = [...new Set(configuration.lexicon_terms)];
   let cursor = 0;
+  let proof: ReturnType<typeof listeningIncrement> | undefined;
   return {
-    rewind() { cursor = 0; },
+    rewind() { cursor = 0; proof = undefined; },
     async next(limit: number): Promise<SignalListeningItemV1[]> {
+      const cut = ctx.incremental ? await (proof ??= listeningIncrement(db,ctx)) : undefined;
       for (;;) {
         const rows = (await db.query<Row>(`WITH page AS MATERIALIZED (
-          SELECT ordinal,root_id,workspace_id,text FROM signal_mass_labeling_items
-          WHERE workspace_id=$1 AND map_id=$2 AND ordinal>$3 ORDER BY ordinal LIMIT $4
+          ${listeningPageRange("ordinal,root_id,workspace_id,text",cut,8)}
         ), readings AS MATERIALIZED (
           SELECT item.ordinal,item.root_id,${SIGNAL_CATEGORY_FOCUS_TEXT_SQL_V1} AS text,
             CASE WHEN NOT coalesce(lexical.matched,false) THEN ${SIGNAL_STUDY_PARENT_TEXT_SQL_V1} END AS parent
@@ -39,7 +41,7 @@ export function listeningFocusSource(db: Queryable, ctx: Context, ids: Map<strin
         SELECT r.*,encode(a.input_sha,'hex') AS cached FROM readings r
         LEFT JOIN signal_listening_answers a ON a.workspace_id=$1 AND a.root_id=r.root_id
           AND a.question_id=CASE WHEN r.parent IS NULL THEN $6::bigint ELSE $7::bigint END
-        ORDER BY r.ordinal`, [workspace, map, cursor, limit, revision, ids.get(post.question_digest) ?? -1, ids.get(reply.question_digest) ?? -1])).rows;
+        ORDER BY r.ordinal`, [workspace, map, cursor, limit, revision, ids.get(post.question_digest) ?? -1, ids.get(reply.question_digest) ?? -1, ...(cut?[cut.prefix,cut.changed]:[])])).rows;
         if (!rows.length) return [];
         cursor = rows.at(-1)!.ordinal;
         const items: SignalListeningItemV1[] = [];
