@@ -579,9 +579,19 @@ export async function exportMassLabelingSnapshotV1(args: {
     const map=await mapCurrent(client,args.workspace_id,args.map_id);
     const run = (await client.query(`SELECT run.*,mass.smoke_root_limit,mass.continued_at,mass.smoke_metrics,mass.smoke_metrics_digest FROM signal_mass_labeling_runs mass
       JOIN signal_labeling_runs run ON run.id=mass.run_id WHERE mass.workspace_id=$1 AND mass.map_id=$2`, [args.workspace_id, args.map_id])).rows[0] ?? null;
-    const items = (await client.query(`SELECT item.*,result.call_id,result.status,result.probabilities,result.error_code,result.created_at result_created_at
-      FROM signal_map_items_v1 item LEFT JOIN signal_map_results_v1 result ON result.map_id=item.map_id AND result.root_id=item.root_id
-      WHERE item.workspace_id=$1 AND item.map_id=$2 ORDER BY item.ordinal`, [args.workspace_id, args.map_id])).rows;
+    // An original map owns every key. Only extensions can have a virtual
+    // tail. Resolve each side once before joining, even with cold statistics
+    // after the last funding page. Never expand the result view per input.
+    const inputs=map.extends_map_id?"signal_map_items_v1":"signal_mass_labeling_items";
+    const outcomes=map.extends_map_id?"signal_map_results_v1":"signal_mass_labeling_results";
+    const items = (await client.query(`WITH inputs AS MATERIALIZED (
+        SELECT * FROM ${inputs} WHERE workspace_id=$1 AND map_id=$2
+      ), outcomes AS MATERIALIZED (
+        SELECT root_id,call_id,status,probabilities,error_code,created_at
+        FROM ${outcomes} WHERE workspace_id=$1 AND map_id=$2
+      ) SELECT item.*,result.call_id,result.status,result.probabilities,result.error_code,result.created_at result_created_at
+      FROM inputs item LEFT JOIN outcomes result ON result.root_id=item.root_id ORDER BY item.ordinal`,
+      [args.workspace_id, args.map_id])).rows;
     const calls = run ? (await client.query(`SELECT id,run_id,model,status,reserved_micro_usd::text,settled_micro_usd::text,
       terminal_exposure_micro_usd::text,usage,created_at,updated_at,results_applied,request_digest,raw_sha256,budget_date::text,budget_timezone
       FROM signal_labeling_calls WHERE workspace_id=$1 AND run_id=$2 ORDER BY created_at,id`, [args.workspace_id, run.id])).rows : [];
@@ -678,8 +688,11 @@ export async function measureMassLabelingSmokeV1(args: {
     const window = (await client.query<{root_id: string; status: string | null; run_id: string | null; candidates:Array<{topic_key:string}>;
       probabilities: Record<string,{type:string;noul?:number;probabilities?:Record<string,number>}> | null}>(
       `SELECT item.root_id,item.candidates,result.status,result.run_id,result.probabilities FROM signal_map_items_v1 item
-       LEFT JOIN signal_map_results_v1 result ON result.map_id=item.map_id AND result.root_id=item.root_id
-       WHERE item.map_id=$1 AND item.ordinal<=$2 ORDER BY item.ordinal`, [run.map_id, run.smoke_root_limit])).rows;
+       LEFT JOIN LATERAL (SELECT status,run_id,probabilities
+         FROM ${map.extends_map_id?"signal_map_results_v1":"signal_mass_labeling_results"}
+         WHERE workspace_id=$3 AND map_id=$1 AND root_id=item.root_id OFFSET 0) result ON true
+       WHERE item.workspace_id=$3 AND item.map_id=$1 AND item.ordinal<=$2 ORDER BY item.ordinal`,
+      [run.map_id, run.smoke_root_limit,args.workspace_id])).rows;
     // The measure is of what this pass asked. On a map that extends another, the first places can hold mentions that
     // came classified (when the load brought fewer than a thousand): their results are another pass's, and counting
     // them would thin out the failures of this one, so they are left out and the measure is over what is left.

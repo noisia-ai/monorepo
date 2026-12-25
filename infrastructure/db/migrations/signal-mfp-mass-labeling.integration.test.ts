@@ -99,6 +99,12 @@ for(const authorization of ["rotation","scoped","scoped-scale","scoped-funding",
         assert.match(sql, /id=selected\.root_id OFFSET 0/u,
           "the final text lookup remains bounded when the serving transaction disables nested loops");
       }
+      if(authorization==="scoped-funding" && sql.includes("result_created_at")){
+        const start=performance.now();
+        const rows=await raw.query(sql,values);
+        console.log("A15 funding snapshot",rows.rowCount,Math.round(performance.now()-start));
+        return rows;
+      }
       return raw.query(sql, values);
     };
     const scoped = Object.assign(Object.create(raw), {query, release() {}});
