@@ -21,7 +21,7 @@ export async function moveOverview(client: Client, workspace:string, slot:string
   const grouped=`WITH grouped AS (
     SELECT jsonb_build_array(day,platform,country,lang,category_focus,names_category,topic_keys) cell,n,amount
     FROM (
-      SELECT ((published_at AT TIME ZONE $3)::date-date '2000-01-01') day,platform,country,lang,
+      SELECT ((published_at AT TIME ZONE $3)::date-date '2000-01-01') AS day,platform,country,lang,
         category_focus,names_category,topic_keys,count(*) n,sum(amount) amount
       FROM signal_topic_facts WHERE workspace_id=$1 AND map_id=$2 AND metrics AND conversation
         AND published_at IS NOT NULL ${roots?"AND root_id=ANY($4::uuid[])":""}
@@ -48,7 +48,7 @@ export async function moveOverview(client: Client, workspace:string, slot:string
       mentions=CASE WHEN b.cell=excluded.cell THEN b.mentions+excluded.mentions END,amount=b.amount+excluded.amount`,params);
 }
 
-export const dayBins = `(SELECT date '2000-01-01'+(cell->>0)::int day,cell->>1 platform,cell->>2 country,
+export const dayBins = `(SELECT date '2000-01-01'+(cell->>0)::int AS day,cell->>1 platform,cell->>2 country,
     cell->>3 lang,cell->>4 category_focus,(cell->>5)::boolean names_category,
     ARRAY(SELECT jsonb_array_elements_text(cell->6)) topic_keys,b.mentions,b.amount
   FROM signal_topic_day_bins b JOIN signal_topic_fact_states s USING(workspace_id,map_id)
