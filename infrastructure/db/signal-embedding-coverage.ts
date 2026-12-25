@@ -29,8 +29,13 @@ export const embeddingAssets = (profile:string) => `
     FROM prior CROSS JOIN LATERAL (
       SELECT (entry->>'import_batch_id')::uuid id FROM jsonb_array_elements(prior.accepted_imports) entry
       EXCEPT SELECT (entry->>'import_batch_id')::uuid FROM jsonb_array_elements(prior.previous_imports) entry
-    ) b JOIN signal_mention_import_memberships path ON path.workspace_id=prior.workspace_id AND path.import_batch_id=b.id
-    JOIN mentions m ON m.workspace_id=path.workspace_id AND m.id=path.mention_id
+    ) b CROSS JOIN LATERAL (
+      SELECT mention_id FROM signal_mention_import_memberships path
+      WHERE path.workspace_id=prior.workspace_id AND path.import_batch_id=b.id OFFSET 0
+    ) path CROSS JOIN LATERAL (
+      SELECT canonical_mention_id FROM mentions m
+      WHERE m.workspace_id=prior.workspace_id AND m.id=path.mention_id OFFSET 0
+    ) m
   ), incoming AS MATERIALIZED (
     SELECT item.asset_sha256
     FROM prior CROSS JOIN prepared p CROSS JOIN added_roots r
@@ -40,9 +45,9 @@ export const embeddingAssets = (profile:string) => `
       OFFSET 0
     ) item
     WHERE NOT EXISTS (SELECT FROM signal_corpus_preparation_items old WHERE old.run_id=prior.id
-        AND old.workspace_id=prior.workspace_id AND old.root_id=r.root_id)
+        AND old.workspace_id=prior.workspace_id AND old.root_id=r.root_id OFFSET 0)
       AND NOT EXISTS (SELECT FROM signal_corpus_preparation_items old WHERE old.run_id=prior.id
-        AND old.workspace_id=prior.workspace_id AND old.disposition='eligible' AND old.asset_sha256=item.asset_sha256)
+        AND old.workspace_id=prior.workspace_id AND old.disposition='eligible' AND old.asset_sha256=item.asset_sha256 OFFSET 0)
     LIMIT 4097
   ), covered AS MATERIALIZED (
     SELECT * FROM prior WHERE added=(SELECT count(*) FROM incoming)
@@ -54,3 +59,18 @@ export const embeddingAssets = (profile:string) => `
       JOIN prepared p ON p.id=item.run_id AND p.workspace_id=item.workspace_id
       WHERE item.disposition='eligible' AND NOT EXISTS(SELECT FROM covered) GROUP BY item.asset_sha256
   )`;
+
+// PostgreSQL otherwise budgets the UNION as a cold manifest and scans all
+// assets even if only the 100 new rows survive its one-time filter. Keep
+// the lookup parameterized by asset and chunk on both execution paths.
+export const embeddingChunkLookup = (workspace:string,policy:string,profile:string) => `
+  FROM assets a
+  CROSS JOIN LATERAL (
+    SELECT chunks,octet_length(full_text) bytes FROM signal_corpus_text_assets t
+    WHERE t.workspace_id=${workspace} AND t.text_sha256=a.asset_sha256 AND t.chunk_policy_version=${policy} OFFSET 0
+  ) t
+  CROSS JOIN LATERAL jsonb_array_elements(t.chunks->'chunks') WITH ORDINALITY c(value,n)
+  LEFT JOIN LATERAL (
+    SELECT chunk_sha256 FROM signal_workspace_chunk_embeddings v WHERE v.workspace_id=${workspace}
+      AND v.config_digest=${profile} AND v.chunk_sha256=c.value->>'sha256' OFFSET 0
+  ) cache ON true`;

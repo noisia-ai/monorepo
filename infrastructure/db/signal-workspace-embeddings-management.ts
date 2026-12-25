@@ -1,5 +1,5 @@
 import { appendCovers } from "./signal-append-cut";
-import {embeddingAssets} from "./signal-embedding-coverage";
+import {embeddingAssets,embeddingChunkLookup} from "./signal-embedding-coverage";
 import { stageEmbeddingGaps } from "./signal-embedding-gaps";
 import {admitSignalProcessingWithClientV1} from './signal-processing-policy';
 import { randomUUID } from "node:crypto";
@@ -112,12 +112,10 @@ async function quote(queryable: SignalWorkspaceEmbeddingsQueryableV1, workspace:
       AND run.chunk_policy_version=$2 AND (run.policy_valid_until IS NULL OR run.policy_valid_until>statement_timestamp())
     ORDER BY run.input_revision DESC,run.completed_at DESC,run.id DESC LIMIT 1
   ), ${embeddingAssets("$3")}, sizes AS MATERIALIZED (
-    SELECT assets.asset_sha256,assets.root_count,min(octet_length(text.full_text))::bigint full_text_bytes,
+    SELECT a.asset_sha256,a.root_count,min(t.bytes)::bigint full_text_bytes,
       count(*) chunk_count,count(cache.chunk_sha256) cached_count
-    FROM assets JOIN signal_corpus_text_assets text ON text.workspace_id=$1::uuid AND text.text_sha256=assets.asset_sha256 AND text.chunk_policy_version=$2
-    CROSS JOIN LATERAL jsonb_array_elements(text.chunks->'chunks') chunk
-    LEFT JOIN signal_workspace_chunk_embeddings cache ON cache.workspace_id=$1::uuid AND cache.config_digest=$3 AND cache.chunk_sha256=chunk->>'sha256'
-    GROUP BY assets.asset_sha256,assets.root_count
+    ${embeddingChunkLookup("$1","$2","$3")}
+    GROUP BY a.asset_sha256,a.root_count
   ) SELECT prepared.id preparation_run_id,prepared.input_revision,
     to_char(prepared.policy_valid_until AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') policy_valid_until,
     to_char(statement_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') observed_at,

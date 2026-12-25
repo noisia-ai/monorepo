@@ -1,4 +1,4 @@
-import {embeddingAssets} from "./signal-embedding-coverage";
+import {embeddingAssets,embeddingChunkLookup} from "./signal-embedding-coverage";
 import type { PoolClient } from "pg";
 import type { SignalWorkspaceEmbeddingsQuoteV1 } from "./signal-workspace-embeddings";
 
@@ -9,11 +9,9 @@ export async function stageEmbeddingGaps(client: Pick<PoolClient,"query">, run: 
     SELECT * FROM signal_corpus_preparation_runs WHERE id=$1 AND workspace_id=$2 AND status='completed'
   ), ${embeddingAssets("$5")}, staged AS (
     INSERT INTO signal_embedding_gaps(workspace_id,run_id,asset_sha256,chunk_index,root_count)
-    SELECT $2,$3,a.asset_sha256,c.n-1,a.root_count FROM assets a
-    JOIN signal_corpus_text_assets t ON t.workspace_id=$2 AND t.text_sha256=a.asset_sha256 AND t.chunk_policy_version=$4
-    CROSS JOIN LATERAL jsonb_array_elements(t.chunks->'chunks') WITH ORDINALITY c(value,n)
-    WHERE NOT EXISTS (SELECT FROM signal_workspace_chunk_embeddings v
-      WHERE v.workspace_id=$2 AND v.config_digest=$5 AND v.chunk_sha256=c.value->>'sha256')
+    SELECT $2,$3,a.asset_sha256,c.n-1,a.root_count
+    ${embeddingChunkLookup("$2","$4","$5")}
+    WHERE cache.chunk_sha256 IS NULL
     RETURNING asset_sha256,root_count
   )
   SELECT coalesce(sum(roots),0)::bigint roots,coalesce(sum(chunks),0)::bigint chunks,
