@@ -3,6 +3,7 @@ on:
   pull_request:
     branches: [develop, main]
     paths:
+      - ".github/actions/studio-browsers/**"
       - "apps/studio/**"
       - "apps/studio/src/lib/study-*/**"
       - "scripts/study-browser/**"
@@ -12,9 +13,12 @@ on:
       - "scripts/studio-mobile.mjs"
       - "scripts/studio-*.fixture.tsx"
       - "scripts/studio-ui-browser.mjs"
+      - "scripts/studio-navigation-next.mjs"
+      - "scripts/studio-navigation.fixture.mjs"
       - ".github/workflows/studio-ui.yml"
       - "package.json"
       - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
 
 permissions:
   contents: read
@@ -24,7 +28,12 @@ concurrency:
 
 jobs:
   gallery:
-    runs-on: ubuntu-latest
+    name: ${{ matrix.suite }}
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [gallery, navigation]
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
@@ -38,13 +47,17 @@ jobs:
           node-version: 20
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium webkit
+      - uses: ./.github/actions/studio-browsers
+      - name: Exercise the real App Router in isolation
+        if: matrix.suite == 'navigation'
+        run: node --test scripts/studio-navigation-next.mjs
       # The frame budget is per animation frame. A simultaneous gallery
       # compile or another browser taking a screenshot can stall the CPU.
       - name: Measure story frames without competing browser suites
+        if: matrix.suite == 'gallery'
         run: node --test scripts/study-browser/stories-perf.mjs
       - name: Exercise the rest of the gallery
-        if: success() || failure()
+        if: matrix.suite == 'gallery' && (success() || failure())
         run: |
           suites=(scripts/studio-ui-browser.mjs)
           for file in scripts/study-browser/*.mjs; do
@@ -54,7 +67,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: studio-ui
+          name: ${{ matrix.suite == 'gallery' && 'studio-ui' || 'studio-navigation' }}
           path: ${{ runner.temp }}/studio-ui/*.png
           retention-days: 7
           if-no-files-found: error

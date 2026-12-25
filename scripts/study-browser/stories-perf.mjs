@@ -2,6 +2,7 @@ import test from "node:test";
 import { existsSync } from "node:fs";
 import assert from "node:assert/strict";
 import { chromium, webkit } from "playwright";
+import { frameStats } from "./metrics/frames.mjs";
 import { gallery, settled } from "./stories.mjs";
 
 const engines = process.env.STUDIO_BROWSER ? [process.env.STUDIO_BROWSER] : ["chromium", "webkit"];
@@ -27,7 +28,7 @@ for (const engine of engines) test(engine + " 30 story snaps at 390", async t =>
     }
     await page.evaluate(() => {
       const root = document.querySelector(".ui-story-player");
-      window.stats = { frames: [], maxLive: 0, violations: [] };
+      window.stats = { frames: [], peaks: [], maxLive: 0, violations: [] };
       const sample = () => {
         const active = Number(root.dataset.active);
         const live = Array.from(root.querySelectorAll("[_echarts_instance_]")).filter(n => n.getAttribute("_echarts_instance_"));
@@ -45,6 +46,7 @@ for (const engine of engines) test(engine + " 30 story snaps at 390", async t =>
       window.snap = (index, dy, keyboard) => {
         const node = root.querySelector(".ui-story-scroll");
         return new Promise((resolve, reject) => {
+          const offset = window.stats.frames.length;
           let last, stable = 0;
           function tick(now) {
             sample();
@@ -52,7 +54,11 @@ for (const engine of engines) test(engine + " 30 story snaps at 390", async t =>
             last = now;
             const atTarget = Math.abs(node.scrollTop - index * node.clientHeight) < 1 && Number(root.dataset.active) === index;
             stable = atTarget ? stable + 1 : 0;
-            if (stable === 3) { clearTimeout(timer); resolve(); }
+            if (stable === 3) {
+              clearTimeout(timer);
+              window.stats.peaks.push({ index, dy, keyboard, ms: Math.max(...window.stats.frames.slice(offset)) });
+              resolve();
+            }
             else requestAnimationFrame(tick);
           }
           const timer = setTimeout(() => reject(Error(JSON.stringify({ index, keyboard, active: root.dataset.active,
@@ -93,16 +99,17 @@ for (const engine of engines) test(engine + " 30 story snaps at 390", async t =>
         }
       }
     }
-    const { frames, maxLive, violations } = await page.evaluate(() => window.stats);
-    const slow = frames.filter(ms => ms > 34).length;
-    const maximum = Math.max(...frames);
-    console.log(JSON.stringify({ engine, cpu, count, down, frames: frames.length, slow, maximum, maxLive, baseline, final }));
+    const { frames, peaks, maxLive, violations } = await page.evaluate(() => window.stats);
+    const stats = frameStats(engine, frames, cpu && process.env.GITHUB_ACTIONS === "true");
+    console.log(JSON.stringify({ engine, cpu, count, down, frames: frames.length, ...stats, maxLive, baseline, final,
+      peaks: peaks.filter(p => p.ms > 34) }));
+    assert.equal(peaks.length, 30);
     assert.equal(count, 30);
     assert.equal(down, 20);
     assert.deepEqual(violations, []);
     assert.equal(maxLive, 1);
     assert.deepEqual([...drawn].sort(), ["bar", "diverging", "heatmap", "line"]);
-    assert.ok(frames.length >= 90 && (engine==="webkit" ? maximum < 80 : maximum <= 100) && slow <= frames.length * 0.1);
+    assert.ok(stats.smooth, JSON.stringify(stats));
     assert.ok(Math.abs(final.nodes / baseline.nodes - 1) <= 0.1);
     if (cdp) assert.ok(final.heap <= baseline.heap * 1.15);
   } finally { await browser.close(); }

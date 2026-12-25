@@ -1,4 +1,4 @@
-import "./studio-navigation-next.mjs";
+// The Next development server runs in its own CI job (studio-navigation-next.mjs).
 import { checkStudyPreview } from "./study-preview-browser.mjs";
 import { checkBrandHeading } from "./studio-guards.mjs";
 // Exercise the real gallery page without a Studio session or network access.

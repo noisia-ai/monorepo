@@ -63,7 +63,7 @@ test("rehearse develop and the local commit with no deploy or network credential
       env: { PATH: process.env.PATH },
       timeout: 15000,
     });
-  const refs = process.env.GITHUB_JOB === "verify" ? [["--develop"], []] : [[]];
+  const refs = ["verify", "tests"].includes(process.env.GITHUB_JOB) ? [["--develop"], []] : [[]];
   for (const args of refs) {
     const result = JSON.parse(run("scripts/release/plan.mjs", ...args, "--through", "latest"));
     const ref = args.length ? "origin/develop" : "HEAD";

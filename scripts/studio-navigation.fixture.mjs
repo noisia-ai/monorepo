@@ -19,6 +19,7 @@ export const ingestionAlert = async (db,scope) => {
   if(db!==pool || scope.actor!==session.appUser.id || scope.brand!==brand.id || scope.organization!==brand.organizationId) unavailable();
   return false;
 };
+export class BrandEngagementError extends Error {}
 export const listBrandEngagementsV1 = async () => [];
 export const listeningBounds = async () => ({date_from:"2026-01-01",date_to:"2026-11-29"});
 export const resolveSignalComparisonV1 = () => ({mode:"none",date_range:null});
@@ -42,6 +43,8 @@ export const loadNativeSignalMentionsV1 = async () => ({
 // Fail visibly if a new reader reaches an unmodelled boundary.
 function unavailable(){throw new Error("Unexpected data source in offline navigation test");}
 export {
+  unavailable as askBrand,
+  unavailable as AgentContinuation,
   unavailable as SIGNAL_MONTHLY_INSIGHT_METRIC_GROUP_KEY,
   unavailable as SignalBackendContractError,
   unavailable as buildSignalMentionReadPredicateV1,

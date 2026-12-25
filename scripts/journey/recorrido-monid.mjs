@@ -316,6 +316,13 @@ export async function evidence(db, team, scope, base, run, log) {
   ]);
   assert.equal(response.status(), 202);
   await dialog.getByText("12 mentions included", { exact: true }).waitFor({ timeout: 30000 });
+  // Finish the upload interaction before leaving this document. The receipt
+  // can render while the completion handler is still refreshing the route.
+  await dialog.getByText("Done", { exact: true }).first().waitFor();
+  await team.verify();
+  await press(dialog.getByRole("button", { name: "Close", exact: true }).first());
+  await dialog.waitFor({ state: "hidden" });
+  await team.ready(path, "Imports", "05-licensed-complete");
   await extend(db, scope, 40, 52);
   log("5 fuente con licencia");
 }
