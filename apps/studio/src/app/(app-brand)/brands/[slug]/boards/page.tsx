@@ -10,7 +10,7 @@ export default async function BoardsPage({params,searchParams}:{
   params:Promise<{slug:string}>;searchParams:Promise<{board?:string|string[]}>;
 }){
   const {slug}=await params;
-  await requireBrandSection(slug, "boards");
+  await requireBrandSection(slug, "boards", searchParams);
   const {board}=await searchParams;
   if(Array.isArray(board))notFound();
   const state=await loadBoards(slug,board).catch(()=>notFound());

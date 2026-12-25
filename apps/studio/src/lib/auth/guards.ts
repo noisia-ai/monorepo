@@ -7,6 +7,11 @@ import { hasActiveAppAccess, resolveAuthenticatedAppSession as resolveSession } 
 
 const resolveAuthenticatedAppSession = cache(resolveSession);
 
+// Layouts have no search parameters. Without a session only the page knows where to return.
+export async function hasAppSession() {
+  return Boolean((await resolveAuthenticatedAppSession()).session);
+}
+
 export async function requireStudioUser(next: string) {
   const { lifecycle, session } = await resolveAuthenticatedAppSession();
 

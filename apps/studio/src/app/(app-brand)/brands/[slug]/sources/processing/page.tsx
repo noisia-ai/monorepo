@@ -1,3 +1,4 @@
+import type { BrandSearch } from "@/lib/auth/app-guards";
 import { processingControls } from "@/lib/data-os/processing-controls";
 import { getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
@@ -14,9 +15,9 @@ import { appBrandPath } from "@/lib/navigation/app-navigation";
 
 export const dynamic = "force-dynamic";
 
-export default async function ProcessingPage({ params }: { params: Promise<{ slug: string }> }) {
+export default async function ProcessingPage({ searchParams, params }: { searchParams: BrandSearch; params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const { session, brand } = await requireBrandSection(slug, "sources-mentions");
+  const { session, brand } = await requireBrandSection(slug, "sources-mentions", searchParams);
   const workspace = await getAdminBrandRegistryHeader(session.appUser, brand.id);
   const t = await getTranslations("App.nav.brand");
   if (!workspace?.workspaceId) notFound();

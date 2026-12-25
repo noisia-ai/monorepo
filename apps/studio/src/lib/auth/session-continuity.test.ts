@@ -796,7 +796,9 @@ test("auth source preserves DB authorization and closes unsafe SDK surfaces", as
   assert.doesNotMatch(sessionSource, /syncClientBrandAccessForOrganization/);
   assert.match(guardsSource, /session\.appUser\.status === "suspended"/);
   assert.match(guardsSource, /sessionRefreshPath\(next\)/);
-  assert.equal((guardsSource.match(/resolveAuthenticatedAppSession\(\)/g) ?? []).length, 2);
+  assert.match(guardsSource, /const resolveAuthenticatedAppSession = cache\(resolveSession\)/);
+  // Both page guards and the non-redirecting frame check use one request-local resolution.
+  assert.equal((guardsSource.match(/resolveAuthenticatedAppSession\(\)/g) ?? []).length, 3);
   assert.doesNotMatch(guardsSource, /getKindeSessionLifecycle|getAuthenticatedAppUser/);
   assert.doesNotMatch(refreshSource, /from\("@\/lib\/db"\)|appUser|canAccessStudio|canAccessPortal/);
   assert.match(setupSource, /status: 404/);

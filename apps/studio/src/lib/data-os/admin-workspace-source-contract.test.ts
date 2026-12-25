@@ -144,7 +144,7 @@ test("single-brand loaders preserve access and lookup without querying workspace
 test("imports and topics check their section before resolving the brand", async () => {
   for (const [page,section] of [["sources/imports","imports"],["settings/topics","knowledge-setup"]]) {
     const source=await readFile(new URL(`../../app/(app-brand)/brands/[slug]/${page}/page.tsx`,import.meta.url),"utf8");
-    const guard=source.indexOf(`requireBrandSection(slug, "${section}")`);
+    const guard=source.indexOf(`requireBrandSection(slug, "${section}", searchParams)`);
     assert.ok(guard>=0 && source.indexOf("await getAdminBrandWorkspaceIdentity")>guard);
     if (section==="imports") {
       assert.match(source,/<SelfServiceImportManager/u);

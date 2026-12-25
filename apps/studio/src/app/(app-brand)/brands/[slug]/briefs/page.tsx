@@ -1,3 +1,4 @@
+import type { BrandSearch } from "@/lib/auth/app-guards";
 import { UiPageHeader } from "@/components/ui/UiProcess";
 import { UiList } from "@/components/ui/UiList";
 import { UiSheet, UiSection } from "@/components/ui/UiSheet";
@@ -15,9 +16,9 @@ import { appBrandPath } from "@/lib/navigation/app-navigation";
 export const dynamic = "force-dynamic";
 
 /** The engagements of a brand. Each one has a brief; several can be open at once. */
-export default async function BrandBriefsPage({ params }: { params: Promise<{ slug: string }> }) {
+export default async function BrandBriefsPage({ searchParams, params }: { searchParams: BrandSearch; params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const { brand, session } = await requireBrandSection(slug, "briefs");
+  const { brand, session } = await requireBrandSection(slug, "briefs", searchParams);
   const [t, briefs, format, engagements] = await Promise.all([
     getTranslations("Engagements"),
     getTranslations("Briefs.templates"),

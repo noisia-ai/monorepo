@@ -76,7 +76,7 @@ for (const locale of ["es-MX", "en-US"]) {
 test("the Processing page decides on the server who sees the steps: a team person who may ask for processing, on a brand whose product is the map", () => {
   const page = source("../../app/(app-brand)/brands/[slug]/sources/processing/page.tsx");
   // The page is the team's: a client never gets to it.
-  assert.match(page, /requireBrandSection\(slug, "sources-mentions"\)/u);
+  assert.match(page, /requireBrandSection\(slug, "sources-mentions", searchParams\)/u);
   const ways = (role: string) => JSON.stringify(buildAppNavigation({ brand: { slug: "brand-one", name: "Brand" }, role }));
   assert.match(ways("noisia_admin"), /sources\/processing/u, "an administrator of the team has it in the brand's menu");
   for (const role of ["client_admin", "client_viewer"]) assert.doesNotMatch(ways(role), /sources\/processing/u, `${role} has no way to the Processing page`);

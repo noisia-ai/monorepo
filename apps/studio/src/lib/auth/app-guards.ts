@@ -1,7 +1,7 @@
 import { featureEnabled } from "@/lib/business-features";
 import { notFound, redirect } from "next/navigation";
 
-import { requirePortalUser } from "@/lib/auth/guards";
+import { hasAppSession, requirePortalUser } from "@/lib/auth/guards";
 import { clientBrandLinks, loadAppBrandForUser, type AppBrand } from "@/lib/data/app-brand";
 import {
   appBrandPath,
@@ -44,20 +44,34 @@ export async function requireTeamUser(next: string) {
  * replace the guard of each page.
  */
 export async function requireBrandAccess(slug: string) {
+  if (!await hasAppSession()) return null;
   return requireBrandSection(slug, "knowledge");
+}
+
+export type BrandSearch = Promise<Record<string, string | string[] | undefined>>;
+
+export async function brandReturnPath(slug: string, section: AppBrandSectionKey, searchParams?: BrandSearch, detail?: string[]) {
+  const base = detail ? appBrandPath(slug) + "/" + detail.map(encodeURIComponent).join("/") : appBrandPath(slug, section);
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(await searchParams ?? {})) {
+    if (typeof value === "string") query.append(key, value);
+    else for (const item of value ?? []) query.append(key, item);
+  }
+  return query.size ? base + "?" + query.toString() : base;
 }
 
 /**
  * One section of one brand. Checks, in this order, that the role may open
  * the section and that this person may see this brand.
  */
-export async function requireBrandSection(slug: string, section: AppBrandSectionKey): Promise<{
+export async function requireBrandSection(slug: string, section: AppBrandSectionKey,
+  searchParams?: BrandSearch, detail?: string[]): Promise<{
   brand: AppBrand;
   navigation: AppNavigation;
   session: AppSession;
 }> {
   if (!isAppBrandSlug(slug)) notFound();
-  const session = await requireAppUser(appBrandPath(slug, section));
+  const session = await requireAppUser(await brandReturnPath(slug, section, searchParams, detail));
   const role = session.appUser.primaryRole;
   if (!canOpenAppBrandSection(role, section)) notFound();
   const brand = await loadAppBrandForUser(session.appUser, slug);

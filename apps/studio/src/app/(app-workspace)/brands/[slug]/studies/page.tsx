@@ -26,7 +26,7 @@ export default async function BrandDeliverablesPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { slug } = await params;
-  const { brand, navigation, session } = await requireBrandSection(slug, "deliverables");
+  const { brand, navigation, session } = await requireBrandSection(slug, "deliverables", searchParams);
   if (!brand.workspace) notFound();
   const workspaceId = brand.workspace.id;
   if (navigation.audience === "team" && (await cookies()).get(previewCookie(workspaceId))?.value === "1") {

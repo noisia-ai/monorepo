@@ -1,3 +1,4 @@
+import type { BrandSearch } from "@/lib/auth/app-guards";
 import {readSignalStudiesV1} from "@noisia/db";
 import {pool} from "@/lib/db";
 import {teamStudies} from "@/lib/data-os/signal-study-api";
@@ -14,9 +15,9 @@ import {Studies} from "@/components/brands/Studies";
 
 export const dynamic = "force-dynamic";
 
-export default async function StudyRuns({params}:{params:Promise<{slug:string}>}){
+export default async function StudyRuns({searchParams, params}:{searchParams: BrandSearch; params:Promise<{slug:string}>}){
   const {slug}=await params;
-  const {brand,session}=await requireBrandSection(slug, "deliverables-manage");
+  const {brand,session}=await requireBrandSection(slug, "deliverables-manage", searchParams, ["studies", "runs"]);
   if(!brand.workspace||session.appUser.userType!=="noisia_internal")notFound();
   if(!isSignalListeningEnabled() || !readsWholeListeningSetup(session.appUser))notFound();
   const workspace=brand.workspace.id;

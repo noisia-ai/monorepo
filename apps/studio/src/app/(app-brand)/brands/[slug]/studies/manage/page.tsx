@@ -30,7 +30,7 @@ export default async function BrandDeliverablesManagePage({ params,searchParams 
   params: Promise<{ slug: string }>; searchParams: Promise<{registry?:string}>;
 }) {
   const { slug } = await params;
-  const {brand,session:actor} = await requireBrandSection(slug, "deliverables-manage");
+  const {brand,session:actor} = await requireBrandSection(slug, "deliverables-manage", searchParams);
   const {id}=brand;
   // Historic report operations remain addressable without blocking the editor on their preflight.
   if((await searchParams).registry!=="1"){

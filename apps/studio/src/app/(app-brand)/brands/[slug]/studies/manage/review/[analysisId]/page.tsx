@@ -1,3 +1,4 @@
+import type { BrandSearch } from "@/lib/auth/app-guards";
 import {strategicReviewCorpus} from "@noisia/db";
 import {canOpenStudyReview} from "@/lib/data/admin-report-states";
 import {pool} from "@/lib/db";
@@ -9,9 +10,9 @@ import TbAnalysisReviewPage from "@/components/team-pages/StudyReview";
 
 export const dynamic = "force-dynamic";
 
-export default async function Review({params}:{params:Promise<{slug:string;analysisId:string}>}) {
+export default async function Review({searchParams, params}:{searchParams: BrandSearch; params:Promise<{slug:string;analysisId:string}>}) {
   const {slug,analysisId}=await params;
-  const {brand,session}=await requireBrandSection(slug, "deliverables-manage");
+  const {brand,session}=await requireBrandSection(slug, "deliverables-manage", searchParams, ["studies", "manage", "review", analysisId]);
   const workspace=await getAdminBrandWorkspace(session.appUser,brand.id);
   const report=workspace?.reports.find(item=>item.reportKey==="triggers-barriers");
   if (!report || report.latestRunId!==analysisId || !canOpenStudyReview(report.latestRunStatus)) notFound();

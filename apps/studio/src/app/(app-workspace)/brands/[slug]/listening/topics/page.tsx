@@ -15,7 +15,7 @@ export default async function BrandKnowledgeTopicsPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { slug } = await params;
-  const { brand, navigation } = await requireBrandSection(slug, "knowledge-topics");
+  const { brand, navigation } = await requireBrandSection(slug, "knowledge-topics", searchParams);
   if (!brand.workspace) notFound();
   const filters = { ...await searchParams };
   // Authorize the workspace and render the lightweight shell. The dashboard reads its own cut.

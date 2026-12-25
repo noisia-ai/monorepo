@@ -15,7 +15,7 @@ export default async function BrandKnowledgeMentionsPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { slug } = await params;
-  const { brand, navigation } = await requireBrandSection(slug, "knowledge-mentions");
+  const { brand, navigation } = await requireBrandSection(slug, "knowledge-mentions", searchParams);
   if (!brand.workspace) notFound();
   return (
     <SignalV2WorkspacePage

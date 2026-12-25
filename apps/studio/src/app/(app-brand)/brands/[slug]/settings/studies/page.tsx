@@ -1,3 +1,4 @@
+import type { BrandSearch } from "@/lib/auth/app-guards";
 import { requireBrandSection } from "@/lib/auth/app-guards";
 import { notFound } from "next/navigation";
 import { loadScreen } from "@/lib/study-style/settings";
@@ -7,9 +8,9 @@ import { StyleSettings } from "@/lib/study-style/StyleSettings";
 import { editStyle } from "./actions";
 export const dynamic = "force-dynamic";
 
-export default async function StudySettingsPage({ params }: { params: Promise<{ slug: string }> }) {
+export default async function StudySettingsPage({ searchParams, params }: { searchParams: BrandSearch; params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const {session, brand, navigation} = await requireBrandSection(slug, "brand-settings");
+  const {session, brand, navigation} = await requireBrandSection(slug, "brand-settings", searchParams, ["settings", "studies"]);
   if (navigation.audience !== "team") notFound();
   const initial = await loadScreen(pool, {
     actorId: session.appUser.id, organizationId: brand.organizationId, brandId: brand.id
