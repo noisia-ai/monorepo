@@ -439,15 +439,32 @@ BEGIN
    INSERT INTO public.signal_mass_labeling_items
      SELECT * FROM public.signal_map_items_v1 WHERE workspace_id=NEW.workspace_id AND map_id=NEW.map_id AND root_id=NEW.root_id
      ON CONFLICT(map_id,root_id) DO NOTHING;
-   IF FOUND THEN
-     INSERT INTO public.signal_mass_labeling_results(workspace_id,map_id,root_id,run_id,call_id,status,probabilities,error_code,created_at,inherited)
-       SELECT workspace_id,map_id,root_id,run_id,call_id,status,probabilities,error_code,created_at,true
-       FROM public.signal_map_results_v1 WHERE workspace_id=NEW.workspace_id AND map_id=NEW.map_id AND root_id=NEW.root_id;
-     IF NOT FOUND THEN RAISE EXCEPTION 'mass_labeling_result_lineage_invalid'; END IF;
-   END IF;
  END IF;
  RETURN NEW;
 END $$;
+-- No extra physical row may create a new pending call on a sealed map.
+-- Check the entire pinned key (including the text and its original ordinal)
+-- and attach its inherited receipt in the very same statement.
+CREATE OR REPLACE FUNCTION public.verify_signal_map_pins_v1() RETURNS trigger
+ LANGUAGE plpgsql SET search_path=pg_catalog,public,pg_temp AS $$
+DECLARE total bigint; written bigint;
+BEGIN
+ SELECT count(*) INTO total FROM inserted_keys k JOIN public.signal_map_layers l USING(workspace_id,map_id);
+ IF total=0 THEN RETURN NULL; END IF;
+ INSERT INTO public.signal_mass_labeling_results(workspace_id,map_id,root_id,run_id,call_id,status,probabilities,error_code,created_at,inherited)
+ SELECT r.workspace_id,r.map_id,r.root_id,r.run_id,r.call_id,r.status,r.probabilities,r.error_code,r.created_at,true
+ FROM inserted_keys k JOIN public.signal_map_layers l USING(workspace_id,map_id)
+ JOIN public.signal_map_items_v1 i ON i.workspace_id=k.workspace_id AND i.map_id=k.map_id AND i.root_id=k.root_id
+ JOIN public.signal_map_results_v1 r ON r.workspace_id=k.workspace_id AND r.map_id=k.map_id AND r.root_id=k.root_id
+ WHERE k.ordinal>l.head AND r.status<>'error'
+   AND (i.ordinal,i.input_digest,i.root_fingerprint,i.chunk_index,i.chunk_sha256,i.text,i.candidates)=
+       (k.ordinal,k.input_digest,k.root_fingerprint,k.chunk_index,k.chunk_sha256,k.text,k.candidates);
+ GET DIAGNOSTICS written=ROW_COUNT;
+ IF written<>total THEN RAISE EXCEPTION 'signal_map_pin_invalid'; END IF;
+ RETURN NULL;
+END $$;
+CREATE OR REPLACE TRIGGER verify_signal_map_pins AFTER INSERT ON public.signal_mass_labeling_items
+ REFERENCING NEW TABLE AS inserted_keys FOR EACH STATEMENT EXECUTE FUNCTION public.verify_signal_map_pins_v1();
 DO $map$
 DECLARE relation text; r text; definition text;
 BEGIN
@@ -474,11 +491,11 @@ BEGIN
      END IF;
    END LOOP;
  END LOOP;
- REVOKE ALL ON FUNCTION public.pin_signal_map_key_v1(),public.guard_signal_map_layer_v1() FROM PUBLIC;
+ REVOKE ALL ON FUNCTION public.pin_signal_map_key_v1(),public.verify_signal_map_pins_v1(),public.guard_signal_map_layer_v1() FROM PUBLIC;
  FOREACH r IN ARRAY ARRAY['anon','authenticated'] LOOP
   IF EXISTS(SELECT FROM pg_roles WHERE rolname=r) THEN
    EXECUTE format('REVOKE ALL ON TABLE public.signal_map_layers FROM %I',r);
-   EXECUTE format('REVOKE ALL ON FUNCTION public.pin_signal_map_key_v1(),public.guard_signal_map_layer_v1() FROM %I',r);
+   EXECUTE format('REVOKE ALL ON FUNCTION public.pin_signal_map_key_v1(),public.verify_signal_map_pins_v1(),public.guard_signal_map_layer_v1() FROM %I',r);
   END IF;
  END LOOP;
 END $map$;
@@ -504,10 +521,10 @@ END $$;
 -- A recovered classification can change the live segment even when the
 -- question and the map stay the same. Invalidate the aggregate in that
 -- same transaction, and capture the affected identities for the rebuild.
-CREATE OR REPLACE TRIGGER topic_facts_insert AFTER INSERT ON public.signal_mass_labeling_root_segments
+CREATE OR REPLACE TRIGGER segment_topic_facts_insert AFTER INSERT ON public.signal_mass_labeling_root_segments
  REFERENCING NEW TABLE AS changed FOR EACH STATEMENT EXECUTE FUNCTION public.signal_dirty_topic_facts_v1();
-CREATE OR REPLACE TRIGGER topic_facts_update AFTER UPDATE ON public.signal_mass_labeling_root_segments
+CREATE OR REPLACE TRIGGER segment_topic_facts_update AFTER UPDATE ON public.signal_mass_labeling_root_segments
  REFERENCING OLD TABLE AS prior NEW TABLE AS changed FOR EACH STATEMENT EXECUTE FUNCTION public.signal_dirty_topic_facts_v1();
-CREATE OR REPLACE TRIGGER topic_facts_delete AFTER DELETE ON public.signal_mass_labeling_root_segments
+CREATE OR REPLACE TRIGGER segment_topic_facts_delete AFTER DELETE ON public.signal_mass_labeling_root_segments
  REFERENCING OLD TABLE AS changed FOR EACH STATEMENT EXECUTE FUNCTION public.signal_dirty_topic_facts_v1();
 RESET lock_timeout;

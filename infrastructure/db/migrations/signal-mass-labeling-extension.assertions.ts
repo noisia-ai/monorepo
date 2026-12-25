@@ -536,6 +536,12 @@ async function assertSharedMap(fixture:Fixture,template:string,prior:string,fres
       assert.equal((await loadMassLabelingPendingInputV1(fixture.scoped,{workspace_id:w,map_id:child})).roots,1);
     };
     await inspect();
+    // Reject a physical key whose text no longer agrees with the sealed
+    // receipt. It must never appear as pending billable work.
+    await refuse(`INSERT INTO signal_mass_labeling_items
+      SELECT workspace_id,map_id,root_id,ordinal,input_digest,root_fingerprint,chunk_index,chunk_sha256,
+        text||' changed',candidates FROM signal_map_items_v1 WHERE map_id=$1 AND root_id=$2`,
+      [child,prior],/signal_map_pin_invalid/);
     assert.equal((await items(q,child)).length,1);
     await q(`INSERT INTO signal_mass_labeling_overrides(workspace_id,map_id,root_id,topic_key,belongs,actor_user_id,decided_via)
       SELECT workspace_id,map_id,$2,topic_key,true,$3,'human_ui' FROM signal_mass_labeling_topics WHERE map_id=$1 LIMIT 1`,[child,prior,actor]);

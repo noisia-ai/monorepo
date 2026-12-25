@@ -91,7 +91,7 @@ test("A15 | only changed roots are resolved again, including country and focus c
       const resolved=measured.at(-1)!;
       console.log("A15 inherited attributes",JSON.stringify({n,ms:Math.round(performance.now()-begin),resolved}));
       assert.equal(result.mentions,n+100);
-      assert.equal(result.written,n+100);
+      assert.equal(result.written,100);
       const written=await q("SELECT count(*)::int n FROM pg_temp.signal_mass_labeling_root_attributes WHERE map_id=$1",[child]);
       assert.equal(written.rows[0].n,100,"new attributes cannot copy historical rows");
       extended.push(resolved);

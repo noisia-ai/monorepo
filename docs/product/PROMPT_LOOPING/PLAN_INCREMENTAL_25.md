@@ -45,3 +45,10 @@ El resultado requiere los enlaces de CI y tiempos por corte publicados en cada P
 - Una extensión aditiva del manifiesto que parte de un padre completamente resuelto y sin recibos de intereses comparte los prefijos originales. El lector conserva las posiciones y los recibos. Un cambio de texto, retiro, error sin resolver o interés lleva a la reconciliación materializada. La escritura de una decisión sobre una raíz heredada fija su clave física para las claves foráneas y valida de nuevo su recibo.
 - El escritor único de atributos conserva el valor anterior en el hijo directo cuando corrige un mapa anterior. La prueba de país comprueba que el hijo queda intacto.
 - La instalación de las vistas de 0412 precede también a la actualización de los lectores de mapas y atributos. No mezclar versiones de los escritores. Falta medir el camino compartido con los disparadores de linaje activos.
+
+### Publicación del corte y permisos
+
+- En e1d1d8ab0 las escrituras del millón ya eran 100 elementos, 100 respuestas y 818 atributos. De 38.178 ms de entrega, 33.957 ms correspondían a publicación y 3.602 a lectura. La prueba de linaje y ambos recorridos encontraron que el alias de la consulta de ancestros era ambiguo con OLD en PL/pgSQL.
+- Acotar la búsqueda de claves a los mapas de origen y registrar el prefijo resuelto en la selección. La corrección de una raíz heredada sólo puede fijar la misma clave con su recibo original. El contador de escritura de atributos cuenta las filas físicas.
+- El resumen suma por fecha local y conjunto de etiquetas para conservar las intersecciones. Sólo almacena métricas de conversación con permiso. Un cambio de derechos obliga a revalidar el corte. Autor, evidencia, detalle y otra zona horaria mantienen el lector por raíz.
+- Los disparadores de segmentos tienen nombres propios porque la verificación intermedia de 0402 ya observa los de pertenencia de 0317. La comprobación de cortes se conserva íntegra. El ensayo de entrega exige conservar una ficha anterior, equivalencia del resumen con el lector por raíz y con la reconstrucción, rechazo de otra organización y retiro por borrado o revocación.

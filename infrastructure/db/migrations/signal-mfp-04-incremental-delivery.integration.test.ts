@@ -291,6 +291,7 @@ test("A15 | visibility from the new import to the authorized dashboard",{
       mark("listening");
       const kept=await attributes(id);
       assert.equal(kept.mentions,n+100);
+      assert.equal(kept.written,818);
       mark("attributes");
       await q("UPDATE signal_mass_labeling_selections SET map_id=$1",[id]);
       await q("INSERT INTO signal_map_refresh_queue VALUES($1,'membership',1)",[w]);
