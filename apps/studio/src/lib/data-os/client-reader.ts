@@ -4,7 +4,7 @@ import { previewRequested } from "../navigation/listening-preview";
 import { appSessionAudience } from "../navigation/app-navigation";
 
 export function clientFields(contract: ClientContract, payload: unknown, team = false) {
-  return team ? payload : pickReaderFields(clientContracts[contract], payload) ?? {};
+  return team ? payload : pickReaderFields(clientContracts[contract], payload, contract) ?? {};
 }
 
 // Older output URLs have no workspace in the path. A preview can only narrow access.

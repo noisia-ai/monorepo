@@ -4,10 +4,10 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import test from "node:test";
 import ts from "typescript";
-import { readerViews } from "./client-reader";
+import { clientFields, readerViews } from "./client-reader";
 import { clientContracts, type ClientContract } from "./client-contracts";
 import { type ReaderShape, leaf, pickReaderFields } from "./reader-shape";
-import { apiGuardPolicies } from "../auth/api-guard-policies.test-data";
+import { apiGuardPolicies, denied } from "../auth/api-guard-policies.test-data";
 import { readsConsumerSignalV1 } from "./signal-consumer-signal-reader";
 
 const testUrl = process.env.DATABASE_URL;
@@ -29,6 +29,9 @@ type Reader = typeof readers[number] | "team";
 // Each private number is distinct from public volume (100) and label count (23).
 const internal = { future_private_measure: "internal-only", classified_mentions: 71, processed_mentions: 81, pending_mentions: 11,
   rejected_mentions: 13, share_of_classified: 23 / 71, analyzed_mentions: 79, sample_size: 67 };
+const visibleCoding = { polarity: "trigger", layer: "personal", ambiguous: false, emergent_tags: ["Delivery"] };
+const mention = { tb_classification: { analysis_id: "private", codings: [{ ...visibleCoding, ...internal }] } };
+const health = { assets: 2, passed: 1, warnings: 1, failed: 0, total_sources: 2, active_sources: 2, unhealthy_sources: 0 };
 const coverage = { included_mentions: 100, ...internal };
 const term = { mention_count: 23, share_of_classified: 23 / 71 };
 const section = { coverage, terms: [term], series: [{ mention_count: 71, denominator: 100, share_of_included: 0.71 }] };
@@ -98,7 +101,9 @@ async function get(path: string, reader: Reader, params = query, volume: number 
     loadSignalBrandMonitoringV1: async () => monitoring,
     loadWorkspaceMonitoringInsightsV1: async () => ({ monthly_insights: cards }),
     scheduleSignalBrandMonitoringShadowV1: shadow, scheduleSignalTopicsNarrativesShadowV1: shadow, scheduleSignalMentionsShadowV1: shadow,
-    loadSignalMentionsV1: async () => evidence, loadNativeSignalMentionsV1: async () => evidence,
+    loadSignalMentionsV1: async () => ({ ...evidence, records: [mention] }),
+    loadNativeSignalMentionsV1: async () => ({ ...evidence, records: [mention],
+      native: { source: "workspace_imported", classification_state: "pending", ...internal } }),
     loadSignalWorkspaceMentionAttributeOptionsV1: async () => [internal],
     loadSignalTopicsNarrativesOverviewV1: async () => taxonomy, signalTopicsNarrativesOverviewContentHashV1: JSON.stringify,
     signalTaxonomyComparisonRangeV1: () => null, signalTaxonomyKindV1: () => "topic", loadSignalTaxonomyTermDetailV1: async () => detail,
@@ -122,7 +127,8 @@ async function get(path: string, reader: Reader, params = query, volume: number 
     getAuthenticatedAppUser: async () => ({ appUser: { ...appUser, status: "active" }, kindeUser: { id } }),
     db: { select: () => chain }, brands: {}, userBrandAccess: {}, organizations: {},
     loadDataOsPulseContext: async () => ({ session: { appUser }, output: { id, studyCorpusId: id } }),
-    getPulseLiveData: async () => ({ ...internal, signals: [{ canonical_title: "One", ...internal }] }),
+    getPulseLiveData: async () => ({ ...internal, source_health: { ...health, ...internal },
+      dashboard_data_refs: [{ ref_key: "public-summary", visibility: { internal: false, ...internal }, ...internal }], signals: [{ canonical_title: "One", ...internal }] }),
     parsePulseLiveMetricFilters: () => ({}), parsePulseLiveCorpusFilters: () => ({}),
     listPulseLiveMetrics: async () => ({ ...internal, metrics: [{ volume: 100, ...internal }] }),
     listPulseLiveCorpus: async () => ({ ...internal, mentions: [{ title: "One", ...internal }] }),
@@ -340,15 +346,7 @@ const additional: Case[] = [
   ["POST topics/consolidation/edition", "", { concept_key: "example", definition: "sample", expected_revision_digest: digest, expected_revision_id: id, label: "Example" }]
 ];
 // Workspace access alone is insufficient on these actions. Check the denial in the handler.
-const denied = [
-  "GET labeling", "POST labeling", "GET labeling/settings/suggestions", "POST labeling/settings/suggestions",
-  "GET listening/cycle", "POST listening/cycle", "PUT listening", "POST listening",
-  "GET memberships", "POST memberships", "GET memberships/configuration", "PATCH memberships/configuration",
-  "GET memberships/preview", "POST memberships/preview", "POST monitoring/monthly-insights",
-  "GET monitoring/monthly-insights/quote", "POST releases", "POST studies", "POST studies/[studyId]",
-  "POST studies/[studyId]/promotions", "GET study-stance", "PUT study-stance",
-  "GET topics-narratives/consumers/evidence", "GET topics/incremental-candidates"
-];
+
 for (const reader of readers) for (const [action, params = "", body, expected = 200] of additional) {
   test(reader + " " + action + " " + params, async () => {
     const [method, path] = action.split(" ");
@@ -557,4 +555,93 @@ test("a backend error does not publish an open details object", async () => {
   const response = serving.signalBackendErrorResponse(error);
   assert.equal(response.status, 400);
   assert.deepEqual((await response.json()).details, { field: "view", reason: "duplicate_view" });
+});
+
+for (const reader of readers) {
+  test(reader + " can read visible T&B codings without the analysis or any private keys", async () => {
+    for (const params of [query, native]) {
+      const body = await (await get("mentions", reader, params)).json();
+      assert.deepEqual(body.records[0].tb_classification, { codings: [visibleCoding] });
+    }
+  });
+  test(reader + " sees pending topics on imports without a map", async () => {
+    const body = await (await get("mentions", reader, native)).json();
+    assert.equal(body.native.classification_state, "pending");
+  });
+  test(reader + " reads the visible Pulse summary and typed dashboard references", async () => {
+    const body = await (await get("data-os/pulse/[outputId]/live", reader, "")).json();
+    assert.deepEqual(body.source_health, health);
+    assert.deepEqual(body.dashboard_data_refs, [{ ref_key: "public-summary", visibility: { internal: false } }]);
+  });
+}
+
+test("the manager routes use the same public preparation as reconcile", () => {
+  const raw = { preparation: { state: "ready", semantic_run_id: id, prototype_run_id: id, operation_id: id,
+    active_elements: 71, exceptions: 11 }, advancement: [{ operation_id: id, state: "ready" }], error_code: null };
+  const safe = clientFields("POST semantic-context/reconcile", raw);
+  assert.doesNotMatch(JSON.stringify(safe), /run_id|operation_id|active_elements|exceptions/);
+  for (const key of apiGuardPolicies.manager) {
+    assert.ok(Object.hasOwn(clientContracts, key), key);
+    if (!key.includes("competitors") && !key.includes("knowledge") && !["PATCH brands/[id]", "POST brands"].includes(key)) continue;
+    if (key.startsWith("GET ")) continue;
+    const output = clientFields(key as ClientContract, { data: { ...internal }, brand_context_preparation: raw }) as Record<string,unknown>;
+    assert.deepEqual(output.brand_context_preparation, safe, key);
+    clean(output);
+  }
+});
+
+test("omitted field diagnostics identify the route and field, never the value", t => {
+  const log = t.mock.method(console, "warn", () => {});
+  const env = process.env;
+  const original = env.NODE_ENV;
+  try {
+    for (const mode of ["test", "development", "production"]) {
+      Object.assign(env, { NODE_ENV: mode });
+      log.mock.resetCalls();
+      clientFields("GET mentions", { records: [{ future_field: "do-not-log", author: { unexpected: "do-not-log" } }] });
+      const messages = log.mock.calls.flatMap(call => call.arguments).join(" ");
+      if (mode === "production") assert.equal(messages, "");
+      else {
+        assert.match(messages, /GET mentions.*records.*future_field/);
+        assert.match(messages, /records.*author/);
+      }
+      assert.doesNotMatch(messages, /do-not-log/);
+    }
+  } finally {
+    if (original === undefined) Reflect.deleteProperty(env, "NODE_ENV");
+    else Object.assign(env, { NODE_ENV: original });
+  }
+});
+
+test("competitor mutations serialize the public preparation for the admin and preview only", async () => {
+  const code = readFileSync(join(root, "../../brands/[id]/competitors/route.ts"), "utf8");
+  const preparation = { preparation: { state: "ready", operation_id: id, prototype_run_id: id, active_elements: 71 },
+    advancement: [{ state: "done", semantic_run_id: id }], error_code: null };
+  for (const reader of ["client_admin", "preview", "team"]) {
+    const admin = reader === "client_admin";
+    const bindings = {
+      ...await import("./client-reader"), ...await import("../validation/brand"),
+      getAuthenticatedAppUser: async () => ({ appUser: { id, primaryRole: admin ? reader : "analyst",
+        userType: admin ? "client" : "noisia_internal" } }),
+      canCreateBrandOrTheme: () => !admin, clientBrandCreationDecisionV1: () => ({ allowed: admin }),
+      loadClientBrandContextAccessV1: async () => true, getBrandDetailForUser: async () => ({ id }),
+      createOrReactivateSignalCompetitorsV1: async () => ({ created_count: 1, ...internal }),
+      retireSignalCompetitorsV1: async () => ({ retired_count: 1, ...internal }),
+      refreshAutomaticBrandContextKnowledgeV1: async () => {},
+      reconcileAndEnsureBrandContextAfterCommittedMutationV1: async () => preparation
+    };
+    const api: Record<string, (request: Request, context: unknown) => Promise<Response>> = {};
+    new Function("require", "exports", ts.transpileModule(code, {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+    }).outputText)(() => bindings, api);
+    for (const method of ["POST", "DELETE"]) {
+      const response = await api[method]!(new Request("https://studio.invalid", { method,
+        headers: { "Idempotency-Key": "competitor-test", cookie: reader === "preview" ? "noisia-listening-preview-test=1" : "" },
+        body: JSON.stringify({ competitors: ["Synthetic"] }) }), { params: Promise.resolve({ id }) });
+      const body = await response.json();
+      assert.deepEqual(body.brand_context_preparation, reader === "team" ? preparation :
+        { preparation: { state: "ready" }, advancement: [{ state: "done" }], error_code: null });
+      if (reader !== "team") assert.deepEqual(body.data, method === "POST" ? { created_count: 1 } : { retired_count: 1 });
+    }
+  }
 });

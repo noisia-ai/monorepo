@@ -4,7 +4,8 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import test from "node:test";
 import { NextRequest } from "next/server";
-import { apiGuardPolicies } from "./api-guard-policies.test-data";
+import { clientContracts } from "../data-os/client-contracts";
+import { apiGuardPolicies, denied } from "./api-guard-policies.test-data";
 
 const load = createRequire(import.meta.url);
 const root = path.resolve(import.meta.dirname, "../../app/api");
@@ -92,6 +93,12 @@ test("API handlers reject inactive and inconsistent identities before any busine
       if (typeof handlers[method] !== "function") continue;
       const key = method + " " + route;
       const policy = policyFor(key);
+      if (policy === "manager" || policy === "scoped") {
+        const contract = key.replace(" data-os/signal/[workspaceId]/", " ").replace(" data-os/signal/[workspaceId]", " home");
+        if (!denied.includes(contract) && contract !== "GET corpora/[id]/engine-analysis/selected") {
+          assert.ok(Object.hasOwn(clientContracts, contract), "Missing client contract for " + key);
+        }
+      }
       const special = ["protocol", "credential", "open", "closed"].includes(policy);
       const cases = special ? [suspended] : [...invalid];
       if (policy === "manager" || policy === "team") cases.push(viewer);

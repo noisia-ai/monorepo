@@ -1,3 +1,4 @@
+import { clientFields, teamReader } from "@/lib/data-os/client-reader";
 import { forbidden, unauthorized, validationError } from "@/lib/api/responses";
 import { canCreateBrandOrTheme } from "@/lib/auth/roles";
 import { clientBrandCreationDecisionV1 } from "@/lib/auth/client-brand-self-service";
@@ -54,5 +55,5 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
     preparation = { preparation: null, advancement: [], error_code: "brand_context_knowledge_refresh_unavailable" };
   }
 
-  return Response.json({ data: retired, brand_context_preparation: preparation });
+  return Response.json(clientFields("DELETE brands/[id]/competitors/[competitorId]", { data: retired, brand_context_preparation: preparation }, teamReader(request, session.appUser)), { headers: { "Cache-Control": "private, no-store" } });
 }
