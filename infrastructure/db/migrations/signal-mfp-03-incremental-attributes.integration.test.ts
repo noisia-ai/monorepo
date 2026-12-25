@@ -84,6 +84,7 @@ test("A15 | only changed roots are resolved again, including country and focus c
       const resolved=measured.at(-1)!;
       console.log("A15 inherited attributes",JSON.stringify({n,ms:Math.round(performance.now()-begin),resolved}));
       assert.equal(result.mentions,n+100);
+      assert.equal(result.written,n+100);
       extended.push(resolved);
       const childCounts=await countSignalMentionAttributesV1(db as never,next);
       const actual=(await q("SELECT * FROM signal_mass_labeling_attribute_states WHERE map_id=$1",[child])).rows[0];

@@ -29,7 +29,7 @@ export async function attributeDelta(client:Client,workspace:string,map:string,d
     WHERE workspace_id=$1 AND map_id=$2 AND root_id=ANY($3::uuid[])`,[workspace,map,roots])).rows;
   const previous=await read();
   if(previous.length!==roots.length)return;
-  return {roots, async counts() {
+  return {roots,inherited:false, async counts() {
     const next=await read();
     if(next.length!==roots.length)throw new Error("mention_attributes_incomplete");
     return adjustedAttributeCounts(baseline,previous,next);
@@ -81,7 +81,7 @@ async function inheritAttributes(client: Client,workspace:string,map:string,dige
     SELECT workspace_id,$2,root_id,country,country_source,category_focus,category_focus_probability
     FROM signal_mass_labeling_root_attributes WHERE workspace_id=$1 AND map_id=$3`,[workspace,map,parent.id]);
   if(copied.rowCount!==base.mentions) throw new Error("mention_attributes_incomplete");
-  return {roots,async counts(){
+  return {roots,inherited:true,async counts(){
     const next=await read(map);
     if(next.length!==roots.length)throw new Error("mention_attributes_incomplete");
     return adjustedAttributeCounts(base,previous,next);

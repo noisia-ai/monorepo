@@ -147,7 +147,7 @@ export async function refreshSignalMentionAttributesV1(args: { database: Labelin
     }
     if(checkpoint?.ready)await client.query(`UPDATE signal_mass_labeling_attribute_states SET attribute_snapshot=$3::pg_snapshot
       WHERE workspace_id=$1 AND map_id=$2`,[args.workspace_id,args.map_id,checkpoint.snapshot]);
-    return { map_id: args.map_id, mentions: counts.mentions, written: done.written, sources_digest, refreshed_at, changed };
+    return { map_id: args.map_id, mentions: counts.mentions, written: delta?.inherited ? counts.mentions : done.written, sources_digest, refreshed_at, changed };
   });
 }
 export const SIGNAL_MENTION_FOCUS_BASE_WRITE_SQL_V1 = `UPDATE signal_mass_labeling_attribute_states
