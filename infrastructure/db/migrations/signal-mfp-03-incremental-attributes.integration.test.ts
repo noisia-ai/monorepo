@@ -19,7 +19,7 @@ test("A15 | only changed roots are resolved again, including country and focus c
     const q=db.query.bind(db);
     assert.match((await q("SHOW server_version")).rows[0].server_version,/^17[.]/);
     await q("SET search_path=pg_temp,public,extensions");
-    const scanned:number[]=[];
+    const scanned:number[]=[],extended:number[]=[];
     for(const n of [100000,1000000]){
       await q("BEGIN");
       await q(`CREATE TEMP TABLE signal_mass_labeling_maps AS SELECT '${workspace_id}'::uuid workspace_id,
@@ -64,8 +64,33 @@ test("A15 | only changed roots are resolved again, including country and focus c
       for(const key of ["countries","mentions","country_sources","category_focus","focus_asked"] as const)
         assert.deepEqual(state[key],expected[key]);
       assert.equal((await refresh()).written,0);
+      // A direct child should not resolve every country and focus again.
+      const child="00000000-0000-4000-8000-000000000003";
+      await q(`DELETE FROM pg_temp.signal_root_changes;
+        INSERT INTO signal_mass_labeling_maps SELECT workspace_id,'${child}',root_count+100,id,
+          '{"changed":0,"new":100,"copied":${n},"retired":0}' FROM signal_mass_labeling_maps;
+        INSERT INTO signal_mass_labeling_items SELECT workspace_id,'${child}',root_id,ordinal+100,input_digest
+          FROM signal_mass_labeling_items WHERE map_id='${map_id}';
+        INSERT INTO signal_mass_labeling_items SELECT '${workspace_id}','${child}',md5('new'||i)::uuid,i,'sha256:cc'
+          FROM generate_series(1,100) i;
+        INSERT INTO mentions SELECT workspace_id,root_id,'ES',NULL FROM signal_mass_labeling_items
+          WHERE map_id='${child}' AND ordinal<=100;
+        INSERT INTO signal_root_changes SELECT workspace_id,root_id,'mention',pg_current_xact_id()
+          FROM signal_mass_labeling_items WHERE map_id='${child}' AND ordinal<=100;
+        ANALYZE pg_temp.signal_mass_labeling_items; ANALYZE pg_temp.mentions`);
+      const next={...sources,map_id:child};
+      const begin=performance.now();
+      const result=await refreshSignalMentionAttributesV1({database,workspace_id,map_id:child,parts:{sources:async()=>next}});
+      const resolved=measured.at(-1)!;
+      console.log("A15 inherited attributes",JSON.stringify({n,ms:Math.round(performance.now()-begin),resolved}));
+      assert.equal(result.mentions,n+100);
+      extended.push(resolved);
+      const childCounts=await countSignalMentionAttributesV1(db as never,next);
+      const actual=(await q("SELECT * FROM signal_mass_labeling_attribute_states WHERE map_id=$1",[child])).rows[0];
+      for(const key of ["countries","mentions","country_sources","category_focus","focus_asked"] as const)
+        assert.deepEqual(actual[key],childCounts[key]);
       await q("ROLLBACK");
     }
-    assert.deepEqual(scanned,[100,100]);
+    assert.deepEqual({scanned,extended},{scanned:[100,100],extended:[100,100]});
   } finally {await db.end();}
 });

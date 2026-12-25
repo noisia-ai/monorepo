@@ -1,3 +1,4 @@
+import { publishedTopicFacts } from "./signal-topic-delta";
 import { studyReadLimits } from "./study-read-limits";
 import {mapStatusAfterAccess} from "./signal-map-status";
 import {orderDigest,queryMode,queryNeighbors,rankedSql,searchSql,type QueryTransport} from "./mention-search";
@@ -2261,7 +2262,7 @@ export async function readMentionCut(args: SignalWorkspaceMentionsArgsV1 & {
         if (selected) {
           const { topicFactStamp } = await import("./signal-topic-facts");
           if ((await topicFactStamp(client, access.workspace_id, map))?.current) {
-            topicSql = `SELECT root_id FROM signal_topic_facts WHERE workspace_id=$1 AND map_id=$15
+            topicSql = `SELECT root_id FROM ${publishedTopicFacts} AS published WHERE workspace_id=$1 AND map_id=$15
               AND metrics AND evidence AND $16::text=ANY(topic_keys)`;
             topicArgs.push(map.base_map_id, selected);
           } else {

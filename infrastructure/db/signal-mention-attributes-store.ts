@@ -1,3 +1,4 @@
+import { attributeCheckpointSql, attributeDelta } from "./signal-attribute-delta";
 import type { PoolClient } from "pg";
 import { signalWorkspaceEmbeddingDigestV1 as digest } from "@noisia/query-engine";
 import type { LabelingDatabaseV1 } from "./signal-mention-facets";
@@ -86,7 +87,7 @@ async function transaction<T>(database: LabelingDatabaseV1, work: (client: PoolC
 }
 
 /** Writes only what changed: a mention whose kept row already says the same is left alone. */
-export const SIGNAL_MENTION_ATTRIBUTES_WRITE_SQL_V1 = `WITH fresh AS MATERIALIZED (${signalMentionAttributesSqlV1()}), written AS (
+const attributesWrite = (subset:boolean) => `WITH fresh AS MATERIALIZED (${signalMentionAttributesSqlV1()}${subset?" AND item.root_id=ANY($9::uuid[])":""}), written AS (
     INSERT INTO signal_mass_labeling_root_attributes AS stored (workspace_id,map_id,root_id,country,country_source,category_focus,category_focus_probability)
     SELECT $1::uuid,$2::uuid,root_id,country,country_source,category_focus,category_focus_probability FROM fresh
     ON CONFLICT (map_id,root_id) DO UPDATE SET country=EXCLUDED.country,country_source=EXCLUDED.country_source,
@@ -95,6 +96,7 @@ export const SIGNAL_MENTION_ATTRIBUTES_WRITE_SQL_V1 = `WITH fresh AS MATERIALIZE
       IS DISTINCT FROM (EXCLUDED.country,EXCLUDED.country_source,EXCLUDED.category_focus,EXCLUDED.category_focus_probability)
     RETURNING 1)
   SELECT (SELECT count(*)::int FROM fresh) mentions,(SELECT count(*)::int FROM written) written`;
+export const SIGNAL_MENTION_ATTRIBUTES_WRITE_SQL_V1 = attributesWrite(false);
 
 /**
  * Reads the country and the label of every mention of the map, as the reader would say them now, and keeps them.
@@ -109,11 +111,17 @@ export async function refreshSignalMentionAttributesV1(args: { database: Labelin
     await client.query("SELECT pg_advisory_xact_lock(hashtextextended('mfp-mention-attributes:'||$1,0))", [args.map_id]);
     if (!(await client.query("SELECT 1 FROM signal_mass_labeling_maps WHERE workspace_id=$1 AND id=$2", [args.workspace_id, args.map_id])).rows.length) throw new Error("mention_attributes_map_unavailable");
     // The moment the read began (the transaction's own): whatever changes after it leaves these behind again.
+    const checkpoint=(await client.query<{ready:boolean;snapshot:string}>(attributeCheckpointSql)).rows[0];
     const sources = await (args.parts?.sources ?? resolveSignalMentionAttributeSourcesV1)(client, { workspace_id: args.workspace_id, map_id: args.map_id });
-    const done = (await client.query<{ mentions: number; written: number }>(SIGNAL_MENTION_ATTRIBUTES_WRITE_SQL_V1, signalMentionAttributeParamsV1(sources))).rows[0]!;
-    const counts = summarizeSignalMentionAttributesV1((await client.query<Parameters<typeof summarizeSignalMentionAttributesV1>[0][number]>(
-      `SELECT country,country_source,category_focus,count(*)::int mentions FROM signal_mass_labeling_root_attributes WHERE map_id=$1 GROUP BY 1,2,3`, [args.map_id])).rows);
     const sources_digest = signalMentionAttributeSourcesDigestV1(sources);
+    const delta=checkpoint?.ready ? await attributeDelta(client,args.workspace_id,args.map_id,sources_digest) : undefined;
+    const params=signalMentionAttributeParamsV1(sources);
+    if(delta)params.push(delta.roots);
+    const done = (await client.query<{mentions:number;written:number}>(attributesWrite(!!delta),params)).rows[0]!;
+    if(delta && done.mentions!==delta.roots.length)throw new Error("mention_attributes_incomplete");
+    const counts = delta ? await delta.counts() : summarizeSignalMentionAttributesV1((await client.query<Parameters<typeof summarizeSignalMentionAttributesV1>[0][number]>(
+      `SELECT country,country_source,category_focus,count(*)::int mentions FROM signal_mass_labeling_root_attributes WHERE map_id=$1 GROUP BY 1,2,3`, [args.map_id])).rows);
+
     const before = (await client.query<{ sources_digest: string; refreshed_at: string }>(
       "SELECT sources_digest,refreshed_at::text refreshed_at FROM signal_mass_labeling_attribute_states WHERE map_id=$1", [args.map_id])).rows[0] ?? null;
     const changed = done.written > 0 || before?.sources_digest !== sources_digest;
@@ -137,7 +145,9 @@ export async function refreshSignalMentionAttributesV1(args: { database: Labelin
           inputs_digest: sources.focus_base.inputs_digest, lines: sources.focus_lines })]);
       }
     }
-    return { map_id: args.map_id, mentions: done.mentions, written: done.written, sources_digest, refreshed_at, changed };
+    if(checkpoint?.ready)await client.query(`UPDATE signal_mass_labeling_attribute_states SET attribute_snapshot=$3::pg_snapshot
+      WHERE workspace_id=$1 AND map_id=$2`,[args.workspace_id,args.map_id,checkpoint.snapshot]);
+    return { map_id: args.map_id, mentions: counts.mentions, written: done.written, sources_digest, refreshed_at, changed };
   });
 }
 export const SIGNAL_MENTION_FOCUS_BASE_WRITE_SQL_V1 = `UPDATE signal_mass_labeling_attribute_states

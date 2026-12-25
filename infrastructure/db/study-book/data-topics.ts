@@ -1,3 +1,4 @@
+import { publishedTopicFacts } from "../signal-topic-delta";
 import type { Pool, PoolClient } from "pg";
 import { readTopicsDashboard } from "../signal-topics-dashboard";
 import { signalListeningEditsInternalsV1 as edits } from "../signal-listening-edits";
@@ -42,7 +43,7 @@ export async function readTopics(database:Pick<Pool,"connect"|"query">,s:StudySc
     // Facts are replaced on extension. Reconstruct the same effective memberships
     // from the reviewed round and the original item digests, including human edits.
     const conversation=conversationCut(historical);
-    let facts="(SELECT * FROM signal_topic_facts WHERE metrics)";
+    let facts=`(SELECT * FROM ${publishedTopicFacts} AS published WHERE metrics)`;
     if (historical) {
       await client.query(SIGNAL_LISTENING_VALID_JOIN_SETTING_V1);
       params.push(map.round_id,map.policy.approval,...edits.pairs(map.merged));
