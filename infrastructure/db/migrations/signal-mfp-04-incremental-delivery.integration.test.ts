@@ -310,6 +310,12 @@ test("A15 | visibility from the new import to the authorized dashboard",{
         WHERE run_id=$1`,[prep]);
       console.log("A15 physical manifest",n,written.rows[0].n);
       assert.equal(written.rows[0].n,100,"a new preparation must not copy its parent's rows");
+      const physical=(await q(`SELECT
+        (SELECT count(*)::int FROM pg_temp.signal_mass_labeling_items WHERE map_id=$1) items,
+        (SELECT count(*)::int FROM pg_temp.signal_mass_labeling_results WHERE map_id=$1) results,
+        (SELECT count(*)::int FROM pg_temp.signal_mass_labeling_root_attributes WHERE map_id=$1) attributes`,[id])).rows[0];
+      console.log("A15 daily writes",n,JSON.stringify(physical));
+      assert.deepEqual(physical,{items:100,results:100,attributes:818});
       await q("ROLLBACK");
     }
   } finally {await q("ROLLBACK");raw.release();await pool.end();}
