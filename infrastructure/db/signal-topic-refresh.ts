@@ -37,7 +37,8 @@ export type TopicDelay = TopicJob & { cooling: boolean };
  * Studio reads was rebuilt whole for each of them: once a minute for hours, next to the run that caused it. So the
  * markers of a workspace with a run under way wait. Its map is rebuilt once the run ends, or when the oldest marker
  * has waited this long, so a change made from outside in the meantime, or a run that never ends, is still served.
- * Only markers wait: a map whose rights expired, the registry and the topic facts are rebuilt as before.
+ * Membership markers also move with each page of answers. Defer those until the writer
+ * commits its terminal state. Keep explicit selection, lexicon and expiration work eligible.
  */
 export const SIGNAL_STUDIO_MAP_QUIET_MINUTES_V1 = 15;
 export async function nextTopicRefresh(database: Database, delays: TopicDelay[] = [], quiet_minutes = SIGNAL_STUDIO_MAP_QUIET_MINUTES_V1) {
@@ -45,7 +46,7 @@ export async function nextTopicRefresh(database: Database, delays: TopicDelay[] 
     `WITH delays AS (
       SELECT * FROM jsonb_to_recordset($1::jsonb) AS d(workspace_id uuid, step text, cooling boolean)
     ), work AS (
-      SELECT workspace_id,'rebuildTopicFacts' step,0 priority,min(changed_at) since,false marker FROM signal_map_refresh_queue
+      SELECT workspace_id,'rebuildTopicFacts' step,0 priority,min(changed_at) since,bool_and(reason='membership') marker FROM signal_map_refresh_queue
       GROUP BY workspace_id
       UNION ALL
       SELECT workspace_id,'refreshRegistryFacets',2,changed_at,false FROM public.signal_registry_facets

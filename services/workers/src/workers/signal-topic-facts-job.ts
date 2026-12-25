@@ -60,8 +60,11 @@ export function startTopicFactsDrainer(
       if(outcome!=="busy")failed.delete(key);
     } catch(error) {
       const attempts = (failed.get(key)?.attempts ?? 0)+1;
-      const delay = 60_000 * 2 ** Math.min(6,attempts-1);
-      failed.set(key,{workspace_id:id, step, attempts,until:now()+delay});
+      // A newer revision won the race. Re-select on the next tick, after
+      // rollback, instead of accumulating an outage penalty for normal writes.
+      const conflict = step === "rebuildTopicFacts" && diagnostic(error).code === "40001";
+      const delay = conflict ? 0 : 60_000 * 2 ** Math.min(6,attempts-1);
+      failed.set(key,{workspace_id:id, step, attempts:conflict ? 0 : attempts,until:now()+delay});
       warn("[topic-facts] refresh deferred",{
         workspace_id:id,brand_id:brand,step,attempts,retry_ms:delay,...diagnostic(error)
       });
