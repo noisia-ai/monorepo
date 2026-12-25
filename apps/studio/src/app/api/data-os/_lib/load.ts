@@ -127,8 +127,8 @@ export async function loadSignalWorkspaceModuleContext(
 }
 
 /** @deprecated Serving routes must resolve their closed module identity explicitly. */
-export function loadSignalWorkspaceContext(workspaceId: string) {
-  return loadSignalWorkspaceModuleContext(workspaceId, "brand-monitoring");
+export function loadSignalWorkspaceContext(workspaceId: string, request?: Request) {
+  return loadSignalWorkspaceModuleContext(workspaceId, "brand-monitoring", request);
 }
 
 export function loadSignalWorkspaceContextForManagement(workspaceId: string) {

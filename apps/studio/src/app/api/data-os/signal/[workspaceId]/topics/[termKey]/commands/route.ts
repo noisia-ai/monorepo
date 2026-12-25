@@ -1,3 +1,4 @@
+import { signalReaderResponse } from "@/lib/data-os/signal-reader-payload";
 import { operationResponse } from "@/lib/api/operation-view";
 import { signalTopicCommandSchemaV1 } from "@noisia/query-engine";
 import { z } from "zod";
@@ -21,7 +22,7 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
   if ("response" in loaded) return loaded.response;
   const key = new URL(request.url).searchParams.get("idempotency_key") ?? undefined;
   if (key !== undefined && (key.length < 8 || key.length > 200)) return topicResponse({ error: "topic_command_invalid" }, 422);
-  try { return topicResponse(await loadNativeTopicSelectionV1({ workspace_id: workspaceId, actor_user_id: loaded.session.appUser.id, timezone: loaded.workspace.timezone }, termKey, key)); }
+  try { return signalReaderResponse(request, loaded, await loadNativeTopicSelectionV1({ workspace_id: workspaceId, actor_user_id: loaded.session.appUser.id, timezone: loaded.workspace.timezone }, termKey, key)); }
   catch (error) { return topicError(error, "topic_selection_unavailable"); }
 }
 
@@ -39,7 +40,7 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
         const selection = { selected: input.selected, expected_selection_revision: input.expected_selection_revision,
           expected_definition_revision: input.expected_definition_revision, expected_definition_digest: input.expected_definition_digest,
           generation_id: input.generation_id, idempotency_key: input.idempotency_key };
-        return topicResponse(await selectNativeTopicSignalV1({ workspace_id: workspaceId,
+        return signalReaderResponse(request, loaded, await selectNativeTopicSignalV1({ workspace_id: workspaceId,
           actor_user_id: loaded.session.appUser.id, timezone: loaded.workspace.timezone }, termKey, selection));
       } catch (error) { return topicError(error, "topic_selection_rejected"); }
     }
@@ -58,7 +59,7 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
       return topicResponse({ error: "topic_not_found", message: "The topic is not available." }, 404);
     }
     if (command.action === "archive" || command.action === "restore") {
-      return topicResponse(await setSignalTopicLifecycleProductV1({
+      return signalReaderResponse(request, loaded, await setSignalTopicLifecycleProductV1({
         workspace: loaded.workspace, actor: loaded.session.appUser,
         idempotencyKey: command.idempotency_key, termKey,
         lifecycle: command.action === "archive" ? "archived" : "draft",

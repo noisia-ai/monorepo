@@ -16,7 +16,7 @@ export async function GET(
   context: { params: Promise<{ workspaceId: string; findingId: string }> }
 ) {
   const { workspaceId, findingId } = await context.params;
-  const loaded = await loadSignalWorkspaceContext(workspaceId);
+  const loaded = await loadSignalWorkspaceContext(workspaceId, request);
   if ("response" in loaded) return loaded.response;
   try {
     const searchParams = new URL(request.url).searchParams;
@@ -37,6 +37,7 @@ export async function GET(
     });
     if (!payload) return notAvailable("finding");
     return signalJsonResponse(request, payload, {
+      team: loaded.isInternalUser,
       etagSeed: JSON.stringify([
         cut.analysis_id,
         findingId,

@@ -80,6 +80,7 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
         );
       }
       return signalJsonResponse(request, { record, operator, filter, comparison }, {
+        team: loaded.isInternalUser,
         etagSeed: `admin:${record.subject_id}:${record.occurred_at}:${JSON.stringify(operator)}`,
         state: "fresh"
       });
@@ -124,6 +125,7 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
       filter,
       comparison
     }, {
+      team: loaded.isInternalUser,
       etagSeed: `admin:${payload.filters_hash}:${payload.page.next_cursor ?? "last"}:${operatorFilter.digest}:${JSON.stringify(operatorFacets.facets)}:${JSON.stringify(records.map((record) => record.operator_summary))}`,
       state: "fresh"
     });

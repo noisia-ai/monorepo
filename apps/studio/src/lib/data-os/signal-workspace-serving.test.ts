@@ -1629,7 +1629,7 @@ test("module routes finalize and expose governed authority only on the governed 
     const source = await readFile(resolve(routeRoot, routeName), "utf8");
     assert.match(source, /rollout_mode === "governed"/u, routeName);
     assert.match(source, /finalizeServingScope/u, routeName);
-    assert.match(source, /signalMaterializationResultResponse\([\s\S]*\{ servingScope \}/u, routeName);
+    assert.match(source, /signalMaterializationResultResponse\([\s\S]*\{ servingScope, team: loaded\.isInternalUser(?:, collected)? \}/u, routeName);
   }
 });
 

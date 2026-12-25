@@ -1729,6 +1729,7 @@
       "dataScope": {
         "eyebrow": "Datos del estudio publicado",
         "body": "Las fechas filtran la evidencia del estudio publicado de esta marca. Las conclusiones se mantienen.",
+        "classified": "Menciones clasificadas",
         "mentions": "Menciones recolectadas",
         "coverage": "Fechas publicadas",
         "open": "Abrir menciones"
@@ -1767,6 +1768,7 @@
       "layerCount": "{count, plural, one {# hallazgo} other {# hallazgos}}",
       "emptyCell": "Sin hallazgos activos",
       "moreFindings": "{count, plural, one {# hallazgo más en esta celda} other {# hallazgos más en esta celda}}",
+      "classifiedBubbleLabel": "{name}, {polarity}, {frequency, number} de {total, number} menciones clasificadas",
       "bubbleLabel": "{name}, {polarity}, {frequency, number} de {total, number} menciones recolectadas",
       "tooltipClassification": "{polarity} · {layer} · {mobility}",
       "tooltipFrequencyShort": "{frequency, plural, one {# mención sostiene este hallazgo} other {# menciones sostienen este hallazgo}}",
@@ -1967,6 +1969,7 @@
           "reading": "Las burbujas grandes representan más menciones. Cada cuadrante se ordena por volumen. La prioridad se muestra aparte."
         },
         "denominator": {
+          "classified": "Se clasificaron {count, number} menciones en el periodo. Cada burbuja indica cuántas respaldan ese hallazgo.",
           "title": "Qué significa frecuencia",
           "body": "Se recolectaron {count, number} menciones en el periodo. El tamaño de cada burbuja indica cuántas respaldan ese hallazgo.",
           "reading": "Una conversación puede sostener más de un hallazgo, por eso no debes sumar las burbujas como si fueran personas distintas."
@@ -2792,6 +2795,11 @@
         "mentions": "menciones",
         "noComparison": "Sin comparación",
         "vsPrevious": "vs. periodo anterior",
+        "classifiedHelp": {
+          "title": "Distribución de sentimiento",
+          "body": "El centro muestra las menciones clasificadas. Cada color representa un tono dentro de ese total.",
+          "reading": "Selecciona un tono para ver su número de menciones."
+        },
         "help": {
           "title": "Distribución de sentimiento",
           "body": "En el centro aparece el total de menciones recolectadas en el periodo. Cada color indica la proporción de un tono sobre ese total.",
@@ -2818,6 +2826,7 @@
         "help": {
           "title": "Balance de sentimiento en el tiempo",
           "body": "Resume la diferencia entre conversación positiva y negativa en un valor de −100 a +100. Las menciones neutrales cuentan en la base, pero no empujan el valor hacia arriba ni hacia abajo.",
+          "classifiedFormula": "Balance de sentimiento = (menciones positivas − menciones negativas) ÷ menciones clasificadas × 100",
           "formula": "Balance de sentimiento = (menciones positivas − menciones negativas) ÷ menciones recolectadas × 100",
           "reading": "Un valor positivo indica que hay más menciones positivas que negativas. Compara el balance con el volumen del periodo."
         }

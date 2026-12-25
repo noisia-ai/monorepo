@@ -1,3 +1,4 @@
+import { signalReaderResponse } from "@/lib/data-os/signal-reader-payload";
 import { previewRequested } from "@/lib/navigation/listening-preview";
 import { readsConsumerSignalV1 } from "@/lib/data-os/signal-consumer-signal-reader";
 
@@ -17,7 +18,7 @@ import {
   signalJsonResponse
 } from "@/lib/data-os/signal-workspace-serving";
 import { scheduleSignalMentionsShadowV1 } from "@/lib/data-os/signal-operational-module-shadow";
-import { loadSignalWorkspaceContextForTopics, topicResponse } from "../topics/_lib";
+import { loadSignalWorkspaceContextForTopics } from "../topics/_lib";
 import { nativeTopicsViewV1 } from "@/lib/data-os/signal-workspace-topics-native";
 import { loadNativeSignalMentionsV1, nativeMentionsErrorResponseV1 } from "@/lib/data-os/signal-workspace-mentions-native";
 
@@ -41,7 +42,7 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
         team: readsConsumerSignalV1(scoped.session.appUser, request, workspaceId),
         imported_fallback: allowImportedSignalFallbackV1(scoped.workspace) }, params);
       if (native) {
-        const response = topicResponse(native);
+        const response = signalReaderResponse(request, scoped, native);
         response.headers.set("Server-Timing", `signal-visible;dur=${Math.round(performance.now() - routeStarted)}`);
         return response;
       }
@@ -103,6 +104,7 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
         comparison,
         ...(servingScope ? { serving_scope: servingScope } : {})
       }, {
+        team: loaded.isInternalUser,
         etagSeed: `${servingScope ? signalServingScopeIdentityHashV1(servingScope) : "legacy"}:${record.subject_id}:${record.occurred_at}`,
         state: "fresh"
       });
@@ -150,6 +152,7 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
       comparison,
       ...(servingScope ? { serving_scope: servingScope } : {})
     }, {
+      team: loaded.isInternalUser,
       etagSeed: `${servingScope ? signalServingScopeIdentityHashV1(servingScope) : "legacy"}:${payload.filters_hash}:${payload.page.next_cursor ?? "last"}:${payload.records.map((record) => record.subject_id).join(",")}`,
       state: "fresh"
     });

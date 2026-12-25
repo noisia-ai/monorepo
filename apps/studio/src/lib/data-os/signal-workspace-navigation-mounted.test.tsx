@@ -627,12 +627,14 @@ test("legacy team without sources goes to the brand before configuring topics", 
   } finally { await app.close(); }
 });
 
-for (const locale of ["es-MX", "en-US"] as const) test(locale+" published report GET, accessible labels and hydration use the filtered collection",async()=>{
+for (const locale of ["es-MX", "en-US"] as const) for (const team of [true, false])
+test(locale + " published report GET, accessible labels and hydration for " + (team ? "team" : "client"), async () => {
   const {SignalV2TriggersBarriers}=await import("../../components/signal-v2/SignalV2TriggersBarriers");
   const {renderToString}=await import("react-dom/server");
   const {hydrateRoot}=await import("react-dom/client");
   const {readerMessages}=await import("../../i18n/reader-messages");
-  const messages=readerMessages(JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`,import.meta.url),"utf8")),locale);
+  const catalog = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`,import.meta.url),"utf8"));
+  const messages = team ? catalog : readerMessages(catalog, locale);
   const report={
     contract_version:"signal-triggers-barriers-v2",workspace_id:"workspace",study:{id:"triggers-barriers",title:"Example"},
     cut:{analysis_id:"analysis"},filter:base.filter,comparison:base.comparison,coverage:{date_from:"2026-09-01",date_through:"2026-09-24"},
@@ -643,7 +645,7 @@ for (const locale of ["es-MX", "en-US"] as const) test(locale+" published report
   };
   const ts=await import("typescript");
   const deps:Record<string,unknown>={
-    "@/app/api/data-os/_lib/load":{loadSignalWorkspaceContext:async()=>({workspace:{},session:{appUser:{primaryRole:"client_viewer",userType:"client"}}})},
+    "@/app/api/data-os/_lib/load":{loadSignalWorkspaceContext:async()=>({workspace:{},session:{appUser:team ? {primaryRole:"analyst",userType:"noisia_internal"} : {primaryRole:"client_viewer",userType:"client"}}})},
     "@/lib/data-os/signal-consumer-signal-reader":await import("./signal-consumer-signal-reader"),
     "@/lib/data-os/legacy-listening-reader":await import("./legacy-listening-reader"),
     "@/lib/data-os/signal-triggers-barriers-serving":{loadSignalTriggersBarriersOverviewV2:async()=>report},
@@ -667,6 +669,21 @@ for (const locale of ["es-MX", "en-US"] as const) test(locale+" published report
   try{
     await act(async()=>{root=hydrateRoot(node,tree,{onRecoverableError:e=>errors.push(e)});});
     assert.deepEqual(errors,[]);
+    await click([...node.querySelectorAll(".signal-v2-filter-anchor button")].find(button =>
+      button.textContent?.includes("Example")) ?? null);
+    const scope = node.querySelector(".signal-v2-scope-popover");
+    assert.equal(scope?.querySelector("dd")?.textContent, team ? "1,710" : "3,849");
+    assert.equal(scope?.querySelector("dt")?.textContent, locale === "es-MX"
+      ? (team ? "Menciones clasificadas" : "Menciones recolectadas")
+      : (team ? "Classified mentions" : "Collected mentions"));
+    if (team) {
+      for (const output of [html, node.innerHTML]) {
+        assert.match(output, /1,?710/);
+        assert.doesNotMatch(output, /3,?849/);
+        assert.match(output, locale === "es-MX" ? /menciones clasificadas/ : /classified mentions/);
+      }
+      return;
+    }
     for (const output of [json, html, node.innerHTML]) {
       assert.match(output,/3,?849/);
       assert.match(output,/615/);

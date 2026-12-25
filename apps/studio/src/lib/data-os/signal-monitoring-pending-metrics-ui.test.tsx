@@ -1,3 +1,4 @@
+import * as signalReader from "./signal-reader-payload";
 import {Window} from "happy-dom";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -285,7 +286,7 @@ for (const locale of ["es-MX", "en-US"]) {
       assert.equal(html.split(`Synthetic ${tone} highlight ${index}`).length - 1, 1);
     }
   });
-  test(`${locale}: the sentiment donut keeps the period total and the team retains private coverage help`, async () => {
+  test(`${locale}: the team donut uses classified mentions and retains private coverage help`, async () => {
     const source = structuredClone(fullNative);
     source.denominator = 11;
     source.series[0]!.mention_count = 11;
@@ -305,7 +306,7 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.deepEqual(entries, (locale === "es-MX" ? ["Positivo", "Neutral", "Negativo"] : ["Positive", "Neutral", "Negative"])
       .map((label, index) => ({ label, count: [2, 5, 1][index] })));
     const center = html.match(/class="signal-v2-sentiment__center"><span>[^<]*<\/span><strong>(\d+)<\/strong>/u)?.[1];
-    assert.equal(Number(center), 11);
+    assert.equal(Number(center), 8);
     assert.equal(entries.reduce((sum, entry) => sum + entry.count, 0), 8);
     assert.doesNotMatch(html, /8 de 11 menciones|8 of 11 mentions/u, "coverage is inside the closed team help");
     assert.equal(data.conversation_structure.summary.classified_sentiment, 8);
@@ -462,6 +463,7 @@ async function servedOverview(overview: typeof fullNative, role: string) {
   const ts = await import("typescript");
   const file = new URL("../../app/api/data-os/signal/[workspaceId]/topics-narratives/monitoring/route.ts", import.meta.url);
   const dependencies:Record<string,unknown> = {
+    "@/lib/data-os/signal-reader-payload": signalReader,
     "@/lib/data-os/signal-consumer-signal-reader": await import("./signal-consumer-signal-reader"),
     "@/lib/data-os/signal-imported-serving": {allowImportedSignalFallbackV1:()=>true},
     "@/lib/data-os/signal-workspace-topics-native": {loadNativeSignalTopicsPageV1:async()=>({overview})},
@@ -494,6 +496,18 @@ for (const locale of ["en-US","es-MX"]) {
   Object.assign(m.series[0]!,{analyzed_mentions:1643});
   Object.assign(partial,{evidence_visible_total:1827});
   partial.coverage.processed=1673;
+  test(locale + " team sentiment centres the classified base", async () => {
+    const data = buildNativeSignalMonitoringV1(structuredClone(base), partial);
+    const doc = new Window().document;
+    doc.body.innerHTML = await render(locale, data, true);
+    assert.equal(doc.querySelector(".signal-v2-sentiment__center strong")?.textContent, "1,710");
+  });
+  test(locale + " monthly balance follows the authorized base", async () => {
+    const { monthlySentimentBalance } = await import("../../components/signal-v2/SignalV2BrandMonitoring");
+    assert.equal(monthlySentimentBalance({ mentions: 3849, sentiment: { ...tones, classified: 1710 } }), 19.9);
+    assert.equal(monthlySentimentBalance({ mentions: 3849, sentiment: tones }), 8.8);
+    assert.equal(monthlySentimentBalance({ mentions: 3849, sentiment: { ...tones, classified: 0 } }), null);
+  });
   for (const role of ["client_viewer","client_admin","analyst"]) {
     const name=locale+" "+(role==="analyst"?"preview":role);
     test(name+" partial sentiment GET uses the collected cut without internal totals",async()=>{

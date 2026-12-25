@@ -1,3 +1,4 @@
+import { signalReaderResponse } from "@/lib/data-os/signal-reader-payload";
 import { offerExport } from "@noisia/db/conversation-exports";
 import { previewRequested } from "@/lib/navigation/listening-preview";
 import { readTopicsDashboard } from "@noisia/db/signal-topics-dashboard";
@@ -37,7 +38,7 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
         networks:query.getAll("red"),countries:query.getAll("pais"),language:query.get("idioma")??"",author:query.get("autor")??"",
         passing:query.get("paso")==="1",sort,preview:preview??undefined,detail:detail??undefined,offset:Number(query.get("offset")??0)
       });
-      return topicResponse({...dashboard, can_export:!previewRequested(request, workspaceId) &&
+      return signalReaderResponse(request, loaded, {...dashboard, can_export:!previewRequested(request, workspaceId) &&
         await offerExport(pool,{workspace_id:workspaceId,actor_id:loaded.session.appUser.id})});
     } catch (error) {
       const status=error instanceof Error && "status" in error ? Number(error.status) : 500;

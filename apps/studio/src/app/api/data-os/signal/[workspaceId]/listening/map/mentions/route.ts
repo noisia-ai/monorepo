@@ -1,3 +1,4 @@
+import { signalReaderResponse } from "@/lib/data-os/signal-reader-payload";
 import { readSignalDisplayMentionsV1 } from "@noisia/db/signal-listening-display";
 import { isSignalListeningEnabled, signalListeningAttributesV1 } from "@/lib/data-os/signal-listening-api";
 import { readsConsumerSignalV1 } from "@/lib/data-os/signal-consumer-signal-reader";
@@ -25,6 +26,6 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
   try {
     const { mentions, total, name } = await readSignalDisplayMentionsV1({ offset: Number(query.get("offset") ?? 0), database: pool, workspace_id: workspaceId, actor_user_id: loaded.session.appUser.id, topic_key: topic, level,
       period: { date_from: query.get("start"), date_to: query.get("end"), timezone: query.get("tz") ?? "UTC" }, segment, attributes });
-    return topicResponse({ mentions, total, name });
+    return signalReaderResponse(request, loaded, { mentions, total, name });
   } catch (error) { return topicError(error, "listening_mentions_unavailable"); }
 }

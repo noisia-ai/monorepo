@@ -31,6 +31,7 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
     return signalJsonResponse(request, servingScope
       ? { ...payload, serving_scope: servingScope }
       : payload, {
+      team: loaded.isInternalUser,
       etagSeed: signalModuleServingEtagSeedV1(etagSeed, servingScope),
       state: payload.materializations.some((item) => item.state === "stale") ? "stale" : "fresh"
     });

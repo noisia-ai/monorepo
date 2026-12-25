@@ -1,3 +1,4 @@
+import { signalReaderResponse } from "@/lib/data-os/signal-reader-payload";
 import { editSignalTopicConsolidationConceptV1, SignalTopicConsolidationContractError } from "@noisia/db";
 
 import { pool } from "@/lib/db";
@@ -23,7 +24,7 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
       actor_user_id: loaded.session.appUser.id, expected_revision_id: input.expected_revision_id as string,
       expected_revision_digest: input.expected_revision_digest as string, concept_key: input.concept_key as string,
       label: input.label as string, definition: input.definition as string });
-    return topicResponse(result);
+    return signalReaderResponse(request, loaded, result);
   } catch (error) {
     if (error instanceof SignalTopicConsolidationContractError) {
       const status = error.code === "topic_consolidation_forbidden" ? 403

@@ -1091,6 +1091,10 @@ export function SignalV2BrandMonitoring({
   // measures refer to the applied dates and filters.
   const collected = data.volume.current_value ?? data.conversation_structure.summary.mentions;
   const previousCollected = data.volume.previous_value ?? data.conversation_structure.previous_summary?.mentions ?? null;
+  // Only the team receives classified counts. Zero is a known, empty base.
+  const classified = data.conversation_structure.summary.classified_sentiment;
+  const sentimentBase = classified ?? collected;
+  const previousSentimentBase = data.conversation_structure.previous_summary?.classified_sentiment ?? previousCollected;
   const cut = listeningCut(collected, data.filter.date_range, questionFilters);
   const nativeTopicNames: Record<string, string> = topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1"
     ? Object.fromEntries(topicsNarrativesData.terms.map((term) => [term.term_key, localizedSignalTopic(term, locale).label])) : {};
@@ -1345,13 +1349,7 @@ export function SignalV2BrandMonitoring({
       connectNulls: false,
       lineStyle: { width: 2, color: chartSeries.primary },
       areaStyle: { color: chartSeries.primary, opacity: 0.08 },
-      data: data.conversation_structure.points.map((point) => {
-        const total = point.mentions;
-        if (!total || !sentimentTotal(point.sentiment)) return null;
-        return Math.round(
-          ((point.sentiment.positive - point.sentiment.negative) / total) * 1000
-        ) / 10;
-      })
+      data: data.conversation_structure.points.map(monthlySentimentBalance)
     }]
   }), [data.conversation_structure.points, locale, t]);
 
@@ -1900,17 +1898,17 @@ export function SignalV2BrandMonitoring({
             {(!nativePopulation || data.sentiment.buckets.length>0) && <MetricCard
               dataState={data.sentiment.state}
               eyebrow={t("cards.sentiment.eyebrow")}
-              help={metricHelp("cards.sentiment.help", nativeSourceCoverage && !nativeSentimentPending && data.conversation_structure.summary.classified_sentiment != null
+              help={metricHelp(classified != null ? "cards.sentiment.classifiedHelp" : "cards.sentiment.help", nativeSourceCoverage && !nativeSentimentPending && data.conversation_structure.summary.classified_sentiment != null
                 ? coverageText?.("sentiment", {
                   classified: formatNumber(data.conversation_structure.summary.classified_sentiment),
                   total: formatNumber(data.conversation_structure.summary.mentions)
                 }) : undefined)}
               title={t("cards.sentiment.title")}
             >
-              {collected > 0 && data.sentiment.buckets.length > 0 ? (
+              {sentimentBase > 0 && data.sentiment.buckets.length > 0 ? (
                 <SentimentDonut
-                  collected={collected}
-                  previousCollected={previousCollected}
+                  collected={sentimentBase}
+                  previousCollected={previousSentimentBase}
                   buckets={data.sentiment.buckets}
                   hasComparison={hasComparison}
                   previousBuckets={data.sentiment.previous_buckets}
@@ -1945,7 +1943,7 @@ export function SignalV2BrandMonitoring({
             eyebrow={t("cards.sentimentTrend.eyebrow")}
             help={{
               ...translatedHelp(t, "cards.sentimentTrend.help"),
-              formula: t("cards.sentimentTrend.help.formula")
+              formula: t(classified != null ? "cards.sentimentTrend.help.classifiedFormula" : "cards.sentimentTrend.help.formula")
             }}
             title={t("cards.sentimentTrend.title")}
           >
@@ -2753,12 +2751,21 @@ function EmptyMetric({ message }: { message: string }) {
   );
 }
 
+export function monthlySentimentBalance(point: {
+  mentions: number;
+  sentiment: { positive: number; negative: number; neutral: number; classified?: number };
+}) {
+  const total = point.sentiment.classified ?? point.mentions;
+  if (!total || !sentimentTotal(point.sentiment)) return null;
+  return Math.round(((point.sentiment.positive - point.sentiment.negative) / total) * 1000) / 10;
+}
+
 function sentimentTotal({ positive, neutral, negative }: { positive: number; neutral: number; negative: number }) {
   return positive + neutral + negative;
 }
 
 export function SentimentDonut({
-  collected, previousCollected,
+  collected: total, previousCollected: previousTotal,
   buckets,
   hasComparison,
   previousBuckets
@@ -2797,19 +2804,19 @@ export function SentimentDonut({
   const labelled = items.reduce((sum, item) => sum + item.count, 0);
   const activeKey = hoveredKey ?? selectedKey;
   const activeItem = items.find((item) => item.key === activeKey);
-  const activeValue = activeItem?.count ?? collected;
-  const activeDelta = activeItem ? activeItem.delta : previousCollected == null ? null : comparisonDelta(collected, previousCollected);
+  const activeValue = activeItem?.count ?? total;
+  const activeDelta = activeItem ? activeItem.delta : previousTotal == null ? null : comparisonDelta(total, previousTotal);
   const activeLabel = activeItem?.label ?? t("cards.sentiment.total");
   const option = useMemo<EChartsCoreOption>(() => ({
     color: items.map((item) => item.color),
     tooltip: {
 
       trigger: "item",
-      formatter: (params: unknown) => sentimentTooltip(params, items, collected, hasComparison, t)
+      formatter: (params: unknown) => sentimentTooltip(params, items, total, hasComparison, t)
     },
     series: [{
       type: "pie",
-      ...sentimentArc(labelled, collected),
+      ...sentimentArc(labelled, total),
       radius: ["62%", "83%"],
       center: ["50%", "50%"],
       selectedMode: "single",
@@ -2829,7 +2836,7 @@ export function SentimentDonut({
         }
       }))
     }]
-  }), [activeKey, hasComparison, items, selectedKey, t, collected, labelled]);
+  }), [activeKey, hasComparison, items, selectedKey, t, total, labelled]);
   // UiChart replaces its ECharts option on a new plot. Keep the pie painted across unrelated renders.
   const plot = useMemo(() => ({ kind: "configured" as const, option }), [option]);
   const resolveKey = (name: string) => items.find((item) => item.label === name)?.key ?? null;

@@ -1,3 +1,4 @@
+import { signalReaderResponse } from "@/lib/data-os/signal-reader-payload";
 import {readsConsumerSignalV1} from "@/lib/data-os/signal-consumer-signal-reader";
 import {loadWorkspaceMonitoringInsightsV1,requestWorkspaceMonitoringInsightsV1,MonitoringInsightsError} from '@noisia/db';
 import {pool} from '@/lib/db';
@@ -11,7 +12,7 @@ export async function GET(request:Request,context:Context){
  if('response' in loaded)return loaded.response;
  try{const view=await loadWorkspaceMonitoringInsightsV1({database:pool,workspace_id:loaded.workspace.id,
   actor_user_id:loaded.session.appUser.id,...monitoringInsightContextV1(request)});
-  return Response.json(monthlyInsightsForReader(view,readsConsumerSignalV1(loaded.session.appUser,request,loaded.workspace.id)),{headers:monitoringInsightHeadersV1});}
+  return signalReaderResponse(request, loaded, monthlyInsightsForReader(view,readsConsumerSignalV1(loaded.session.appUser,request,loaded.workspace.id)));}
  catch(error){return monitoringInsightErrorV1(error);}
 }
 export async function POST(request:Request,context:Context){

@@ -1,3 +1,4 @@
+import { signalReaderResponse } from "@/lib/data-os/signal-reader-payload";
 import { z } from "zod";
 import { pool } from "@/lib/db";
 import { isSignalListeningEnabled, readsWholeListeningSetup } from "@/lib/data-os/signal-listening-api";
@@ -45,7 +46,7 @@ export async function POST(req: Request, context: { params: Promise<{ workspaceI
       link,
       studyId,
     );
-    return Response.json({ items }, { headers: { "Cache-Control": "private, no-store" } });
+    return signalReaderResponse(req, loaded, { items });
   } catch {
     return unavailable();
   }

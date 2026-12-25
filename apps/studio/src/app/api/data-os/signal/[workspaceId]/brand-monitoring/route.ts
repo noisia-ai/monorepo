@@ -71,6 +71,7 @@ export async function GET(
         }
       : payload;
     const response = signalJsonResponse(request, responsePayload, {
+      team,
       etagSeed: JSON.stringify([
         servingScope ? signalServingScopeIdentityHashV1(servingScope) : null,
         evidenceServingScope

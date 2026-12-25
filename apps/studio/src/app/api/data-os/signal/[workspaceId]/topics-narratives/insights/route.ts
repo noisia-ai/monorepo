@@ -105,6 +105,7 @@ export async function GET(
       ...view,
       serving_scope: servingScope
     }, {
+      team: loaded.isInternalUser,
       etagSeed: signalModuleServingEtagSeedV1(etagSeed, servingScope),
       state: payload.state
     });
