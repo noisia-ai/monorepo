@@ -58,14 +58,14 @@ CREATE TABLE IF NOT EXISTS public.signal_embedding_gaps (
   FOREIGN KEY(workspace_id,run_id) REFERENCES public.signal_workspace_embedding_runs(workspace_id,id)
 );
 ALTER TABLE public.signal_embedding_gaps ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.signal_embedding_gaps FROM PUBLIC;
+REVOKE ALL ON TABLE public.signal_embedding_gaps FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.invalidate_signal_corpus_preparation_inputs_v1() FROM PUBLIC;
 DO $acl$
 DECLARE r text;
 BEGIN
   FOREACH r IN ARRAY ARRAY['anon','authenticated'] LOOP
     IF EXISTS (SELECT FROM pg_roles WHERE rolname=r) THEN
-      EXECUTE format('REVOKE ALL ON public.signal_embedding_gaps FROM %I',r);
+      EXECUTE format('REVOKE ALL ON TABLE public.signal_embedding_gaps FROM %I',r);
       EXECUTE format('REVOKE ALL ON FUNCTION public.invalidate_signal_corpus_preparation_inputs_v1() FROM %I',r);
     END IF;
   END LOOP;
