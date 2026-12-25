@@ -143,6 +143,13 @@ test("A15 | visibility from the new import to the authorized dashboard",{
           '${profile.config_digest}' config_digest,NULL::uuid actor_user_id,NULL::text error_code,now() created_at,0::bigint hard_cap_micro_usd,
           '{"eligible_roots":${n},"completed_roots":${n},"total_chunk_references":${n},"total_asset_chunks":1,
             "processed_chunk_references":${n},"processed_asset_chunks":1}'::jsonb counts;`);
+      // Rebind the deployed projection to these isolated tables. This
+      // includes the real ancestor join and display correction selection.
+      await q("CREATE TEMP TABLE signal_manifest_display(LIKE public.signal_manifest_display INCLUDING ALL)");
+      await q("SET LOCAL search_path=pg_catalog");
+      const definition=(await q("SELECT pg_get_viewdef('public.signal_corpus_manifest_v1'::regclass,false) sql")).rows[0].sql;
+      await q("SET LOCAL search_path=pg_temp,public,extensions");
+      await q("CREATE TEMP VIEW signal_corpus_manifest_v1 AS "+definition.replaceAll("public.","pg_temp."));
       await q("INSERT INTO signal_listening_configurations VALUES($1,$2,$3)",[parent,w,configuration]);
       async function load(id:string,offset:number,size:number){
         await q(`INSERT INTO import_batches(id,workspace_id,data_source_id,status,record_count,included_count,excluded_count,
@@ -289,7 +296,7 @@ test("A15 | visibility from the new import to the authorized dashboard",{
       const control=randomUUID(),cold=performance.now();
       assert.equal(await snapshot(control),n+100);
       console.log("A15 full preparation",n,Math.round(performance.now()-cold));
-      const diff=await q(`WITH a AS (SELECT * FROM signal_corpus_preparation_items WHERE run_id=$1),
+      const diff=await q(`WITH a AS (SELECT * FROM signal_corpus_manifest_v1 WHERE run_id=$1),
           b AS (SELECT * FROM signal_corpus_preparation_items WHERE run_id=$2)
         SELECT FROM a FULL JOIN b USING(root_id) WHERE
           (a.workspace_id,a.asset_sha256,a.chunk_policy_version,a.disposition,a.root_metadata,a.provenance,a.semantic_eligible,a.fingerprint)
@@ -297,6 +304,8 @@ test("A15 | visibility from the new import to the authorized dashboard",{
           (b.workspace_id,b.asset_sha256,b.chunk_policy_version,b.disposition,b.root_metadata,b.provenance,b.semantic_eligible,b.fingerprint)
         LIMIT 1`,[prep,control]);
       assert.equal(diff.rowCount,0);
+      const prior=await q("SELECT count(*)::int n FROM signal_corpus_manifest_v1 WHERE run_id=$1 AND root_metadata->>'country'='ES'",[previous]);
+      assert.equal(prior.rows[0].n,0,"edits must not rewrite the previous manifest");
       const written=await q(`SELECT count(*)::int n FROM pg_temp.signal_corpus_preparation_items
         WHERE run_id=$1`,[prep]);
       console.log("A15 physical manifest",n,written.rows[0].n);

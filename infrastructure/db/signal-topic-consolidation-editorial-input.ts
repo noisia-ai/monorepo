@@ -65,7 +65,7 @@ async function readEvidence(client: PoolClient, scope: Scope, sourceExecution: s
         asset.full_text AS root_text,item.asset_sha256
       FROM requested ref
       JOIN signal_topic_catalog_executions execution ON execution.id=$3::uuid AND execution.workspace_id=$1::uuid
-      JOIN signal_corpus_preparation_items item ON item.run_id=execution.preparation_run_id
+      JOIN signal_corpus_manifest_v1 item ON item.run_id=execution.preparation_run_id
         AND item.workspace_id=execution.workspace_id AND item.root_id=ref.root_id AND item.disposition='eligible'
       JOIN signal_corpus_text_assets asset ON asset.workspace_id=item.workspace_id
         AND asset.text_sha256=item.asset_sha256 AND asset.chunk_policy_version=item.chunk_policy_version

@@ -46,6 +46,7 @@ test("A15 | a proved append scores the same 100 roots without comparing whole ma
         CREATE TEMP TABLE signal_corpus_preparation_items AS SELECT '${w}'::uuid workspace_id,'${prep}'::uuid run_id,md5(i::text)::uuid root_id,
           'eligible' disposition,'sha256:'||repeat(md5(i::text),2) fingerprint,'one' asset_sha256,'policy' chunk_policy_version,i
           FROM generate_series(1,${n+100}) i;
+      CREATE TEMP VIEW signal_corpus_manifest_v1 AS SELECT * FROM signal_corpus_preparation_items;
         CREATE UNIQUE INDEX ON signal_corpus_preparation_items(run_id,root_id);
         INSERT INTO signal_mass_labeling_items SELECT workspace_id,'${parent}',root_id,i,fingerprint,fingerprint,0,fingerprint,'synthetic','[1]'
           FROM signal_corpus_preparation_items WHERE i<=${n};

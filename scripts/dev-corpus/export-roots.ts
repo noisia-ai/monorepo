@@ -17,7 +17,7 @@ await main(async()=>{
       for(;;){
         const {rows}: {rows: Array<{root_id:string;asset_sha256:string;[key:string]:unknown}>}=await pool.query(`SELECT item.root_id::text,asset.full_text AS text,item.asset_sha256,mention.title,mention.platform,
           mention.content_type,author.display_name AS author,mention.language,mention.published_at,mention.provider_record_id
-          FROM signal_corpus_preparation_items item JOIN signal_corpus_text_assets asset ON asset.workspace_id=item.workspace_id
+          FROM signal_corpus_manifest_v1 item JOIN signal_corpus_text_assets asset ON asset.workspace_id=item.workspace_id
             AND asset.text_sha256=item.asset_sha256 AND asset.chunk_policy_version=item.chunk_policy_version
           JOIN mentions mention ON mention.id=item.root_id LEFT JOIN authors author ON author.id=mention.author_id
           WHERE item.workspace_id=$1 AND item.run_id=$2 AND item.disposition='eligible'

@@ -25,7 +25,7 @@ export async function provedAppend(client:Pick<PoolClient,"query">,workspace:str
     JOIN mentions m ON m.workspace_id=path.workspace_id AND m.id=path.mention_id
     WHERE path.workspace_id=$1 AND path.import_batch_id=ANY($4::uuid[])
   ) SELECT i.root_id FROM incoming n
-    JOIN signal_corpus_preparation_items i ON i.workspace_id=$1 AND i.run_id=$3 AND i.root_id=n.root_id AND i.disposition='eligible'
+    JOIN signal_corpus_manifest_v1 i ON i.workspace_id=$1 AND i.run_id=$3 AND i.root_id=n.root_id AND i.disposition='eligible'
     WHERE NOT EXISTS(SELECT FROM signal_mass_labeling_items old WHERE old.workspace_id=$1 AND old.map_id=$2 AND old.root_id=n.root_id)
     LIMIT 4097`,[workspace,parent,prepared,proof.imports])).rows.map(r=>r.root_id);
   if(roots.length!==proof.added)return;

@@ -93,7 +93,7 @@ export async function inspectFacetContextChangeV1(
 }
 /** Caller holds the workspace labeling lock; CE transition and run commit together. */
 /** How many mentions a full change of context reaches in the workspace $1: the eligible ones of its current preparation. */
-export const SIGNAL_FACET_CONTEXT_FULL_COUNT_SQL_V1 = `SELECT count(*)::int roots FROM signal_corpus_preparation_items item
+export const SIGNAL_FACET_CONTEXT_FULL_COUNT_SQL_V1 = `SELECT count(*)::int roots FROM signal_corpus_manifest_v1 item
   WHERE item.workspace_id=$1 AND item.disposition='eligible' AND item.run_id=(
     SELECT run.id FROM signal_corpus_preparation_input_state state JOIN signal_corpus_preparation_runs run
       ON run.workspace_id=state.workspace_id AND run.input_revision=state.input_revision AND run.status='completed'

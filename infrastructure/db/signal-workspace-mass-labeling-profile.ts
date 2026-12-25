@@ -48,7 +48,7 @@ export async function loadSignalWorkspaceMassLabelingGuidesV1(args: {
       -- Roots can share an immutable text asset. Expand and decode it once,
       -- before any 1024-dimensional vectors enter a sort or materialized CTE.
       SELECT DISTINCT item.asset_sha256,item.chunk_policy_version
-      FROM embedded JOIN signal_corpus_preparation_items item ON item.run_id=embedded.preparation_run_id
+      FROM embedded JOIN signal_corpus_manifest_v1 item ON item.run_id=embedded.preparation_run_id
         AND item.workspace_id=$1::uuid AND item.disposition='eligible'
     ), asset_offsets AS NOT MATERIALIZED (
       -- Each supplementary code point adds one extra UTF-16 unit. Compute

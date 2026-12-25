@@ -196,7 +196,7 @@ async function chunkRows(client:PoolClient,run:Run):Promise<ChunkRow[]>{
  if(run.sparse)return (await client.query<ChunkRow>(embeddingGapPage,[run.id,run.cursor_asset_sha256,
    run.cursor_chunk_index,run.workspace_id,run.profile.chunk_policy_version,run.profile.config_digest,run.preparation_run_id])).rows;
  return (await client.query<ChunkRow>(`WITH assets AS (
-  SELECT asset_sha256,count(*)::text root_count FROM signal_corpus_preparation_items
+  SELECT asset_sha256,count(*)::text root_count FROM signal_corpus_manifest_v1
   WHERE run_id=$1::uuid AND disposition='eligible' AND ($2::text IS NULL OR asset_sha256>=$2)
   GROUP BY asset_sha256 ORDER BY asset_sha256 LIMIT 129
  ) SELECT item.asset_sha256,(chunk.ordinality-1)::int chunk_index,chunk.value->>'sha256' chunk_sha256,
@@ -493,7 +493,7 @@ export async function finishSignalWorkspaceEmbeddingsV1(args:{database:SignalWor
    // Cached entries are immutable, each gap was revalidated under the
    // lease, and both physical and reference totals have reconciled above.
    const missing=run.sparse ? (await chunkRows(client,run)).length>0 : (await client.query<{missing:boolean}>(`SELECT EXISTS(SELECT 1 FROM
-   (SELECT DISTINCT asset_sha256 FROM signal_corpus_preparation_items WHERE run_id=$1::uuid AND disposition='eligible') item
+   (SELECT DISTINCT asset_sha256 FROM signal_corpus_manifest_v1 WHERE run_id=$1::uuid AND disposition='eligible') item
    JOIN signal_corpus_text_assets asset ON asset.workspace_id=$2::uuid AND asset.text_sha256=item.asset_sha256 AND asset.chunk_policy_version=$3
    CROSS JOIN LATERAL jsonb_array_elements(asset.chunks->'chunks') chunk
    LEFT JOIN signal_workspace_chunk_embeddings cache ON cache.workspace_id=$2::uuid AND cache.config_digest=$4 AND cache.chunk_sha256=chunk->>'sha256'

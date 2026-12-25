@@ -36,7 +36,7 @@ export const embeddingGapPage = `WITH page AS MATERIALIZED (
   CROSS JOIN LATERAL (SELECT t.chunks->'chunks'->g.chunk_index chunk) c
   LEFT JOIN signal_workspace_chunk_embeddings cache ON cache.workspace_id=g.workspace_id
     AND cache.config_digest=$6 AND cache.chunk_sha256=c.chunk->>'sha256'
-  WHERE EXISTS (SELECT 1 FROM signal_corpus_preparation_items i WHERE i.run_id=$7 AND i.workspace_id=g.workspace_id
+  WHERE EXISTS (SELECT 1 FROM signal_corpus_manifest_v1 i WHERE i.run_id=$7 AND i.workspace_id=g.workspace_id
     AND i.disposition='eligible' AND i.asset_sha256=g.asset_sha256)
   ORDER BY g.asset_sha256,g.chunk_index`;
 

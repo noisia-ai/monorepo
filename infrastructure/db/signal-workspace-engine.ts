@@ -729,7 +729,7 @@ export async function beginSignalWorkspaceEngineV1(args:{database:SignalWorkspac
     // Native full runs already validated the complete embedding receipt. The
     // leased export checks every cache entry, digest and exact count before fit.
     // Discovery and incremental admissions retain their subset checks.
-    const missing=productEnabled?0:natural((await client.query<{missing:string}>(`SELECT count(*)::text missing FROM signal_corpus_preparation_items item
+    const missing=productEnabled?0:natural((await client.query<{missing:string}>(`SELECT count(*)::text missing FROM signal_corpus_manifest_v1 item
       JOIN signal_corpus_text_assets asset ON asset.workspace_id=item.workspace_id AND asset.text_sha256=item.asset_sha256 AND asset.chunk_policy_version=item.chunk_policy_version
       CROSS JOIN LATERAL jsonb_array_elements(asset.chunks->'chunks') chunk
       LEFT JOIN signal_workspace_chunk_embeddings cache ON cache.workspace_id=item.workspace_id AND cache.config_digest=$3 AND cache.chunk_sha256=chunk->>'sha256'
@@ -746,8 +746,8 @@ export async function beginSignalWorkspaceEngineV1(args:{database:SignalWorkspac
        AND prior.embedding_config_digest=$2 AND prior.input_snapshot->>'context_digest'=$3
        AND prior.result_summary->>'model_version_id' IS NOT NULL
        AND (prior.policy_valid_until IS NULL OR prior.policy_valid_until>clock_timestamp())
-       AND NOT EXISTS(SELECT 1 FROM signal_corpus_preparation_items old
-        LEFT JOIN signal_corpus_preparation_items current ON current.run_id=$4::uuid AND current.workspace_id=old.workspace_id
+       AND NOT EXISTS(SELECT 1 FROM signal_corpus_manifest_v1 old
+        LEFT JOIN signal_corpus_manifest_v1 current ON current.run_id=$4::uuid AND current.workspace_id=old.workspace_id
          AND current.root_id=old.root_id AND current.disposition='eligible' AND current.fingerprint=old.fingerprint
         WHERE old.run_id=prior.preparation_run_id AND old.workspace_id=prior.workspace_id AND old.disposition='eligible' AND current.root_id IS NULL)
       ORDER BY prior.completed_at DESC,prior.id DESC LIMIT 1`,[args.workspace_id,embedded.profile.config_digest,input.context_digest,embedded.preparation_run_id])).rows[0]?.id??null:args.parent_execution_id;
@@ -825,7 +825,7 @@ export async function readSignalWorkspaceEngineChunksV1(args:{database:SignalWor
   const limit=args.limit===5000?5000:limitOf(args.limit);if(args.after&&(!Number.isSafeInteger(args.after.chunk_index)||args.after.chunk_index<0))return fail('workspace_engine_cursor_invalid',422);
   return transaction(args.database,async client=>{const run=await requireLease(client,args.lease);const snapshot=run.input_snapshot;
     const rows=(await client.query<Omit<SignalWorkspaceEngineChunkV1,'vector'>&{vector:string|null}>(`WITH roots AS MATERIALIZED (
-      SELECT item.root_id,item.fingerprint,item.asset_sha256,item.chunk_policy_version FROM signal_corpus_preparation_items item
+      SELECT item.root_id,item.fingerprint,item.asset_sha256,item.chunk_policy_version FROM signal_corpus_manifest_v1 item
       WHERE item.run_id=$1::uuid AND item.workspace_id=$2::uuid AND item.disposition='eligible'
        AND ($7::uuid[] IS NULL OR (item.root_id=ANY($7::uuid[]) AND EXISTS(
          SELECT 1 FROM signal_mention_facets_current_v1 facet WHERE facet.workspace_id=item.workspace_id
@@ -1460,8 +1460,8 @@ export async function readSignalWorkspaceEngineParentArtifactsV1(args:{database:
     const allowed=(await client.query<{valid:boolean}>(`SELECT parent.status='ready' AND parent.embedding_config_digest=$4
       AND parent.input_snapshot->>'context_digest'=$5
       AND (parent.policy_valid_until IS NULL OR parent.policy_valid_until>clock_timestamp())
-      AND NOT EXISTS(SELECT 1 FROM signal_corpus_preparation_items prior
-        LEFT JOIN signal_corpus_preparation_items current ON current.run_id=$3::uuid AND current.workspace_id=prior.workspace_id
+      AND NOT EXISTS(SELECT 1 FROM signal_corpus_manifest_v1 prior
+        LEFT JOIN signal_corpus_manifest_v1 current ON current.run_id=$3::uuid AND current.workspace_id=prior.workspace_id
          AND current.root_id=prior.root_id AND current.disposition='eligible' AND current.fingerprint=prior.fingerprint
         WHERE prior.run_id=parent.preparation_run_id AND prior.workspace_id=parent.workspace_id
          AND prior.disposition='eligible' AND current.root_id IS NULL) valid

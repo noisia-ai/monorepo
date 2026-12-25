@@ -28,6 +28,7 @@ test("P3 | copy versus private family pages, cold statistics and crash recovery"
       (LIKE public.signal_mass_labeling_${name} INCLUDING ALL) WITH (autovacuum_enabled=false)`);
     await q(`CREATE TABLE signal_mass_labeling_maps(workspace_id uuid,id uuid PRIMARY KEY,root_count int,extends_map_id uuid,preparation_run_id uuid);
       CREATE TABLE signal_corpus_preparation_items(workspace_id uuid,run_id uuid,root_id uuid PRIMARY KEY,disposition text,fingerprint text);
+      CREATE VIEW signal_corpus_manifest_v1 AS SELECT * FROM signal_corpus_preparation_items;
       INSERT INTO signal_mass_labeling_maps VALUES('${workspace}','${parent}',100000,null,null)`);
     const ddl=await readFile(new URL("./0404_signal_family_pages.sql",import.meta.url),"utf8");
     await q(ddl.slice(ddl.indexOf("CREATE VIEW"),ddl.indexOf("REVOKE ALL ON FUNCTION"))

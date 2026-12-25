@@ -28,7 +28,7 @@ export async function loadSignalDiscoveryPopulationV1(args: {
     WITH relevant AS MATERIALIZED (
       SELECT item.root_id,jsonb_array_length(asset.chunks->'chunks') chunk_count,
         (facet.published_at AT TIME ZONE 'UTC')::date AS stratum_day,COALESCE(facet.platform,'') platform
-      FROM signal_corpus_preparation_items item
+      FROM signal_corpus_manifest_v1 item
       JOIN signal_corpus_text_assets asset ON asset.workspace_id=item.workspace_id
         AND asset.text_sha256=item.asset_sha256 AND asset.chunk_policy_version=item.chunk_policy_version
       JOIN signal_mention_facets_current_v1 facet ON facet.workspace_id=item.workspace_id

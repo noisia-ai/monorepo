@@ -91,7 +91,7 @@ export async function latestMassLabelingFamilyMapIdV1(client: Client, args: { wo
 }
 /** What the corpus holds today ($2, its preparation) against what a map holds ($3): kept as they are, changed, gone, new. */
 const COUNTS = `WITH now AS (
-    SELECT root_id,fingerprint FROM signal_corpus_preparation_items WHERE workspace_id=$1 AND run_id=$2 AND disposition='eligible'),
+    SELECT root_id,fingerprint FROM signal_corpus_manifest_v1 WHERE workspace_id=$1 AND run_id=$2 AND disposition='eligible'),
   old AS (SELECT root_id,root_fingerprint FROM signal_mass_labeling_items WHERE workspace_id=$1 AND map_id=$3)
   SELECT (count(*) FILTER (WHERE old.root_id IS NOT NULL AND now.root_id IS NOT NULL AND now.fingerprint=old.root_fingerprint))::int copied,
     (count(*) FILTER (WHERE old.root_id IS NOT NULL AND now.root_id IS NOT NULL AND now.fingerprint<>old.root_fingerprint))::int changed,
@@ -100,7 +100,7 @@ const COUNTS = `WITH now AS (
 /** What the mentions that are kept bring with them from that map: results that did not end in an error, and answers about an interest. */
 const CARRY = `WITH kept AS (
     SELECT old.root_id FROM signal_mass_labeling_items old
-    JOIN signal_corpus_preparation_items now ON now.workspace_id=old.workspace_id AND now.run_id=$2 AND now.root_id=old.root_id
+    JOIN signal_corpus_manifest_v1 now ON now.workspace_id=old.workspace_id AND now.run_id=$2 AND now.root_id=old.root_id
       AND now.disposition='eligible' AND now.fingerprint=old.root_fingerprint
     WHERE old.workspace_id=$1 AND old.map_id=$3)
   SELECT (SELECT count(*) FROM kept JOIN signal_mass_labeling_results result ON result.map_id=$3 AND result.root_id=kept.root_id
@@ -257,7 +257,7 @@ export async function extendMassLabelingMapV1(args: { target_revision?:string; d
         SELECT item.root_id,item.fingerprint,asset.full_text,(chunk.ordinality-1)::int chunk_index,
           chunk.value->>'sha256' chunk_sha256,(chunk.value->>'start')::int start_offset,(chunk.value->>'end')::int end_offset,
           cache.embedding
-        FROM signal_corpus_preparation_items item
+        FROM signal_corpus_manifest_v1 item
         JOIN signal_corpus_text_assets asset ON asset.workspace_id=item.workspace_id AND asset.text_sha256=item.asset_sha256
           AND asset.chunk_policy_version=item.chunk_policy_version
         CROSS JOIN LATERAL jsonb_array_elements(asset.chunks->'chunks') WITH ORDINALITY chunk
@@ -272,7 +272,7 @@ export async function extendMassLabelingMapV1(args: { target_revision?:string; d
       // Every chunk of every one of them has its vector, or the map is not extended: a mention without one would be
       // left out without anybody knowing.
       const expected = (await client.query<{ chunks: number }>(`SELECT COALESCE(sum(jsonb_array_length(asset.chunks->'chunks')),0)::int chunks
-        FROM signal_corpus_preparation_items item
+        FROM signal_corpus_manifest_v1 item
         JOIN signal_corpus_text_assets asset ON asset.workspace_id=item.workspace_id AND asset.text_sha256=item.asset_sha256
           AND asset.chunk_policy_version=item.chunk_policy_version
         WHERE item.workspace_id=$1 AND item.run_id=$2 AND item.disposition='eligible'
@@ -399,7 +399,7 @@ export async function stageFamilyPageV1(client: Client, input: FamilyPageV1) {
       WHERE workspace_id=$1 AND id=$2 AND root_count>$5
     ), kept AS (
       SELECT i.ordinal,i.root_id,CASE WHEN r.root_id IS NULL THEN $4::uuid ELSE i.source_id END source_id FROM signal_family_items_v1 i
-      JOIN signal_corpus_preparation_items a ON a.workspace_id=i.workspace_id AND a.run_id=$3
+      JOIN signal_corpus_manifest_v1 a ON a.workspace_id=i.workspace_id AND a.run_id=$3
         AND a.root_id=i.root_id AND a.disposition='eligible' AND a.fingerprint=i.root_fingerprint
       LEFT JOIN signal_mass_labeling_results r ON r.workspace_id=i.workspace_id AND r.map_id=i.source_id
         AND r.root_id=i.root_id AND r.status<>'error'
@@ -480,7 +480,7 @@ function copyStatements(inherited:boolean){
   items: `INSERT INTO signal_mass_labeling_items(${ITEM_COLUMNS})
         SELECT old.workspace_id,$3,old.root_id,$6::int+$7::int+(row_number() OVER (ORDER BY old.ordinal))::int,old.input_digest,old.root_fingerprint,old.chunk_index,old.chunk_sha256,old.text,old.candidates
         FROM signal_mass_labeling_items old
-        JOIN signal_corpus_preparation_items now ON now.workspace_id=old.workspace_id AND now.run_id=$4 AND now.root_id=old.root_id
+        JOIN signal_corpus_manifest_v1 now ON now.workspace_id=old.workspace_id AND now.run_id=$4 AND now.root_id=old.root_id
           AND now.disposition='eligible' AND now.fingerprint=old.root_fingerprint
         WHERE old.workspace_id=$1 AND old.map_id=$2 AND old.ordinal>$5 AND old.ordinal<=$5+$8::int`,
   results: `INSERT INTO signal_mass_labeling_results(workspace_id,map_id,root_id,run_id,call_id,status,probabilities,error_code,created_at${column})

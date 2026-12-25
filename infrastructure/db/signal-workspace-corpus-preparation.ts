@@ -391,11 +391,6 @@ export async function snapshotSignalWorkspaceCorpusPreparationV1(args:{database:
     await client.query("SET LOCAL TIME ZONE 'UTC'");
     // Every workspace has a revision row before its first input. Its lock keeps
     // writers' commits outside this capture; no mention rows are locked here.
-    const readiness=await loadSignalWorkspaceCorpusReadinessStoreV1({queryable:client,workspace_id:run.workspace_id});
-    if(readiness.accepted_files===0)return fail("corpus_preparation_import_required",422);
-    if(readiness.reconciliation_errors.some(code=>code!=="included_root_text_missing"&&code!=="canonical_inclusion_pending")) {
-      return fail("corpus_preparation_source_incomplete",422);
-    }
     await client.query(`CREATE TEMP TABLE corpus_preparation_snapshot_sources ON COMMIT DROP AS
       WITH accepted AS (SELECT * FROM import_batches WHERE workspace_id=$1::uuid AND status='completed')
       SELECT batch.id import_batch_id,batch.data_source_id,
@@ -431,7 +426,13 @@ export async function snapshotSignalWorkspaceCorpusPreparationV1(args:{database:
     const chunkLimit=await readSignalWorkspaceCorpusChunkLimitV1(client,run.workspace_id,true);
     const previous=(await client.query<{id:string}>(`SELECT id FROM signal_corpus_preparation_runs WHERE workspace_id=$1::uuid
       AND status='completed' ORDER BY completed_at DESC,id DESC LIMIT 1`,[run.workspace_id])).rows[0]?.id??null;
-    const append=await preparationAppend(client,run.workspace_id,run.id,previous,chunkLimit,readiness.projection.linked_roots);
+    const append=await preparationAppend(client,run.workspace_id,run.id,previous,chunkLimit);
+    const readiness=await loadSignalWorkspaceCorpusReadinessStoreV1({queryable:client,workspace_id:run.workspace_id,appended_batches:append?.batches});
+    if(readiness.accepted_files===0)return fail("corpus_preparation_import_required",422);
+    if(readiness.reconciliation_errors.some(code=>code!=="included_root_text_missing"&&code!=="canonical_inclusion_pending")) {
+      return fail("corpus_preparation_source_incomplete",422);
+    }
+
     await client.query(`CREATE TEMP TABLE corpus_preparation_snapshot_roots ON COMMIT DROP AS
       WITH paths AS (
         SELECT origin.canonical_mention_id root_id,membership.import_batch_id,membership.data_source_id,
@@ -454,7 +455,8 @@ export async function snapshotSignalWorkspaceCorpusPreparationV1(args:{database:
             jsonb_build_object('id',id,'scope',scope,'entity_type',entity_type,'entity_id',entity_id,
               'policy_version',policy_version,'model_version',model_version)
           FROM signal_mention_attributions WHERE workspace_id=$1::uuid AND attribution_basis='mention_semantic'
-            AND is_current=true AND review_status='approved' AND eligibility_status='eligible') evidence
+            AND is_current=true AND review_status='approved' AND eligibility_status='eligible'
+            ${append?"AND import_batch_id=ANY($3::uuid[])":""}) evidence
         GROUP BY root_id,import_batch_id,data_source_id HAVING bool_or(has_path)
       ), roots AS (
         SELECT root_id,bool_or(authorized) authorized,bool_or(authorized AND jsonb_array_length(assertions)>0) semantic_eligible,
@@ -491,28 +493,18 @@ export async function snapshotSignalWorkspaceCorpusPreparationV1(args:{database:
           AND old.root_metadata-'language'-'country'=r.root_metadata-'language'-'country' THEN old.fingerprint
         ELSE 'sha256:'||encode(sha256(convert_to(jsonb_build_object('root',r.root_metadata-'language'-'country','provenance',r.provenance,
           'asset',r.asset_sha256,'disposition',r.disposition,'semantic',r.semantic_eligible)::text,'UTF8')),'hex') END
-      FROM corpus_preparation_snapshot_roots r LEFT JOIN signal_corpus_preparation_items old
+      FROM corpus_preparation_snapshot_roots r LEFT JOIN signal_corpus_manifest_v1 old
         ON old.workspace_id=$1 AND old.run_id=$4 AND old.root_id=r.root_id`,[run.workspace_id,run.id,SIGNAL_CORPUS_CHUNK_POLICY_V1,previous]);
-    if(append){
-      // 0411 closes the append interval for every change to text, scope,
-      // provenance or inclusion. Only display metadata can move on a
-      // surviving root. Overlay the changed fields without rehashing it.
-      const copied=await client.query(`WITH edited AS MATERIALIZED (
-          SELECT id,jsonb_build_object('language',language,'country',country) fields FROM mentions
-          WHERE workspace_id=$1 AND id=ANY($4::uuid[])
-        ) INSERT INTO signal_corpus_preparation_items(workspace_id,run_id,root_id,asset_sha256,
-          chunk_policy_version,disposition,root_metadata,provenance,semantic_eligible,fingerprint)
-        SELECT i.workspace_id,$2,i.root_id,i.asset_sha256,i.chunk_policy_version,i.disposition,
-          CASE WHEN e.id IS NULL THEN i.root_metadata ELSE i.root_metadata||e.fields END,
-          i.provenance,i.semantic_eligible,i.fingerprint
-        FROM signal_corpus_preparation_items i LEFT JOIN edited e ON e.id=i.root_id
-        WHERE i.workspace_id=$1 AND i.run_id=$3`,[run.workspace_id,run.id,previous,append.metadata]);
-      if(copied.rowCount!==append.total)return fail("corpus_preparation_source_incomplete",422);
+    if(append && append.metadata.length){
+      const written=await client.query(`INSERT INTO signal_manifest_display(workspace_id,run_id,root_id,language,country)
+        SELECT workspace_id,$2,id,language,country FROM mentions
+        WHERE workspace_id=$1 AND id=ANY($3::uuid[])`,[run.workspace_id,run.id,append.metadata]);
+      if(written.rowCount!==append.metadata.length)return fail("corpus_preparation_source_incomplete",422);
     }
     // A new run/workspace is absent from old statistics. Refresh only the derived
     // lookup columns once after materialization, never full text, JSONB, or each page.
-    await client.query("ANALYZE signal_corpus_text_assets (workspace_id,text_sha256,chunk_policy_version)");
-    await client.query("ANALYZE signal_corpus_preparation_items (workspace_id,run_id,root_id,asset_sha256,chunk_policy_version,disposition)");
+    if(!append)await client.query("ANALYZE signal_corpus_text_assets (workspace_id,text_sha256,chunk_policy_version)");
+    if(!append)await client.query("ANALYZE signal_corpus_preparation_items (workspace_id,run_id,root_id,asset_sha256,chunk_policy_version,disposition)");
     const counted=(await client.query<Record<string,string>>(`SELECT count(*)::text total_roots,
       count(*) FILTER(WHERE disposition='eligible')::text eligible_roots,
       count(*) FILTER(WHERE disposition='excluded')::text excluded_roots,
@@ -521,18 +513,36 @@ export async function snapshotSignalWorkspaceCorpusPreparationV1(args:{database:
       count(*) FILTER(WHERE disposition='missing_text')::text missing_text_roots
       FROM signal_corpus_preparation_items WHERE run_id=$1::uuid`,[run.id])).rows[0]!;
     if(Number(counted.total_roots)!==readiness.projection.linked_roots)return fail("corpus_preparation_source_incomplete",422);
-    const delta=append?{reused_roots:append.total,new_roots:Number(counted.total_roots)-append.total,
+    if(append){
+      if(Number(counted.total_roots)!==append.added)return fail("corpus_preparation_source_incomplete",422);
+      // The parent completed every root under this chunk policy. The
+      // resumable cursor of this run visits only its own physical additions.
+      for(const key of Object.keys(counted)){
+        const prior=append.counts[key];
+        if(prior===undefined||!Number.isSafeInteger(prior)||prior<0)return fail("corpus_preparation_checkpoint_invalid",422);
+        counted[key]=String(Number(counted[key])+prior);
+      }
+    }
+    const delta=append?{reused_roots:append.total,new_roots:append.added,
       changed_roots:0,removed_roots:0}:(await client.query<Record<string,string>>(`WITH compared AS (
       SELECT root_id,bool_or(is_current) current,bool_or(NOT is_current) previous,count(DISTINCT fingerprint) versions
       FROM (SELECT root_id,fingerprint,true is_current FROM signal_corpus_preparation_items WHERE run_id=$1::uuid
-        UNION ALL SELECT root_id,fingerprint,false FROM signal_corpus_preparation_items WHERE run_id=$2::uuid) items GROUP BY root_id
+        UNION ALL SELECT root_id,fingerprint,false FROM signal_corpus_manifest_v1 WHERE run_id=$2::uuid) items GROUP BY root_id
     ) SELECT count(*) FILTER(WHERE current AND NOT previous)::text new_roots,
       count(*) FILTER(WHERE current AND previous AND versions=1)::text reused_roots,
       count(*) FILTER(WHERE current AND previous AND versions>1)::text changed_roots,
       count(*) FILTER(WHERE previous AND NOT current)::text removed_roots FROM compared`,[run.id,previous])).rows[0]!;
     const counts={...zeroCounts(),...Object.fromEntries(Object.entries({...counted,...delta}).map(([key,value])=>[key,Number(value)]))};
+    if(append){
+      counts.processed_roots=append.total;
+      counts.chunk_count=append.counts.chunk_count!;
+      if(!Number.isSafeInteger(counts.chunk_count)||counts.chunk_count<0)
+        return fail("corpus_preparation_checkpoint_invalid",422);
+    }
     // Time-based activation/expiration is an input transition even without a row update.
     await client.query(`UPDATE signal_corpus_preparation_runs SET phase='chunking',input_revision=$2::bigint,
+      ${append?`manifest_sources=(SELECT array_prepend(id,manifest_sources) FROM signal_corpus_preparation_runs
+          WHERE workspace_id=$5 AND id=$3),`:""}
       previous_run_id=$3::uuid,snapshot_at=statement_timestamp(),counts=$4::jsonb,
       accepted_imports=(SELECT COALESCE(jsonb_agg(evidence||jsonb_build_object('authorized',authorized) ORDER BY import_batch_id),'[]'::jsonb)
         FROM corpus_preparation_snapshot_sources),

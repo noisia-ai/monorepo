@@ -40,17 +40,17 @@ export const embeddingAssets = (profile:string) => `
     SELECT item.asset_sha256
     FROM prior CROSS JOIN prepared p CROSS JOIN added_roots r
     CROSS JOIN LATERAL (
-      SELECT asset_sha256 FROM signal_corpus_preparation_items i
+      SELECT asset_sha256 FROM signal_corpus_manifest_v1 i
       WHERE i.workspace_id=prior.workspace_id AND i.run_id=p.id AND i.root_id=r.root_id AND i.disposition='eligible'
       OFFSET 0
     ) item
-    WHERE NOT EXISTS (SELECT FROM signal_corpus_preparation_items old WHERE old.run_id=prior.id
+    WHERE NOT EXISTS (SELECT FROM signal_corpus_manifest_v1 old WHERE old.run_id=prior.id
         AND old.workspace_id=prior.workspace_id AND old.root_id=r.root_id OFFSET 0)
       -- On a corpus with one highly repeated text, an equality test
       -- predicts almost every row matches. Seek the first key >= this
       -- hash instead. A miss must not read the whole parent.
       AND item.asset_sha256 IS DISTINCT FROM (
-        SELECT old.asset_sha256 FROM signal_corpus_preparation_items old WHERE old.run_id=prior.id
+        SELECT old.asset_sha256 FROM signal_corpus_manifest_v1 old WHERE old.run_id=prior.id
           AND old.workspace_id=prior.workspace_id AND old.disposition='eligible' AND old.asset_sha256>=item.asset_sha256
         ORDER BY old.asset_sha256 LIMIT 1)
     LIMIT 4097
@@ -60,7 +60,7 @@ export const embeddingAssets = (profile:string) => `
     SELECT asset_sha256,count(*) root_count FROM incoming
       WHERE EXISTS(SELECT FROM covered) GROUP BY asset_sha256
     UNION ALL
-    SELECT item.asset_sha256,count(*) root_count FROM signal_corpus_preparation_items item
+    SELECT item.asset_sha256,count(*) root_count FROM signal_corpus_manifest_v1 item
       JOIN prepared p ON p.id=item.run_id AND p.workspace_id=item.workspace_id
       WHERE item.disposition='eligible' AND NOT EXISTS(SELECT FROM covered) GROUP BY item.asset_sha256
   )`;

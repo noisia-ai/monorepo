@@ -119,7 +119,7 @@ async function rootRows(client:PoolClient,run:Run,limit:number,rootId?:string):P
    ARRAY(SELECT DISTINCT assertion->>'scope' FROM jsonb_array_elements(item.provenance) path,
     jsonb_array_elements(path->'semantic_assertions') assertion WHERE path->>'authorized'='true'
     AND assertion->>'scope' IN('primary_brand','competitor','category') ORDER BY assertion->>'scope') scopes
-  FROM signal_corpus_preparation_items item JOIN signal_corpus_text_assets asset ON asset.workspace_id=item.workspace_id
+  FROM signal_corpus_manifest_v1 item JOIN signal_corpus_text_assets asset ON asset.workspace_id=item.workspace_id
    AND asset.text_sha256=item.asset_sha256 AND asset.chunk_policy_version=item.chunk_policy_version
   WHERE item.run_id=$1::uuid AND item.workspace_id=$2::uuid AND item.disposition='eligible'
    AND ($3::uuid IS NULL OR item.root_id>$3::uuid) AND ($4::uuid IS NULL OR item.root_id=$4::uuid)

@@ -41,6 +41,7 @@ test("A15 | quote and reservation skip the covered assets of the previous receip
         CREATE TEMP TABLE signal_corpus_preparation_items AS SELECT '${w}'::uuid workspace_id,run_id,
           md5(i::text)::uuid root_id,md5(i::text) asset_sha256,'eligible' disposition
           FROM (VALUES('${parent}'::uuid,${n}),('${child}'::uuid,${n+100})) runs(run_id,num),LATERAL generate_series(1,num) i;
+      CREATE TEMP VIEW signal_corpus_manifest_v1 AS SELECT * FROM signal_corpus_preparation_items;
         CREATE UNIQUE INDEX ON signal_corpus_preparation_items(run_id,root_id);
         CREATE INDEX ON signal_corpus_preparation_items(run_id,asset_sha256) WHERE disposition='eligible';
         CREATE TEMP TABLE signal_corpus_text_assets AS SELECT '${w}'::uuid workspace_id,md5(i::text) text_sha256,

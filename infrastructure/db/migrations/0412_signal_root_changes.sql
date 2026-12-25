@@ -5,7 +5,7 @@ SET lock_timeout='5s';
 CREATE TABLE IF NOT EXISTS public.signal_root_changes (
   workspace_id uuid NOT NULL REFERENCES public.signal_workspaces(id) ON DELETE CASCADE,
   root_id uuid NOT NULL,
-  kind text NOT NULL CHECK(kind IN ('input','answer','mention','membership','fact')),
+  kind text NOT NULL CHECK(kind IN ('input','answer','mention','membership','fact','observation')),
   writing_xid xid8 NOT NULL,
   PRIMARY KEY(workspace_id,kind,root_id)
 );
@@ -26,6 +26,7 @@ LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public,pg_temp AS $
 DECLARE projected text; source_rows text; changes text;
 BEGIN
   projected := CASE TG_TABLE_NAME
+    WHEN 'signal_provider_mention_observations' THEN 'workspace_id,import_batch_id root_id'
     WHEN 'mentions' THEN 'workspace_id,unnest(ARRAY[id,canonical_mention_id]) root_id'
     WHEN 'signal_mention_import_memberships' THEN 'workspace_id,mention_id root_id'
     ELSE 'workspace_id,root_id' END;
@@ -73,7 +74,7 @@ BEGIN
     END IF;
   END LOOP;
   FOR t,k IN SELECT * FROM (VALUES
-    ('mentions','mention'),('signal_mention_import_memberships','membership'),
+    ('signal_provider_mention_observations','observation'),('mentions','mention'),('signal_mention_import_memberships','membership'),
     ('signal_mass_labeling_category_matches','input'),('signal_listening_answers','input'),
     ('signal_listening_answer_overrides','fact'),('signal_mass_labeling_root_attributes','fact')
   ) AS sources(tab,kind) LOOP
@@ -125,4 +126,120 @@ BEGIN
  ON CONFLICT(workspace_id,policy_revision,root_id) DO NOTHING;
  RETURN NULL;
 END $$;
+
+-- A sealed manifest owns only new text. The array contains the previous
+-- physical runs, nearest first. It is derived once, under the same lock as
+-- the input revision, so one read can expand any generation without recursion.
+ALTER TABLE public.signal_corpus_preparation_runs
+  ADD COLUMN IF NOT EXISTS manifest_sources uuid[] NOT NULL DEFAULT '{}';
+CREATE TABLE IF NOT EXISTS public.signal_manifest_display (
+  workspace_id uuid NOT NULL,
+  run_id uuid NOT NULL,
+  root_id uuid NOT NULL,
+  language text,
+  country text,
+  PRIMARY KEY(workspace_id,root_id,run_id),
+  FOREIGN KEY(workspace_id,run_id) REFERENCES public.signal_corpus_preparation_runs(workspace_id,id)
+);
+ALTER TABLE public.signal_manifest_display ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.signal_manifest_display FROM PUBLIC;
+
+CREATE OR REPLACE FUNCTION public.guard_manifest_inheritance_v1() RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public,pg_temp AS $$
+BEGIN
+ IF TG_TABLE_NAME='signal_manifest_display' THEN
+   IF TG_OP='INSERT' AND EXISTS (
+     SELECT FROM public.signal_corpus_preparation_runs p
+     WHERE p.id=NEW.run_id AND p.workspace_id=NEW.workspace_id
+       AND p.phase='snapshotting' AND p.status='running'
+   ) THEN RETURN NEW; END IF;
+   RAISE EXCEPTION 'manifest_display_sealed';
+ END IF;
+ IF TG_OP='INSERT' THEN
+   IF cardinality(NEW.manifest_sources)>0 THEN RAISE EXCEPTION 'manifest_parent_invalid'; END IF;
+   RETURN NEW;
+ END IF;
+ IF OLD.manifest_sources=NEW.manifest_sources AND
+    (cardinality(OLD.manifest_sources)=0 OR OLD.previous_run_id IS NOT DISTINCT FROM NEW.previous_run_id)
+ THEN RETURN NEW; END IF;
+ IF cardinality(OLD.manifest_sources)>0 OR OLD.phase<>'snapshotting'
+   OR NEW.phase<>'chunking' OR NEW.status<>'running' OR NEW.manifest_snapshot IS NULL
+   OR NOT EXISTS (
+    SELECT FROM public.signal_corpus_preparation_runs parent
+    WHERE parent.workspace_id=NEW.workspace_id AND parent.id=NEW.previous_run_id
+      AND parent.status='completed' AND parent.input_revision<NEW.input_revision
+      AND NEW.manifest_sources=array_prepend(parent.id,parent.manifest_sources)
+      AND (NEW.counts->>'reused_roots')::int=(parent.counts->>'total_roots')::int
+      AND (NEW.counts->>'changed_roots')::int=0 AND (NEW.counts->>'removed_roots')::int=0
+   ) THEN RAISE EXCEPTION 'manifest_parent_invalid'; END IF;
+ RETURN NEW;
+END $$;
+CREATE OR REPLACE TRIGGER guard_manifest_inheritance BEFORE INSERT OR UPDATE OF previous_run_id,manifest_sources
+ ON public.signal_corpus_preparation_runs FOR EACH ROW EXECUTE FUNCTION public.guard_manifest_inheritance_v1();
+CREATE OR REPLACE TRIGGER guard_manifest_display BEFORE INSERT OR UPDATE OR DELETE
+ ON public.signal_manifest_display FOR EACH ROW EXECUTE FUNCTION public.guard_manifest_inheritance_v1();
+REVOKE ALL ON FUNCTION public.guard_manifest_inheritance_v1() FROM PUBLIC;
+
+CREATE OR REPLACE VIEW public.signal_corpus_manifest_v1 WITH(security_invoker=true) AS
+ SELECT i.* FROM public.signal_corpus_preparation_items i
+ UNION ALL
+ SELECT i.workspace_id,p.id AS run_id,i.root_id,i.asset_sha256,i.chunk_policy_version,i.disposition,
+   i.root_metadata||coalesce((
+     SELECT jsonb_build_object('language',d.language,'country',d.country)
+     FROM public.signal_manifest_display d
+     WHERE d.workspace_id=i.workspace_id AND d.root_id=i.root_id
+       AND d.run_id=ANY(array_prepend(p.id,p.manifest_sources))
+     ORDER BY array_position(array_prepend(p.id,p.manifest_sources),d.run_id) LIMIT 1
+   ),'{}'::jsonb) AS root_metadata,i.provenance,i.semantic_eligible,i.fingerprint
+ FROM public.signal_corpus_preparation_runs p
+ CROSS JOIN LATERAL unnest(p.manifest_sources) src(id)
+ JOIN public.signal_corpus_preparation_items i ON i.workspace_id=p.workspace_id AND i.run_id=src.id
+ WHERE cardinality(p.manifest_sources)>0;
+REVOKE ALL ON TABLE public.signal_corpus_manifest_v1 FROM PUBLIC;
+DO $acl$
+DECLARE r text;
+BEGIN
+ FOREACH r IN ARRAY ARRAY['anon','authenticated'] LOOP
+  IF EXISTS (SELECT FROM pg_roles WHERE rolname=r) THEN
+   EXECUTE format('REVOKE ALL ON TABLE public.signal_manifest_display FROM %I',r);
+   EXECUTE format('REVOKE ALL ON TABLE public.signal_corpus_manifest_v1 FROM %I',r);
+   EXECUTE format('REVOKE ALL ON FUNCTION public.guard_manifest_inheritance_v1() FROM %I',r);
+  END IF;
+ END LOOP;
+END $acl$;
+
+-- Rebind only the named read sites of the installed lineage guards and
+-- projections. Preserve their actual versions, ownership, ACLs, signatures
+-- and every predicate. Never redirect writes or change the physical row type.
+DO $readers$
+DECLARE reader record; relation text; definition text;
+BEGIN
+ PERFORM set_config('search_path','pg_catalog,public,extensions,pg_temp',true);
+ FOR reader IN SELECT p.oid,p.proname FROM pg_proc p
+  WHERE p.pronamespace='public'::regnamespace AND p.prokind='f' AND p.proowner=(SELECT oid FROM pg_roles WHERE rolname=current_user)
+  AND p.proname IN (
+    'guard_workspace_topic_search_evidence_v1','guard_workspace_classification_correction_v1',
+    'guard_workspace_classification_item_v1','signal_workspace_computed_membership_current_v1',
+    'signal_workspace_incremental_membership_current_v1','signal_workspace_fit_membership_current_v1',
+    'prepare_signal_topic_consolidation_snapshot_v1','signal_interest_decision_request_valid_v1',
+    'signal_interest_decision_request_valid_v2','guard_signal_workspace_engine_v1',
+    'signal_workspace_fit_membership_row_current_v1','signal_workspace_incremental_membership_row_current_v1',
+    'signal_workspace_mention_facets_read_v1','guard_signal_family_page_v1')
+  AND p.prosrc ~* '(FROM|JOIN) +signal_corpus_preparation_items\M'
+ LOOP
+   definition:=pg_get_functiondef(reader.oid);
+   EXECUTE regexp_replace(definition,'(FROM|JOIN) +signal_corpus_preparation_items\M',
+     '\1 public.signal_corpus_manifest_v1','ig');
+ END LOOP;
+ IF EXISTS (SELECT FROM pg_proc p WHERE p.pronamespace='public'::regnamespace
+   AND p.prokind='f' AND p.prosrc ~* '(FROM|JOIN) +signal_corpus_preparation_items\M')
+ THEN RAISE EXCEPTION 'manifest_reader_not_migrated'; END IF;
+ FOREACH relation IN ARRAY ARRAY['signal_topic_consolidation_snapshot_roots_v1','signal_mention_facets_current_v1'] LOOP
+   definition:=pg_get_viewdef(format('public.%I',relation)::regclass,false);
+   IF definition LIKE '%signal_corpus_preparation_items%' THEN
+     EXECUTE format('CREATE OR REPLACE VIEW public.%I WITH(security_invoker=true) AS %s',relation,
+       replace(definition,'signal_corpus_preparation_items','signal_corpus_manifest_v1'));
+   END IF;
+ END LOOP;
+END $readers$;
 RESET lock_timeout;

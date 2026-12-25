@@ -217,7 +217,7 @@ export async function createMassLabelingMapV1(args: {
       SELECT item.root_id,item.fingerprint,asset.full_text,(chunk.ordinality-1)::int chunk_index,
         chunk.value->>'sha256' chunk_sha256,(chunk.value->>'start')::int start_offset,(chunk.value->>'end')::int end_offset,
         cache.embedding
-      FROM signal_corpus_preparation_items item
+      FROM signal_corpus_manifest_v1 item
       JOIN signal_corpus_text_assets asset ON asset.workspace_id=item.workspace_id AND asset.text_sha256=item.asset_sha256
         AND asset.chunk_policy_version=item.chunk_policy_version
       CROSS JOIN LATERAL jsonb_array_elements(asset.chunks->'chunks') WITH ORDINALITY chunk

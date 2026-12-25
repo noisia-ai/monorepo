@@ -6,7 +6,7 @@ import {appendCovers} from "./signal-append-cut";
 // earlier roots. Rights changes, concurrent corrections and old deployments
 // without a snapshot all take the original reconciliation.
 export async function preparationAppend(
-  db:Pick<PoolClient,"query">,workspace:string,run:string,previous:string|null,limit:number|null,linked:number,
+  db:Pick<PoolClient,"query">,workspace:string,run:string,previous:string|null,limit:number|null,
 ) {
   const installed=await db.query(`SELECT to_regclass('signal_root_changes') IS NOT NULL AND EXISTS (
     SELECT FROM pg_attribute WHERE attrelid='signal_corpus_preparation_runs'::regclass
@@ -15,8 +15,8 @@ export async function preparationAppend(
   await db.query(`UPDATE signal_corpus_preparation_runs SET manifest_snapshot=pg_current_snapshot(),
     manifest_chunk_limit=$3 WHERE workspace_id=$1 AND id=$2`,[workspace,run,limit]);
   if(!previous)return;
-  const prior=(await db.query<{snapshot:string;total:number;batches:string[]}>(`
-    SELECT p.manifest_snapshot::text snapshot,(p.counts->>'total_roots')::int total,
+  const prior=(await db.query<{snapshot:string;total:number;batches:string[];counts:Record<string,number>}>(`
+    SELECT p.counts,p.manifest_snapshot::text snapshot,(p.counts->>'total_roots')::int total,
       ARRAY(SELECT import_batch_id FROM corpus_preparation_snapshot_sources
         EXCEPT SELECT (v->>'import_batch_id')::uuid FROM jsonb_array_elements(p.accepted_imports) v) batches
     FROM signal_corpus_preparation_runs p JOIN signal_corpus_preparation_input_state s USING(workspace_id)
@@ -27,7 +27,7 @@ export async function preparationAppend(
       AND NOT EXISTS(SELECT v FROM jsonb_array_elements(p.accepted_imports) v
         EXCEPT SELECT evidence||jsonb_build_object('authorized',authorized) FROM corpus_preparation_snapshot_sources)
   `,[workspace,previous,limit])).rows[0];
-  if(!prior?.batches?.length||linked<=prior.total||linked-prior.total>4096)return;
+  if(!prior?.batches?.length)return;
   // The same xid may include several transitions. A missing row, an old
   // source that gained another link or an input correction is not a clean
   // append. Only the bounded set is inspected by the fast path.
@@ -37,11 +37,15 @@ export async function preparationAppend(
       AND NOT pg_visible_in_snapshot(writing_xid,$3::pg_snapshot) LIMIT 12289
     ), resolved AS MATERIALIZED (
       SELECT t.*,m.id,m.canonical_mention_id,EXISTS(
-        SELECT FROM signal_corpus_preparation_items i WHERE i.run_id=$2 AND i.root_id=t.root_id
+        SELECT FROM signal_corpus_manifest_v1 i WHERE i.run_id=$2 AND i.root_id=t.root_id
       ) AS known
       FROM touched t LEFT JOIN mentions m ON m.workspace_id=$1 AND m.id=t.root_id
     )
     SELECT (SELECT count(*) FROM touched)>12288 OR EXISTS (
+      SELECT FROM signal_root_changes d WHERE d.workspace_id=$1 AND d.kind='observation'
+        AND d.writing_xid>=pg_snapshot_xmin($3::pg_snapshot) AND NOT pg_visible_in_snapshot(d.writing_xid,$3::pg_snapshot)
+        AND d.root_id<>ALL($4::uuid[])
+    ) OR EXISTS (
       SELECT FROM resolved t
       WHERE t.id IS NULL OR t.canonical_mention_id IS DISTINCT FROM t.id
         OR (t.known AND t.kind<>'mention')
@@ -53,9 +57,9 @@ export async function preparationAppend(
   if(!edits || edits.invalid || edits.metadata.length>4096)return;
   const fresh=(await db.query<{id:string;canonical:string;old:boolean}>(`
     SELECT DISTINCT m.id,m.canonical_mention_id canonical,EXISTS (
-      SELECT FROM signal_corpus_preparation_items i WHERE i.run_id=$2 AND i.root_id=m.id) old
+      SELECT FROM signal_corpus_manifest_v1 i WHERE i.run_id=$2 AND i.root_id=m.id) old
     FROM signal_mention_import_memberships path JOIN mentions m ON m.id=path.mention_id AND m.workspace_id=path.workspace_id
     WHERE path.workspace_id=$1 AND path.import_batch_id=ANY($3::uuid[]) LIMIT 4097`,[workspace,previous,prior.batches])).rows;
-  if(fresh.length!==linked-prior.total||fresh.some(r=>r.old||r.id!==r.canonical))return;
-  return {batches:prior.batches,total:prior.total,metadata:edits.metadata};
+  if(!fresh.length||fresh.length>4096||fresh.some(r=>r.old||r.id!==r.canonical))return;
+  return {batches:prior.batches,total:prior.total,added:fresh.length,metadata:edits.metadata,counts:prior.counts};
 }

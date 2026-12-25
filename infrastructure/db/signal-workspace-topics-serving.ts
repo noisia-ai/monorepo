@@ -612,7 +612,7 @@ export const signalConsolidationRootsSourceV1 = (facetEnabled: boolean) => facet
       WHEN bool_or(d.disposition='noise') THEN 'noise' ELSE 'abstained' END resolution_state,
     COALESCE(bool_or(d.disposition='unresolved'),false) has_unresolved_topics
     FROM signal_topic_consolidation_snapshots s
-    JOIN signal_corpus_preparation_items p ON p.workspace_id=s.workspace_id AND p.run_id=s.preparation_run_id AND p.disposition='eligible'
+    JOIN signal_corpus_manifest_v1 p ON p.workspace_id=s.workspace_id AND p.run_id=s.preparation_run_id AND p.disposition='eligible'
     LEFT JOIN signal_topic_atomic_group_roots root ON root.consolidation_run_id=s.consolidation_run_id AND root.canonical_root_id=p.root_id
     LEFT JOIN signal_topic_consolidation_decisions d ON d.revision_id=s.revision_id AND d.atomic_group_id=root.atomic_group_id
     WHERE s.workspace_id=$1::uuid
@@ -1950,7 +1950,7 @@ async function evidenceWithin(client: PoolClient, args: EvidenceArgs, ctx: Conte
     FROM period_roots root JOIN memberships member ON member.root_id=root.root_id AND member.term_key=$7
     JOIN mentions mention ON mention.id=root.root_id AND mention.workspace_id=$1::uuid
     JOIN source_generation generation ON generation.id=$2::uuid
-    JOIN signal_corpus_preparation_items prepared ON prepared.workspace_id=$1::uuid
+    JOIN signal_corpus_manifest_v1 prepared ON prepared.workspace_id=$1::uuid
       AND prepared.run_id=generation.preparation_run_id AND prepared.root_id=root.root_id
     WHERE root.evidence AND ($8::uuid IS NULL OR root.root_id>$8::uuid)
       AND prepared.asset_sha256=mention.text_clean_sha256
@@ -2138,7 +2138,7 @@ const mentionRootsSql = (imported = false, facetEnabled = false, segment: Signal
       CASE WHEN root.evidence THEN COALESCE(prepared.asset_sha256=mention.text_clean_sha256,false) ELSE false END text_valid
     FROM period_roots root JOIN mass_mentions mention ON mention.id=root.root_id AND mention.workspace_id=$1::uuid
     JOIN ${massLabeling ? "signal_mass_labeling_maps" : "source_generation"} generation ON ${massLabeling ? "generation.id=$2::uuid AND generation.workspace_id=$1::uuid" : "true"}
-    LEFT JOIN signal_corpus_preparation_items prepared ON prepared.workspace_id=$1::uuid
+    LEFT JOIN signal_corpus_manifest_v1 prepared ON prepared.workspace_id=$1::uuid
       AND prepared.run_id=generation.preparation_run_id AND prepared.root_id=root.root_id`}
   ) checked
 `}
