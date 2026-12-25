@@ -21,7 +21,7 @@ import {usePathname,useSearchParams} from "next/navigation";
 import {UiPresentation,UiStudyVideo} from "./ui/UiPresentation";
 
 type EditionUpdate=import("@noisia/db/study-book/edition-update").EditionStatus;
-type UnitAction={op:"update";study:string;revision:string}|{op:"photo";study:string;expected:string;action:"view"|"approve";key:string}|{op:"editorial";study:string;expected:string;action:"accept"|"discard"|"keepStories";index?:number}|{op:"unit";study:string;request:"start"|"approve"|"continue"|"restart"|"dismiss";expected:string;reason?:string};
+type UnitAction={op:"update";study:string;revision:string;cancel?:string}|{op:"photo";study:string;expected:string;action:"view"|"approve";key:string}|{op:"editorial";study:string;expected:string;action:"accept"|"discard"|"keepStories";index?:number}|{op:"unit";study:string;request:"start"|"approve"|"continue"|"restart"|"dismiss";expected:string;reason?:string};
 type Hit={text:string;date:string;network:string;author?:string};
 type ChatHistory=Awaited<ReturnType<typeof import("@noisia/db/study-book/composition-revisions").chatChanges>>;
 type OlderChanges=(study:string,before:number)=>Promise<ChatHistory|null>;
@@ -198,7 +198,7 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
       {team && finished && <UiNotice>{t("chat.ready")}</UiNotice>}
       {team && release && <UiNotice tone="warning">{t("chat.clientPause")} <UiButton onClick={()=>void release()}>{t("chat.resume")}</UiButton></UiNotice>}
       <UiSplit shown="both" aside=
-      {ask && !updating && view && canOpenStudyChat(team,view) && <StudyConversation key={initialStudy ?? published ?? storyId} ask={raw=>ask(raw,selected)} team={team}
+      {ask && view && canOpenStudyChat(team,view) && <StudyConversation key={initialStudy ?? published ?? storyId} ask={raw=>ask(raw,selected)} team={team}
         onResult={async result=>{
           if(result.published && team){setView(await refreshPublication(act,selected));go(0);}
           if(!result.published && view.kind==="agent")setView(await act({op:"select",study:view.study}));
@@ -206,13 +206,15 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
           if(result.page){go(result.page-1);resetFrame(n=>n+1);}
         }}/>}
       main={<UiStack>
-      {edition && selected && <UiSheet><UiSection title={a("edition_"+edition.state)}>
+      {edition && selected && <UiSheet><UiSection title={a("edition_"+(edition.reason==="license"?"license":edition.state))}>
         <UiStack>
           {edition.state!=="replaced" && <UiNotice>{a("editionDates",{through:edition.through,until:edition.until})}</UiNotice>}
-          {(edition.state==="available" || edition.state==="failed") &&
+          {edition.reason && edition.reason!=="license" && <UiNotice>{a("edition_"+edition.reason)}</UiNotice>}
+          {(edition.state==="available" || edition.state==="failed" || edition.state==="takeover") &&
             <UiButton variant="primary" disabled={busy} busy={busy} onClick={()=>void submit({op:"update",study:selected,revision:edition.revision})}>
               {a("updateStudy")}
             </UiButton>}
+          {edition.measurement && <UiButton disabled={busy} onClick={()=>void submit({op:"update",study:selected,revision:edition.revision,cancel:edition.measurement})}>{a("editionCancel")}</UiButton>}
           {edition.changes && <>
             {edition.changes?.length?edition.changes.map(change=>
               <UiNotice key={change.kind+change.id}>{a(change.kind==="slide"?"updatedSlide":"updatedStory",{id:change.id})} · {change.reason}</UiNotice>
@@ -244,7 +246,7 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
         </UiStack>
       </UiSection></UiSheet>}
       {view?.kind==="changed" && <UiNotice tone="warning">{a("changed",{slides:view.slides.join(", ")})}</UiNotice>}
-      {team && view?.kind==="agent" && !updating && <UiSheet><UiSection title={a("title")}>
+      {team && view?.kind==="agent" && <UiSheet><UiSection title={a("title")}>
         <UiStack>
           {view.progress && <Progress steps={view.progress} state={view.state}/>}
           {view.changes?.length ? <ChangeLog key={view.study+":"+view.changes[0]!.revision}

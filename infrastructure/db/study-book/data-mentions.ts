@@ -1,3 +1,4 @@
+import { requireDescendant } from "./study-map";
 import { readMentionCut } from "../signal-workspace-topics-serving";
 import { lexicalSql,queryMode } from "../mention-search";
 import { focusLabels, voiceCut, type Filters } from "./data-corpus";
@@ -56,8 +57,8 @@ async function queryMentions(database:Database,s:StudyScope,f:Search,stratum?:St
   const args:Parameters<typeof readMentionCut>[0] = {
     studyMap:s.study ? async(db,current)=>{
       const ctx=await authorizeStudyScope(db,s);
-      if(current!==ctx.currentMap) deny();
       const pinned=await requireMap(db,s,ctx);
+      if(current!==ctx.currentMap)await requireDescendant(db,s.workspace,pinned,current);
       if(base!==pinned || measurement!==ctx.measurement) deny();
       return pinned;
     } : undefined,

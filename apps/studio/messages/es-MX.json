@@ -503,7 +503,14 @@
     }
   },
   "StudyAgent": {
-    "edition_blocked": "La nueva medición no pudo completarse. Revisa los datos de la marca.",
+    "marca_actualizando": "La marca se está actualizando. El estudio continúa solo",
+    "edition_license": "Una cita perdió su licencia. Actualiza el estudio para sustituirla.",
+    "edition_takeover": "Quien inició la actualización perdió acceso. Puedes continuarla o cancelarla.",
+    "edition_market": "El mercado del estudio no coincide con el de la marca. Revisa los países antes de reintentar.",
+    "edition_measurement": "La medición se detuvo. Revisa los datos de la marca antes de reintentar.",
+    "edition_editing": "Se midieron los datos. Vuelve a intentar la edición del texto.",
+    "edition_ceiling": "Se alcanzó el límite de procesamiento. Continuar autoriza otra etapa.",
+    "editionCancel": "Cancelar actualización",
     "edition_available": "Hay menciones nuevas desde este estudio",
     "edition_running": "Actualizando el estudio. Puedes cerrar esta página.",
     "edition_ready": "La nueva edición está lista para revisar",

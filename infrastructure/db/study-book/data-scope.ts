@@ -68,7 +68,7 @@ export async function authorizeStudyScope(db: PoolClient, s: StudyScope, lock = 
 }
 
 export async function requireMap(db: PoolClient,s: StudyScope,ctx: Context) {
-  if (!ctx.map || !await studyMapReady(db,s.workspace,ctx.map,ctx.currentMap)) deny();
+  if (!ctx.map || !await studyMapReady(db,s.workspace,ctx.map,ctx.currentMap,!!s.study)) deny();
   return ctx.map;
 }
 

@@ -444,7 +444,9 @@ export const SIGNAL_STUDY_CANCELED_ERROR_V1 = "study_canceled";
  */
 export async function cancelSignalStudyV1(args: { database: Database; workspace_id: string; actor_user_id: string; study_id: string }) {
   if (!uuid.test(args.study_id)) fail("study_request_invalid", 422);
-  return shared.transaction(args.database, async client => {
+  return shared.transaction(args.database, client=>cancelStudyInTransaction(client,args));
+}
+export async function cancelStudyInTransaction(client:PoolClient,args:{workspace_id:string;actor_user_id:string;study_id:string}){
     await shared.authorize(client, args, "process");
     const study = (await client.query<{ status: string; runs: Record<string, string> | null; charged: Record<string, boolean> | null }>(
       "SELECT status,state->'runs' runs,state->'charged_runs' charged FROM signal_studies WHERE id=$1 AND workspace_id=$2 FOR UPDATE", [args.study_id, args.workspace_id])).rows[0];
@@ -462,7 +464,6 @@ export async function cancelSignalStudyV1(args: { database: Database; workspace_
       spent_micro_usd=spent_micro_usd+$3,state=jsonb_set(state,'{charged_runs}',COALESCE(state->'charged_runs','{}'::jsonb)||$4::jsonb,true) WHERE id=$1`,
       [args.study_id, SIGNAL_STUDY_CANCELED_ERROR_V1, spent.reduce((sum, run) => sum + Math.ceil(run.spent), 0), JSON.stringify(Object.fromEntries(spent.map(run => [run.id, true])))]);
     return { study_id: args.study_id, canceled: true };
-  });
 }
 /**
  * Sets a study that failed or was stopped aside, so it no longer stands in the list offering to be tried again. Nothing

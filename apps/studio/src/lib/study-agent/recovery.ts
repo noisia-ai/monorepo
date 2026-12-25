@@ -33,8 +33,12 @@ export async function sweepStudyUnits(db: Pool, run = drive, cursor?: RecoveryCu
       const ctx = context(db, row, { id: actor, status, userType, primaryRole, organizationId }, row.language);
       const s = scope(ctx);
       const book = ledger(db, s);
-      const last = (await book.state()).at(-1);
+      let last = (await book.state()).at(-1);
       if (!last || last.key !== row.key || last.lease !== row.lease || last.actor_id !== actor) return;
+      if(last.status==="failed" && last.pending?.includes("acceso_denegado")){
+        last=await book.rescueProjection(last);
+        if(!last)return;
+      }
       const head = last.status === "paused" ? await revisionStore(db, s).read() : undefined;
       const action = recoveryStart((await previewRecovery(book, last))!, head?.id);
       if (!action) return;

@@ -153,7 +153,9 @@ export async function finishEdition(
         quoteSchema.parse(old.snapshot).text !== quoteSchema.parse(next.snapshot).text
       ) {
         replaceVoice(d, old, next);
-        evidence[next.ref_id] = { replacement: quoteForRole(quoteSchema.parse(next.snapshot), "client").text };
+        evidence[next.ref_id] = {
+          replacement: quoteForRole(quoteSchema.parse(next.snapshot), "client").text,
+        };
       }
     } else if (next) {
       const rows = (e: Entry) => (e.snapshot as { rows?: unknown }).rows;
@@ -179,13 +181,17 @@ export async function finishEdition(
     JSON.stringify(d).replace(/[qca]_[0-9a-f]{12}/g, (key) => mapping.get(key) ?? key),
   );
   const before = structuredClone(draft);
-  const changes = await reviseTexts(draft, evidence, editor ?? editionEditor(ctx, lease.base));
-  comparisons(before, draft, fresh);
-  // Resolve the actual client version, including story literals, before
-  // committing either the new measurement or the revision pointer.
+  const changes = await reviseTexts(draft, evidence, editor ?? editionEditor(ctx, lease.base), async () => {
+    comparisons(before, draft, fresh);
+    // Resolve the actual client version, including story literals, before
+    // committing either the new measurement or the revision pointer.
+    const document = studyDocumentSchema.parse(draft);
+    const { theme, photos, refs } = await (presentation
+      ? presentation(document)
+      : sources(ctx, document, "client"));
+    resolveDocument(document, refs, { theme, photos, locale: document.edition.language, role: "client" });
+  });
   const document = studyDocumentSchema.parse(draft);
-  const { theme, photos, refs } = await (presentation ? presentation(document) : sources(ctx, document, "client"));
-  resolveDocument(document, refs, { theme, photos, locale: document.edition.language, role: "client" });
   return store.save(
     {
       base: lease.base,

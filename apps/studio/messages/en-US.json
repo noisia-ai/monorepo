@@ -503,7 +503,14 @@
     }
   },
   "StudyAgent": {
-    "edition_blocked": "The new measurement could not finish. Check the brand data.",
+    "marca_actualizando": "The brand is updating. The study will continue automatically.",
+    "edition_license": "A quote lost its license. Update the study to replace it.",
+    "edition_takeover": "The person who started the update lost access. You can continue or cancel it.",
+    "edition_market": "The study market does not match the brand. Check countries before retrying.",
+    "edition_measurement": "Measurement stopped. Check brand data before retrying.",
+    "edition_editing": "Measurement finished. Retry the text edit.",
+    "edition_ceiling": "Processing limit reached. Continuing authorizes another stage.",
+    "editionCancel": "Cancel update",
     "edition_available": "New mentions have arrived since this study",
     "edition_running": "Updating the study. You can close this page.",
     "edition_ready": "The new edition is ready for review",

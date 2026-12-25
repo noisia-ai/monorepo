@@ -38,13 +38,14 @@ export async function mapExtension(client:PoolClient,workspace:string,refresh:()
     await client.query(`UPDATE signal_mass_labeling_root_attributes SET category_focus='passing' WHERE map_id=$1
       AND root_id=(SELECT root FROM labeled WHERE w=$2 AND n=1)`,[b,workspace]);
   });
-  async function select(map:string){
+  async function select(map:string,classified?:()=>Promise<void>){
     await fixture(async()=>{
       for (const table of ["runs","selections"]) await client.query(
         `UPDATE signal_mass_labeling_${table} SET map_id=$2 WHERE workspace_id=$1`,[workspace,map]);
     });
     await client.query("INSERT INTO signal_studio_pending(workspace_id) VALUES($1)",[workspace]);
     await requestTopicFacts(client,workspace);
+    await classified?.();
     await refresh();
   }
   await select(a);
@@ -58,6 +59,11 @@ export async function mapExtension(client:PoolClient,workspace:string,refresh:()
     });
     return id;
   }
-  return {a,b,c,middle,sibling,laterProjection,extend:()=>select(b),project:(id:string)=>client.query(
+  const setLicense=(allowed:boolean)=>fixture(async()=>{
+    const changed=await client.query(`UPDATE signal_licensing_policy_usages SET decision=$2
+      WHERE workspace_id=$1 AND usage_purpose='llm-processing'`,[workspace,allowed?"allowed":"prohibited"]);
+    if(!changed.rowCount)throw Error("missing synthetic policy");
+  });
+  return {a,b,c,middle,sibling,setLicense,laterProjection,extend:(classified?:()=>Promise<void>)=>select(b,classified),project:(id:string)=>client.query(
     "UPDATE signal_studio_maps SET map_id=$2 WHERE workspace_id=$1",[workspace,id])};
 }

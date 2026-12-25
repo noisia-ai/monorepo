@@ -1,4 +1,4 @@
-import {editionStatus,startEdition} from "@noisia/db/study-book/edition-update";
+import {cancelEdition,editionStatus,startEdition} from "@noisia/db/study-book/edition-update";
 import {requireBrandSection} from "@/lib/auth/app-guards";
 import {z} from "zod";
 import {ledger} from "@noisia/db/study-book/composition-units";
@@ -102,7 +102,7 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
   async function act(raw:unknown):Promise<OnlineView>{
     "use server";
     const {s:actor,user}=scope(await requireBrandSection(slug, "deliverables"));
-    const input=z.union([command,z.object({op:z.literal("update"),study:z.string().uuid(),revision:z.string().uuid()}).strict(),z.object({op:z.literal("photo"),study:z.string().uuid(),expected:z.string().length(64),key:z.string().regex(/^a_[0-9a-f]{12}$/),action:z.enum(["view","approve"])}).strict(),z.object({op:z.literal("editorial"),study:z.string().uuid(),expected:z.string().length(64),
+    const input=z.union([command,z.object({op:z.literal("update"),cancel:z.string().uuid().optional(),study:z.string().uuid(),revision:z.string().uuid()}).strict(),z.object({op:z.literal("photo"),study:z.string().uuid(),expected:z.string().length(64),key:z.string().regex(/^a_[0-9a-f]{12}$/),action:z.enum(["view","approve"])}).strict(),z.object({op:z.literal("editorial"),study:z.string().uuid(),expected:z.string().length(64),
       action:z.enum(["accept","discard","keepStories"]),index:z.number().int().min(0).max(9).optional()}).strict(),z.object({op:z.literal("unit"),study:z.string().uuid(),
       request:z.enum(["start","approve","continue","restart","dismiss"]),expected:z.string().length(64),reason:z.string().trim().min(1).max(300).optional()}).strict()]).safeParse(raw);
     if(!input.success)return null;
@@ -123,7 +123,8 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
           let preview;
           if(cmd.op==="update"){
             if(prior?.name!=="listo" || prior.status!=="done" || head?.id!==cmd.revision)return null;
-            await startEdition(pool,bound,cmd.revision);
+            if(cmd.cancel)await cancelEdition(pool,bound,cmd.revision,cmd.cancel);
+            else await startEdition(pool,bound,cmd.revision);
           }else if(cmd.op==="photo"){
             if(!head || cmd.expected!==stamp || !prior || prior.status==="running")return null;
             const choice=await choosePhoto(ctx,head,cmd.key,cmd.action);
@@ -164,8 +165,6 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
           const history=await book.state(),last=history.at(-1);
           const final=last?.name==="listo" && last.status==="done";
           const editionUpdate=final?await editionStatus(pool,bound):undefined;
-          if(editionUpdate?.state==="running")
-            return {kind:"agent",study:cmd.study,state:"running",expected:stamp,late:false,eta:0,editionUpdate};
           if(editionUpdate && editionUpdate.revision!==head?.id)head=await store.read();
           const doc=studyDocumentSchema.safeParse(head?.document);
           const incomplete=final && (!doc.success || !!missingChapter(doc.data));
@@ -183,6 +182,8 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
             state==="running" && (last?.stale || last?.status!=="running")?["pausa"]:[];
           if(doc.success && doc.data.page.slides.some(slide=>slide.background==="tema"&&!slide.image&&
             slide.blocks.some(b=>b.component==="cover"||b.component==="chapter_divider")))pending.push("themeFallback");
+          if(state==="running" && (await pool.query("SELECT FROM signal_studio_pending WHERE workspace_id=$1 AND NOT coverage LIMIT 1",[bound.workspace])).rowCount)
+            pending.unshift("marca_actualizando");
           if(notice)pending.unshift(notice);
           const editable=done || state==="approval";
           const photos=doc.success && last && state!=="running"?await photoOptions(ctx,doc.data):[];

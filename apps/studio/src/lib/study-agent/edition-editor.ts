@@ -1,6 +1,6 @@
 import { z } from "zod/v4";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
-import { reviews } from "@noisia/db/study-book/composition-reviews";
+import { reviews, EDITION_BATCH } from "@noisia/db/study-book/composition-reviews";
 import { digest } from "@noisia/db/study-book/data-refs";
 import type { Change } from "@noisia/db/study-book/edition-update";
 import type { StudyDocument } from "../study-spec/layers";
@@ -8,7 +8,11 @@ import { managedClient } from "../agent-tools/managed-transport";
 import type { StudyDataContext } from "../study-data/scope";
 import { scope } from "./compose";
 
-const patch = z.object({ path: z.string(), text: z.string().min(1), reason: z.string().trim().min(1).max(220) });
+const patch = z.object({
+  path: z.string(),
+  text: z.string().min(1),
+  reason: z.string().trim().min(1).max(220),
+});
 const reply = z.object({ edits: z.array(patch).max(120) });
 type Proposal = z.infer<typeof patch>;
 type Input = {
@@ -17,12 +21,20 @@ type Input = {
   sources: Record<string, string[]>;
   evidence: Record<string, unknown>;
 };
-export type Editor = (input: Input) => Promise<Proposal[]>;
+export type Editor = (input: Input, validate?: (edits: Proposal[]) => Promise<void>) => Promise<Proposal[]>;
 
 // Keep writing isolated from publication review batches and reuse the same
 // durable hold, usage accounting and replay policy for the same model.
-export function editionEditor(ctx: StudyDataContext, revision: number): Editor {
-  return async (input) => {
+export function editionEditor(
+  ctx: StudyDataContext,
+  revision: number,
+  send?: () => Promise<{
+    usage: { input_tokens: number; output_tokens: number };
+    stop_reason: string;
+    content: { type: "text"; text: string }[];
+  }>,
+): Editor {
+  return async (input, validate) => {
     const body = JSON.stringify(input);
     const limit = 8192;
     const system =
@@ -31,44 +43,59 @@ export function editionEditor(ctx: StudyDataContext, revision: number): Editor {
     const reserved = (Buffer.byteLength(body + system) + 4096) * 3 + limit * 15;
     const held = await ledger.reserve({
       revision,
-      signature: digest(["edition-v1", system, input]),
-      batch: 1_000_000,
-      cap: Number(process.env.NOISIA_STUDY_REVIEWER_CAP_MICRO_USD),
+      signature: digest(["edition-v2", revision, system, input]),
+      batch: EDITION_BATCH,
+      cap: Number(
+        process.env.NOISIA_STUDY_EDITION_CAP_MICRO_USD ?? process.env.NOISIA_STUDY_REVIEWER_CAP_MICRO_USD,
+      ),
       reserved,
     });
     if (!("ticket" in held)) return reply.parse({ edits: held.findings }).edits;
     let actual: number | null = null;
+    let parsed = false;
     try {
-      const result = await managedClient().messages.create(
-        {
-          model: "claude-sonnet-4-6",
-          system,
-          max_tokens: limit,
-          messages: [{ role: "user", content: body }],
-          output_config: { format: zodOutputFormat(reply) },
-        },
-        { maxRetries: 0 },
-      );
+      const result = send
+        ? await send()
+        : await managedClient().messages.create(
+            {
+              model: "claude-sonnet-4-6",
+              system,
+              max_tokens: limit,
+              messages: [{ role: "user", content: body }],
+              output_config: { format: zodOutputFormat(reply) },
+            },
+            { maxRetries: 0 },
+          );
       actual = result.usage.input_tokens * 3 + result.usage.output_tokens * 15;
       if (result.stop_reason !== "end_turn" || actual > reserved) throw Error("edition_incomplete");
       const { edits } = reply.parse(
         JSON.parse(result.content.flatMap((c) => (c.type === "text" ? [c.text] : [])).join("")),
       );
+      parsed = true;
+      await validate?.(edits);
       await ledger.settle(held.ticket, actual, edits);
       return edits;
     } catch (error) {
-      await ledger.settle(held.ticket, actual, { failure: actual === null ? "review_transport" : "review_parse" });
+      await ledger.settle(held.ticket, actual, {
+        failure: actual === null ? "review_transport" : parsed ? "review_schema" : "review_parse",
+      });
       throw error;
     }
   };
 }
 
 export const ids = (x: unknown) => [...new Set(JSON.stringify(x).match(/[qc]_[a-f0-9]{12}/g) ?? [])];
-const tokens = (text: string) => JSON.stringify(text.match(/\{\{ref:[^{}]+\}\}|[qca]_[a-f0-9]{12}/g)?.sort() ?? []);
+const tokens = (text: string) =>
+  JSON.stringify(text.match(/\{\{ref:[^{}]+\}\}|[qca]_[a-f0-9]{12}/g)?.sort() ?? []);
 
 // The model can only address fields explicitly offered by this revision.
 // No array operations, layout, IDs, numeric pointers or quote edits.
-export async function reviseTexts(d: StudyDocument, evidence: Record<string, unknown>, editor: Editor) {
+export async function reviseTexts(
+  d: StudyDocument,
+  evidence: Record<string, unknown>,
+  editor: Editor,
+  check?: () => Promise<void>,
+) {
   const touchedRefs = (node: unknown) =>
     (JSON.stringify(node).match(/[qca]_[a-f0-9]{12}/g) ?? []).filter((id) => Object.hasOwn(evidence, id));
   const changed = (node: unknown) => touchedRefs(node).length > 0;
@@ -136,7 +163,11 @@ export async function reviseTexts(d: StudyDocument, evidence: Record<string, unk
     ]);
     offer(prefix + ".title", story, "title");
     story.scenes.forEach((scene, j) => {
-      if (scene.type === "quote" || scene.type === "post" || (!changed(scene) && !touched.has(scene.from_slide)))
+      if (
+        scene.type === "quote" ||
+        scene.type === "post" ||
+        (!changed(scene) && !touched.has(scene.from_slide))
+      )
         return;
       const path = prefix + ".scenes." + j;
       for (const key of [
@@ -156,13 +187,14 @@ export async function reviseTexts(d: StudyDocument, evidence: Record<string, unk
       if (scene.type === "answers")
         scene.items.forEach((item, k) => offer(path + ".items." + k + ".label", item, "label"));
       if (scene.type === "split")
-        for (const side of ["left", "right"] as const) offer(path + "." + side + ".label", scene[side], "label");
+        for (const side of ["left", "right"] as const)
+          offer(path + "." + side + ".label", scene[side], "label");
       if (scene.type === "chart" && "title" in scene.spec)
         offer(path + ".spec.title.text", scene.spec.title, "text");
     });
   });
-  if (setters.size) {
-    const proposals = await editor({ language: d.edition.language, fields, sources, evidence });
+  let checked = false;
+  async function validate(proposals: Proposal[]) {
     for (const item of reply.parse({ edits: proposals }).edits) {
       const apply = setters.get(item.path);
       if (
@@ -177,7 +209,13 @@ export async function reviseTexts(d: StudyDocument, evidence: Record<string, unk
         reasons.set(item.path, item.reason);
       }
     }
+    await check?.();
+    checked = true;
   }
+  const proposals = setters.size
+    ? await editor({ language: d.edition.language, fields, sources, evidence }, validate)
+    : [];
+  if (!checked) await validate(proposals);
   const explanation = (prefix: string) => [...reasons].find(([key]) => key.startsWith(prefix + "."))?.[1];
   d.page.slides.forEach((slide, i) => {
     const why = explanation("page.slides." + i);

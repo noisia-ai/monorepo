@@ -119,7 +119,7 @@ for (const engine of [chromium, webkit]) {
       await page.evaluate(()=>window.show("client"));
       assert.doesNotMatch(await page.locator("main").innerText(),/Aumentó el volumen|Actualizar estudio|Hay menciones nuevas/);
     });
-    for(const [code,message] of [["acceso_denegado",/Revisa los permisos y el mapa/],["mapa_reemplazado",/Se reemplazó el mapa/]])
+    for(const [code,message] of [["marca_actualizando",/La marca se está actualizando. El estudio continúa solo/],["acceso_denegado",/Revisa los permisos y el mapa/],["mapa_reemplazado",/Se reemplazó el mapa/]])
     test(code+" stays with the team " + engine.name() + " " + width, async t => {
       const page = await load(t, base, width);
       await page.evaluate(value => {
