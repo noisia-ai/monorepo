@@ -138,10 +138,14 @@ test("study controls resolve in the shipped catalogs for each audience in both l
       });
       const controls = Object.keys(messages.StudyAgent).sort();
       if (actor.userType === "client") assert.deepEqual(controls, ["close", "empty", "mentions"]);
-      else assert.ok(controls.includes("compose") && controls.includes("publish"));
+      else for (const key of ["compose", "publish", "edition_available", "updateStudy", "editionDates", "updatedSlide", "updatedStory"])
+        assert.ok(controls.includes(key),key);
       for (const key of controls) {
         const path = "StudyAgent." + key;
-        const text = t(path, { minutes: 3, slides: "1", n: 2, scene: "portada", number: 1, person: "Alex", revision: 7 });
+        const text = t(path, { minutes: 3, slides: "1", n: 2, scene: "portada", number: 1, person: "Alex", revision: 7,
+          through: "2026-10-31", until: "2026-11-30", id: "s02" });
+        if (key === "editionDates") assert.match(text, /2026-10-31.*2026-11-30/);
+        if (key === "updatedSlide" || key === "updatedStory") assert.match(text, /s02/);
         assert.notEqual(text, path);
         if (key === "chatChanges")
           assert.equal(text, locale === "es-MX" ? "Cambios pedidos por Alex · Revisión 7" : "Changes requested by Alex · Revision 7");
