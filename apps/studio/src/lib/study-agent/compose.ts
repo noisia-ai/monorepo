@@ -1,3 +1,4 @@
+import {limitDetail,reviewBatch,reviewResult} from "./review-batch";
 import { storyQuoteLimit } from "../study-stories/schema";
 import { coverage, providerAvailable } from "../study-style/photo-coverage";
 import { briefCompetitors, planDesign, photoForSlide } from "./design";
@@ -33,7 +34,7 @@ import type { Result } from "../agent-tools/managed-turn";
 export type Draft = Omit<StudyDocument, "findings"> & Partial<Pick<StudyDocument, "findings">>;
 export type Store = ReturnType<typeof revisionStore>;
 import { fillStoryVoices } from "./voices";
-type Edit = { automaticStories?:boolean; chatBase?: number; acceptedSuggestion?: number; origin?: "persona" | "turno"; rejections?: number; storyRejections?: number };
+type Edit = { reviewSlides?:string[]; automaticStories?:boolean; chatBase?: number; acceptedSuggestion?: number; origin?: "persona" | "turno"; rejections?: number; storyRejections?: number };
 export type Runtime = Edit & {
   chatTool?: "exploracion.agregar";
   store: Store;
@@ -339,7 +340,8 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
     const request = { name, input };
     if (writable.has(name)) {
       const prior = await env.store.replay(key, request);
-      if (prior) return saved(prior);
+      if (prior) return env.reviewSlides && name==="pagina.guardar"?reviewResult(prior):saved(prior);
+      if(env.reviewSlides && name==="pagina.guardar")return await reviewBatch(env,input,key,patch);
     }
     const call = tools[name as keyof typeof tools].parse(input);
     const current = await env.store.read("revision" in call ? call.revision : undefined);
@@ -582,6 +584,8 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
         return problem(
           g?.id ?? "limite_campo",
           i.path.join(".") || "documento",
+          (name==="pagina.guardar" && i.path[0]==="cambios" && typeof i.path[1]==="number"
+            ? limitDetail((input as {cambios:unknown[]}).cambios[i.path[1]],env.edition.language==="es-MX") : undefined) ??
           (i.path.includes("boxes") ? hints.invalid_box : hints[i.message]) ??
             (i.code === "too_big" && i.type === "string"
               ? "Excede el máximo de " + i.maximum + " caracteres. Si es una cita, no la recortes: cambia la escena con historias.lista o usa otra lámina."

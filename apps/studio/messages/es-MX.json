@@ -581,6 +581,7 @@
     "infraestructura": "Un servicio no respondió. Revisa los cambios guardados.",
     "sugerencia": "El asistente dejó sugerencias para tus cambios. Pídelas en la conversación.",
     "revision_alta": "Revisa los hallazgos prioritarios pendientes.",
+    "revision_agotada": "La revisión terminó con hallazgos pendientes. Revísalos antes de publicar.",
     "revision_no_disponible": "Revisión independiente no disponible. Revisa el estudio manualmente.",
     "title": "Composición del estudio",
     "late": "El estudio puede tardar más de tres horas.",

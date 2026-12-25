@@ -40,6 +40,14 @@ export function terminalUnit(u: Progress) {
     (u.name === "listo" && (u.pending?.includes("revision_incompleta") || u.pending?.includes("unidad_incompleta")));
 }
 
+// Only a complete page can proceed to stories after the review allowance.
+// Validation and publication still inspect the full edition separately.
+function chaptersPresent(value:unknown){
+  const d=value as {plan?:{chapters?:{id:string}[]};page?:{slides?:{chapter?:string}[]};findings?:unknown}|undefined;
+  const chapters=d?.plan?.chapters,slides=d?.page?.slides;
+  return d?.findings && Array.isArray(chapters) && chapters.length && Array.isArray(slides) &&
+    chapters.every(c=>c?.id && slides.some(s=>s?.chapter===c.id));
+}
 // Count outcomes, never lease changes, budget pauses or journal reconciliation.
 function exhausted(rows: Progress[], last: Progress) {
   const failed = (u: Progress) => u.name === last.name && u.status === "done" &&
@@ -449,8 +457,12 @@ export function ledger(database: Database, s: Scope) {
           const rows = await history(db,s);
           const settled = {...u,status,pending};
           if (exhausted([...rows,settled],settled)) {
-            status = "failed";
-            pending = ["estudio_incompleto",...pending];
+            if(u.name==="revision" && chaptersPresent(head?.document)){
+              pending=["revision_agotada",...pending.filter(n=>n!=="unidad_incompleta" && n!=="proveedor_no_disponible")];
+            }else{
+              status = "failed";
+              pending = ["estudio_incompleto",...pending];
+            }
           }
         }
         const result = await db.query(
