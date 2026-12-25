@@ -331,10 +331,31 @@ export async function extendMassLabelingMapV1(args: { target_revision?:string; d
         OR a.attrelid='public.signal_mass_labeling_study_interest_results'::regclass AND g.tgname='mass_labeling_inherited_interest_check')`)).rows[0]?.ready;
     const copy=deployed?familyCopySqlV1:legacyCopy;
     let carried = 0, interests = 0;
-    for (let at = 0; at < last; at += page) {
+    // For an exact append every settled result has a matching child item.
+    // Walk the result PK directly. The migrated statement guard still checks
+    // both items and the original receipt for every row. Return one cursor
+    // per page, never the old responses. Keep the join for reconciliations.
+    const direct=fresh && deployed;
+    if(direct) {
+      let cursor:string|null=null;
+      while(carried<carry.results) {
+        const moved:{n:number;last:string|null}=(await client.query(`WITH inherited_rows AS (
+          INSERT INTO signal_mass_labeling_results(workspace_id,map_id,root_id,run_id,call_id,status,probabilities,error_code,created_at,inherited)
+          SELECT workspace_id,$3,root_id,run_id,call_id,status,probabilities,error_code,created_at,true
+          FROM signal_mass_labeling_results WHERE workspace_id=$1 AND map_id=$2 AND status<>'error'
+            AND ($4::uuid IS NULL OR root_id>$4::uuid)
+          ORDER BY root_id LIMIT $5 RETURNING root_id
+        ) SELECT count(*)::int n,max(root_id::text COLLATE "C") last FROM inherited_rows`,
+          [args.workspace_id,parent.id,map_id,cursor,page])).rows[0]!;
+        if(!moved.n||!moved.last)fail("mass_labeling_extension_incomplete");
+        cursor=moved.last;
+        carried+=moved.n;
+      }
+    }
+    for (let at = 0; at < last && (!direct || carry.interests>0); at += page) {
       const range = [args.workspace_id, parent.id, map_id, at, page];
-      carried += (await client.query(copy.results, range)).rowCount ?? 0;
-      interests += (await client.query(copy.interests, range)).rowCount ?? 0;
+      if(!direct)carried += (await client.query(copy.results, range)).rowCount ?? 0;
+      if(carry.interests)interests += (await client.query(copy.interests, range)).rowCount ?? 0;
     }
     if (carried !== carry.results || interests !== carry.interests) fail("mass_labeling_extension_incomplete");
     await analyzeExtensionV1(client);

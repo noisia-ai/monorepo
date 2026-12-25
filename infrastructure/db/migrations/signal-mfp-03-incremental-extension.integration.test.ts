@@ -67,7 +67,7 @@ test("A15 | a proved append scores the same 100 roots without comparing whole ma
           if(sql.includes("FULL JOIN old USING(root_id)"))compare++;
           const start=performance.now();
           const answer=await q(sql,params);
-          if(sql.startsWith("INSERT INTO signal_mass_labeling_items(")||sql.startsWith("INSERT INTO signal_mass_labeling_results("))copy+=performance.now()-start;
+          if(sql.startsWith("INSERT INTO signal_mass_labeling_items(")||sql.includes("INSERT INTO signal_mass_labeling_results("))copy+=performance.now()-start;
           return answer;
         };
         const database={query,connect:async()=>({query,release(){}})} as unknown as Pool;
