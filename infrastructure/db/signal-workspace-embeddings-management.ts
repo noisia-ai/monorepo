@@ -1,3 +1,4 @@
+import { appendCovers } from "./signal-append-cut";
 import {admitSignalProcessingWithClientV1} from './signal-processing-policy';
 import { randomUUID } from "node:crypto";
 import { assertSignalWorkspaceEmbeddingProfileV1, quoteSignalWorkspaceEmbeddingCostV1,
@@ -104,9 +105,10 @@ async function quote(queryable: SignalWorkspaceEmbeddingsQueryableV1, workspace:
   // no full corpus text is transferred to Node or sampled to derive the quote.
   const result = await queryable.query<Record<string, unknown>>(`WITH prepared AS MATERIALIZED (
     SELECT run.* FROM signal_corpus_preparation_runs run JOIN signal_corpus_preparation_input_state state USING(workspace_id)
-    WHERE run.workspace_id=$1::uuid AND run.status='completed' AND run.input_revision=state.input_revision
+    WHERE run.workspace_id=$1::uuid AND run.status='completed'
+      AND (run.input_revision=state.input_revision OR ${appendCovers("state","run.input_revision")})
       AND run.chunk_policy_version=$2 AND (run.policy_valid_until IS NULL OR run.policy_valid_until>statement_timestamp())
-    ORDER BY run.completed_at DESC,run.id DESC LIMIT 1
+    ORDER BY run.input_revision DESC,run.completed_at DESC,run.id DESC LIMIT 1
   ), assets AS MATERIALIZED (
     SELECT item.asset_sha256,count(*) root_count FROM signal_corpus_preparation_items item JOIN prepared ON prepared.id=item.run_id
       WHERE item.disposition='eligible' GROUP BY item.asset_sha256
