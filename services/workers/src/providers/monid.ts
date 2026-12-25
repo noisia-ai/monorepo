@@ -103,19 +103,27 @@ function advance(i: ConnectorInput, p: Prepared, output: unknown) {
   const rows: ConnectorPage["rows"] = [];
   if (i.project === "maps" && state.phase === "posts") {
     const countries = new Map(i.replay?.placeCountries);
+    const contexts = new Map(i.replay?.placeContexts);
     const places = new Set<string>(i.replay?.places);
     for (const item of items) {
       const id = field(item, "place_id", "placeId", "id");
       if (!id) { skipped++; continue; }
       places.add(id);
+      const context = [field(item,"name","title","place_name","placeName"),
+        field(item,"category","categoryName","category_name","type"),
+        field(item,"city","address","formatted_address","formattedAddress")]
+        .filter(Boolean).map(value=>value!.replace(/\s+/gu," ").trim().slice(0,240)).join(" · ");
+      if (context) contexts.set(id,context);
       const country = monidCountry(item);
       if (country) countries.set(id, country);
     }
+    if (archive && contexts.size) archive.placeContexts = [...contexts];
     if (archive) archive.places = [...places];
     if (archive && countries.size) archive.placeCountries = [...countries];
-    const parents = Array.from(places, (id) => ({ id, activity: 0, country: countries.get(id) }));
+    const parents = Array.from(places, (id) => ({ id, activity: 0, country: countries.get(id), context: contexts.get(id) }));
     return finish(parents.length ? JSON.stringify({ ...initial(state.start), phase: "reviews", parents }) : null);
   }
+  const place = state.phase === "reviews" ? state.parents[0] : undefined;
   const parent = state.phase === "comments" ? state.parents[0] : undefined;
   const seen = new Set(state.seen);
   const current = new Set<string>();
@@ -140,6 +148,12 @@ function advance(i: ConnectorInput, p: Prepared, output: unknown) {
     normalized.push(row);
   }
   for (const row of normalized) {
+    if (place) {
+      row.type="review";
+      row.thread=place.id;
+      row.context=place.context ?? row.context;
+      row.title=row.context ?? row.title;
+    } else if (parent && parent.context) row.context=parent.context;
     const time = Date.parse(row.published);
     latest = Math.max(latest, time);
     current.add(row.id);
@@ -158,6 +172,7 @@ function advance(i: ConnectorInput, p: Prepared, output: unknown) {
       state.parents.push({
         id: row.id,
         url: row.url,
+        context: row.text.trim().slice(0,4000) || row.title?.slice(0,4000),
         activity: (row.comments ?? 0) + (row.likes ?? 0) + (row.shares ?? 0),
       });
     }

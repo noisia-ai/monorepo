@@ -540,6 +540,7 @@ export function SignalV2Mentions({
   const compactNote = filtered && !categoryOnly ? t("mentions.visibleCount",{n:data.total_count}) : filterNote;
   const card=(record:SignalMentionRecordV1)=><UiMention key={record.subject_id} author={record.author} platform={record.platform}
     date={formatDate(record.occurred_at,data.filter.timezone,locale)} href={record.url}
+    context={record.content_type==="review" && record.title ? signalDisplayTextV1(record.title) : undefined}
     text={signalDisplayTextV1(record.text_snippet||title(record))}
     selection={selecting?choose(record):undefined} interactions={record.interaction_count}
     actions={phone?undefined:<Actions items={[

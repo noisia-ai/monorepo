@@ -332,6 +332,10 @@ export function createSignalSentioneCsvIngester(pool: Pick<Pool, "query">) {
         acc[key || `column_${index + 1}`] = cells[index]?.trim() ?? "";
         return acc;
       }, {});
+      // A capture started before Context was added can still have the old
+      // first-page header. A new part appends context after that entire row.
+      if(params.connectorFormat==="monid-v1" && !header.includes("context") && cells.length===header.length+1)
+        rowObj.context=cells.at(-1)?.trim() ?? "";
       if(!ingestion) {
         try {
           timestamps!.required(pick(rowObj,dateKeys),"Created");
@@ -1199,7 +1203,8 @@ export function createSignalSentioneCsvIngester(pool: Pick<Pool, "query">) {
 
   function normalizeMention(row: CsvRow, sourceFileName: string,
     headerContract: { version: string;hash: string } | null,timestamps:TimestampParser): NormalizedMention {
-    const textRaw = pick(row, textKeys) || pick(row, titleKeys) || "";
+    const review=headerContract?.version==="monid-v1" && pick(row,contentTypeKeys)==="review";
+    const textRaw = pick(row, textKeys) || (review ? "" : pick(row, titleKeys)) || "";
     const textClean = cleanText(textRaw);
     const textHash = hashText(textClean);
     const title = pick(row, titleKeys) || null;

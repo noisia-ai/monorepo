@@ -63,7 +63,7 @@ function absolute(value: string | undefined, anchor: number) {
   return Number.isFinite(time) ? new Date(time).toISOString() : undefined;
 }
 
-export type Parent = { id: string; url?: string; activity: number; country?: string };
+export type Parent = { id: string; url?: string; activity: number; country?: string; context?: string };
 export function normalizeMonid(
   raw: RecordData,
   platform: string,

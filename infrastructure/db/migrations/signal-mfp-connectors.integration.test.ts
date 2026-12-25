@@ -363,6 +363,65 @@ test(scenario+": "+cases[scenario],{
                 requests.push(JSON.parse(String(init.body)).input.body);
                 return Response.json({runId:"synthetic",cost:{value:"0.0002"},output:{places:[{place_id:"synthetic"}]}});
               },sleep:async()=>{}});
+              // A16. The place is part of the review, even when the review does
+              // not name the business or belongs to a different category.
+              await client.query("BEGIN");
+              try {
+                const responses:unknown[]=[{places:[
+                  {place_id:"p",name:"Sample North",category:"Bakery",city:"North"},
+                  {place_id:"q",name:"Sample South",category:"Stationery",address:"South"},
+                  {place_id:"r"}]}];
+                const run=(await client.query("SELECT id FROM signal_connector_runs WHERE workspace_id=$1",[workspace])).rows[0].id;
+                const maps=monidConnector(account,{sleep:async()=>{},send:async()=>Response.json({
+                  status:"COMPLETED",runId:"maps",cost:{value:0.0002},output:responses.shift()
+                })});
+                for(let i=0;i<4;i++){
+                  const job=(await dueConnectors(pool)).find(j=>j.id===run);
+                  assert.ok(job,JSON.stringify((await client.query("SELECT page,reason,status FROM signal_connector_runs WHERE id=$1",[run])).rows));
+                  const held=await reserveConnector(pool,job,new Map([[maps.format,maps]]));
+                  assert.ok(held);
+                  if(i) responses.push({reviews:[{review_id:"r"+i,date:new Date(Date.parse(held.input.from)+i*60000).toISOString(),text:"Nice service "+i}]});
+                  await settleConnector(pool,held,{page:await maps.fetch(held.input)});
+                  if(i===1){
+                    await client.query("UPDATE signal_source_plans SET next_check=now() WHERE revision_id=$1",[revision]);
+                    await advanceSourcePlans(pool);
+                  }
+                }
+                const b=(await client.query("SELECT id,worker_job_id,data_source_id FROM import_batches WHERE connector_run_id=$1",[run])).rows[0];
+                assert.ok(b);
+                await dispatchAndBegin(client,b.id,b.worker_job_id);
+                const reader=createSignalSentioneCsvIngester(pool);
+                const stored=await connectorObject(pool,b.id,workspace,b.data_source_id);
+                const inspection=await reader.inspectSentioneCsvStream({connectorFormat:stored.format,stream:stored.stream});
+                const imported=await reader.ingestSentioneCsvStream({workspaceId:workspace,dataSourceId:b.data_source_id,
+                  importBatchId:b.id,sourceFileName:"monid-v1",sourceTimezone:"UTC",connectorFormat:stored.format,
+                  stream:(await connectorObject(pool,b.id,workspace,b.data_source_id)).stream});
+                assert.equal(imported.stats.record_count,3);
+                await client.query("SELECT * FROM complete_signal_workspace_import_v1($1,$2,$3,3,3,0,0,$4)",
+                  [b.id,b.worker_job_id,imported.fileHash,inspection.sizeBytes]);
+                const read=async()=> (await client.query(`SELECT content_type,title,raw_metadata#>>'{row,context}' context
+                  FROM mentions WHERE workspace_id=$1 AND source_file_id=$2 ORDER BY published_at`,[workspace,b.id])).rows;
+                const records=await read();
+                assert.deepEqual(records.map(r=>r.content_type),["review","review","review"]);
+                assert.deepEqual(records.map(r=>r.context),["Sample North · Bakery · North","Sample South · Stationery · South",""]);
+                assert.equal(records[0].title,records[0].context);
+                const {SIGNAL_CATEGORY_FOCUS_TEXT_SQL_V1}=await import("../signal-focus-input");
+                const inputs=await client.query(`SELECT ${SIGNAL_CATEGORY_FOCUS_TEXT_SQL_V1} input FROM mentions mention
+                  CROSS JOIN (SELECT ''::text AS text) item WHERE workspace_id=$1 AND source_file_id=$2 ORDER BY published_at`,[workspace,b.id]);
+                const judge=(text:string)=>text.includes("Bakery")?"about":"other_sense";
+                assert.deepEqual(inputs.rows.map(r=>judge(r.input)),["about","other_sense","other_sense"]);
+                assert.match(inputs.rows[1].input,/Stationery.*Nice service/s);
+                assert.equal(inputs.rows[2].input,"Nice service 3");
+                const {backfillMonidReviews}=await import("../monid-backfill");
+                await client.query(`UPDATE mentions SET content_type='post',title=NULL,raw_metadata=raw_metadata#-'{row,context}'
+                  WHERE workspace_id=$1 AND source_file_id=$2`,[workspace,b.id]);
+                assert.equal((await backfillMonidReviews(client,workspace)).recoverable,2);
+                assert.equal((await backfillMonidReviews(client,randomUUID(),true)).written,0);
+                assert.equal((await backfillMonidReviews(client,workspace,true)).written,2);
+                assert.equal((await backfillMonidReviews(client,workspace,true)).written,0);
+                assert.deepEqual((await read()).slice(0,2),records.slice(0,2));
+                assert.equal((await read())[2].context,null);
+              } finally { await client.query("ROLLBACK"); }
               // Simulate a legacy term rejected before a provider attempt.
               await client.query("BEGIN");
               try {
