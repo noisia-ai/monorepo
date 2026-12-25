@@ -1,0 +1,71 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import pg from "pg";
+import {refreshSignalMentionAttributesV1} from "../signal-mention-attributes-store";
+import {countSignalMentionAttributesV1, type SignalMentionAttributeSourcesV1} from "../signal-mention-attributes";
+
+test("A15 | only changed roots are resolved again, including country and focus corrections", {
+  skip:process.env.NOISIA_MFP_PG_CI!=="true", timeout:600000,
+},async()=>{
+  const url=new URL(process.env.DATABASE_URL!);
+  assert.equal(url.hostname,"127.0.0.1");
+  assert.equal(url.pathname,"/noisia_mfp_ci");
+  const db=new pg.Client({connectionString:url.href});
+  await db.connect();
+  const workspace_id="00000000-0000-4000-8000-000000000001", map_id="00000000-0000-4000-8000-000000000002";
+  const sources:SignalMentionAttributeSourcesV1={workspace_id,map_id,market:null,pages:{},pages_study_id:null,
+    focus_question_id:8,focus_thread_question_id:9,focus_leaving:[],focus_all_roots:true,focus_lines:null};
+  try{
+    const q=db.query.bind(db);
+    assert.match((await q("SHOW server_version")).rows[0].server_version,/^17[.]/);
+    await q("SET search_path=pg_temp,public,extensions");
+    const scanned:number[]=[];
+    for(const n of [100000,1000000]){
+      await q("BEGIN");
+      await q(`CREATE TEMP TABLE signal_mass_labeling_maps AS SELECT '${workspace_id}'::uuid workspace_id,
+          '${map_id}'::uuid id,${n} root_count,NULL::uuid extends_map_id,NULL::jsonb extension;
+        CREATE TEMP TABLE signal_mass_labeling_items AS SELECT workspace_id,id map_id,md5(i::text)::uuid root_id,
+          i ordinal,'sha256:aa' input_digest FROM signal_mass_labeling_maps,generate_series(1,${n}) i;
+        CREATE UNIQUE INDEX ON signal_mass_labeling_items(map_id,root_id);
+        CREATE TEMP TABLE mentions AS SELECT workspace_id,root_id id,'CA'::text country,NULL::text url FROM signal_mass_labeling_items;
+        CREATE UNIQUE INDEX ON mentions(id);
+        CREATE TEMP TABLE signal_listening_answers(workspace_id uuid,root_id uuid,question_id bigint,choice text,probabilities jsonb,input_sha bytea);
+        CREATE UNIQUE INDEX ON signal_listening_answers(question_id,root_id);
+        CREATE TEMP TABLE signal_mass_labeling_root_attributes(LIKE public.signal_mass_labeling_root_attributes INCLUDING ALL);
+        CREATE TEMP TABLE signal_mass_labeling_attribute_states(LIKE public.signal_mass_labeling_attribute_states INCLUDING ALL);
+        ALTER TABLE pg_temp.signal_mass_labeling_attribute_states ADD COLUMN IF NOT EXISTS attribute_snapshot pg_snapshot;
+        CREATE TEMP TABLE signal_root_changes(workspace_id uuid,root_id uuid,kind text,writing_xid xid8);
+        ANALYZE signal_mass_labeling_items; ANALYZE mentions;`);
+      const measured:number[]=[];
+      const query=async(sql:string,params:unknown[])=>{
+        if(/^(BEGIN|COMMIT|ROLLBACK|SET LOCAL search_path)/.test(sql))return q("SELECT 1");
+        const result=await q(sql,params);
+        if(result.rows[0]?.written!==undefined)measured.push(result.rows[0].mentions);
+        return result;
+      };
+      const database={query,connect:async()=>({query,release(){}})} as never;
+      const refresh=()=>refreshSignalMentionAttributesV1({database,workspace_id,map_id,parts:{sources:async()=>sources}});
+      const cold=performance.now();
+      assert.equal((await refresh()).written,n);
+      const before=Math.round(performance.now()-cold);
+      await q(`INSERT INTO signal_root_changes SELECT workspace_id,root_id,'mention',pg_current_xact_id()
+          FROM signal_mass_labeling_items WHERE ordinal<=100;
+        UPDATE mentions SET country='ES' WHERE id IN (SELECT root_id FROM signal_root_changes);
+        INSERT INTO signal_listening_answers SELECT workspace_id,root_id,8,'about','{"about":0.75}',decode('aa','hex') FROM signal_root_changes;
+        ANALYZE signal_mass_labeling_root_attributes`);
+      const start=performance.now(),after=await refresh();
+      const ms=Math.round(performance.now()-start);
+      assert.equal(after.mentions,n);
+      assert.equal(after.written,100);
+      scanned.push(measured.at(-1)!);
+      console.log("A15 attributes",JSON.stringify({n,before,ms,measured}));
+      const expected=await countSignalMentionAttributesV1(db as never,sources);
+      const state=(await q("SELECT * FROM signal_mass_labeling_attribute_states")).rows[0];
+      for(const key of ["countries","mentions","country_sources","category_focus","focus_asked"] as const)
+        assert.deepEqual(state[key],expected[key]);
+      assert.equal((await refresh()).written,0);
+      await q("ROLLBACK");
+    }
+    assert.deepEqual(scanned,[100,100]);
+  } finally {await db.end();}
+});

@@ -75,8 +75,8 @@ jobs:
           for file in infrastructure/db/study-book/data-*.postgres.test.ts infrastructure/db/migrations/signal-mfp-*.integration.test.ts; do
             case "${file##*/}" in
               # Share the two longest remaining fixtures with the shortest job.
-              signal-mfp-mass-labeling.integration.test.ts|signal-mfp-legacy-engine.integration.test.ts|signal-mfp-import-finalization.integration.test.ts) suite=labeling ;;
-              data-*.postgres.test.ts|signal-mfp-native-product-engine.integration.test.ts|signal-mfp-worker-import-closure.integration.test.ts|signal-mfp-corpus-readiness-scan.integration.test.ts) suite=engine ;;
+              signal-mfp-03-incremental-facts.integration.test.ts|signal-mfp-mass-labeling.integration.test.ts|signal-mfp-legacy-engine.integration.test.ts|signal-mfp-import-finalization.integration.test.ts) suite=labeling ;;
+              signal-mfp-03-incremental-attributes.integration.test.ts|data-*.postgres.test.ts|signal-mfp-native-product-engine.integration.test.ts|signal-mfp-worker-import-closure.integration.test.ts|signal-mfp-corpus-readiness-scan.integration.test.ts) suite=engine ;;
               *) suite=remaining ;;
             esac
             [[ "$suite" == "$SUITE" ]] || continue
