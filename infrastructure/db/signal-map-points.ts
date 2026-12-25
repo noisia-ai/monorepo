@@ -21,10 +21,11 @@ export function pointItems(roots: string, segments=false) {
   )` : ""}`;
 }
 
-export function pointAttributes(roots: string) {
+export function pointAttributes(roots: string, preserve=false) {
   const ids=sourceIds("attribute");
   return `signal_map_attributes_v1 AS MATERIALIZED (
-    SELECT DISTINCT ON (a.root_id) $2::uuid map_id,a.root_id,a.country,a.country_source,a.category_focus
+    SELECT DISTINCT ON (a.root_id) a.workspace_id,$2::uuid map_id,a.root_id,a.country,a.country_source,a.category_focus
+      ${preserve?",a.category_focus_probability":""}
     FROM signal_mass_labeling_root_attributes a
     WHERE a.workspace_id=$1 AND a.map_id=ANY(${ids}) AND a.root_id=ANY(${roots}::uuid[])
     ORDER BY a.root_id,array_position(${ids},a.map_id)

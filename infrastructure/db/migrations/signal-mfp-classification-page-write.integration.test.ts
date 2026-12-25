@@ -12,7 +12,10 @@ import type { LabelingRunV1 } from "../signal-labeling-runs";
 const RESULTS = "signal_mass_labeling_results", INTERESTS = "signal_mass_labeling_study_interest_results";
 const TABLES = ["signal_labeling_calls", "signal_labeling_runs", "signal_labeler_versions", "signal_mass_labeling_items", "signal_mass_labeling_maps",
   "signal_mass_labeling_runs", RESULTS, INTERESTS, "signal_mass_labeling_root_segments", "signal_mass_labeling_topic_probabilities",
-  "signal_studio_pending", "signal_monitoring_insight_input_state", "signal_workspace_features"];
+  "signal_studio_pending", "signal_monitoring_insight_input_state", "signal_workspace_features",
+  // The copied segment triggers journal changed roots and wake the topic
+  // publisher. Both must use this fixture's schema and identities.
+  "signal_root_changes", "signal_map_refresh_queue", "signal_listening_cycles", "signal_topic_fact_states"];
 // The triggers of these three are copied: a page is inserted into the first, and its trigger updates the other two.
 const TRIGGERED = [RESULTS, "signal_mass_labeling_root_segments", "signal_mass_labeling_topic_probabilities"];
 const PAGE = 1000, OTHER_ROOTS = 100_000, MAP_ROOTS = 6000, PAGES_BEFORE = 4;
@@ -187,6 +190,11 @@ test("a page of classification answers reads the stored tables by their key, wha
       [...[0, 1, 2, 3].map(position => ({ position, pairs: PAGES_BEFORE * PAGE, answered: PAGES_BEFORE * PAGE })),
         { position: null, pairs: PAGES_BEFORE * PAGE * 4, answered: 0 }], "a topic that was not asked about keeps no position and no probability");
     assert.equal((await client.query(`SELECT count(*)::int n FROM signal_mass_labeling_root_segments WHERE map_id=$1 AND promotion_probability=0.1`, [map])).rows[0].n, PAGES_BEFORE * PAGE);
+
+    assert.equal((await client.query(`SELECT count(*)::int n FROM signal_root_changes
+      WHERE workspace_id=$1 AND kind='fact'`, [run.workspace_id])).rows[0].n, PAGES_BEFORE * PAGE);
+    assert.equal((await client.query("SELECT FROM public.signal_root_changes WHERE workspace_id=$1 LIMIT 1",
+      [run.workspace_id])).rowCount, 0, "the synthetic pages never write the shared journal");
 
     // The next page: the two statements a page is written with.
     const next = await within(() => write(page(PAGES_BEFORE)));

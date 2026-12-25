@@ -37,7 +37,9 @@ export async function assertSignalMentionAttributesKeptV1(fixture: { database: P
         await query("DELETE FROM signal_root_changes WHERE workspace_id=$1 AND kind='fact'",[workspace_id]);
       }
       const done = await refreshSignalMentionAttributesV1({ database, workspace_id, map_id });
-      assert.deepEqual([done.map_id, done.mentions, done.written], [map_id, roots, roots]);
+      const stored=await query("SELECT count(*)::int n FROM signal_mass_labeling_root_attributes WHERE workspace_id=$1 AND map_id=$2",[workspace_id,map_id]);
+      assert.deepEqual([done.map_id, done.mentions, done.written], [map_id, roots, stored.rows[0]!.n]);
+      assert.equal(done.written,map_id===fixture.extension_map_id?1:roots,"the extension only writes the new root");
       if(map_id===fixture.extension_map_id) {
         const changed=await query(`SELECT root_id FROM signal_root_changes WHERE workspace_id=$1 AND kind='fact'
           ORDER BY root_id`,[workspace_id]);
@@ -76,7 +78,7 @@ export async function assertSignalMentionAttributesKeptV1(fixture: { database: P
       // back, and asking for that label gives it alone. Its country filters it the same way.
       await query("SAVEPOINT mention_attributes_passing");
       const passing = (await query(`UPDATE signal_mass_labeling_root_attributes SET category_focus='passing',category_focus_probability=0.9,country='MX',country_source='provider'
-        WHERE map_id=$1 AND root_id=(SELECT root_id FROM signal_map_attributes_v1 WHERE map_id=$1 ORDER BY root_id LIMIT 1) RETURNING root_id`, [map_id])).rows.length;
+        WHERE map_id=$1 AND root_id=(SELECT root_id FROM signal_mass_labeling_root_attributes WHERE map_id=$1 ORDER BY root_id LIMIT 1) RETURNING root_id`, [map_id])).rows.length;
       assert.equal(passing, 1);
       const elsewhere = (await query("SELECT count(*)::int n FROM signal_map_attributes_v1 WHERE map_id=$1 AND country='MX' AND category_focus<>'passing'", [map_id])).rows[0]!.n as number;
       assert.deepEqual([await shown(), await shown({ category_focus: ["about", "passing", "other_sense", "undetermined"] }), await shown({ category_focus: ["passing"] }),
