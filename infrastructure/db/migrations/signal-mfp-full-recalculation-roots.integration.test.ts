@@ -50,7 +50,10 @@ test("a full recalculation reads exactly the view's current roots of its own wor
     }
     const secondRun = await prepare(twice);
     assert.notEqual(secondRun, firstRun, "the fixture must hold two completed preparations of one workspace");
-    const eligible = (await database.query(`SELECT run_id::text run_id,count(*)::int roots FROM signal_corpus_preparation_items
+    const written=await database.query(`SELECT root_id FROM signal_corpus_preparation_items
+      WHERE workspace_id=$1 AND run_id=$2 ORDER BY root_id`,[twice.workspace_id,secondRun]);
+    assert.deepEqual(written.rows.map(row=>row.root_id),[...added].sort(),"only the two new items require storage");
+    const eligible = (await database.query(`SELECT run_id::text run_id,count(*)::int roots FROM signal_corpus_manifest_v1
       WHERE workspace_id=$1 AND disposition='eligible' GROUP BY run_id`, [twice.workspace_id])).rows;
     assert.deepEqual(Object.fromEntries(eligible.map(row => [row.run_id, row.roots])), { [firstRun]: 5, [secondRun]: 7 },
       "the older preparation keeps its eligible items beside the current one");

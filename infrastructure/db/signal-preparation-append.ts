@@ -28,12 +28,15 @@ export async function preparationAppend(
         EXCEPT SELECT evidence||jsonb_build_object('authorized',authorized) FROM corpus_preparation_snapshot_sources)
   `,[workspace,previous,limit])).rows[0];
   if(!prior?.batches?.length)return;
+  // The listening lexicon also emits 'input' events for old roots on
+  // its first publication. They cannot change a text manifest. The
+  // revision lock already excludes text/source/inclusion changes.
   // The same xid may include several transitions. A missing row, an old
   // source that gained another link or an input correction is not a clean
   // append. Only the bounded set is inspected by the fast path.
   const changed=await db.query<{invalid:boolean;metadata:string[]}>(`WITH touched AS MATERIALIZED (
     SELECT root_id,kind FROM signal_root_changes WHERE workspace_id=$1
-      AND kind IN ('mention','membership','input') AND writing_xid>=pg_snapshot_xmin($3::pg_snapshot)
+      AND kind IN ('mention','membership') AND writing_xid>=pg_snapshot_xmin($3::pg_snapshot)
       AND NOT pg_visible_in_snapshot(writing_xid,$3::pg_snapshot) LIMIT 12289
     ), resolved AS MATERIALIZED (
       SELECT t.*,m.id,m.canonical_mention_id,EXISTS(

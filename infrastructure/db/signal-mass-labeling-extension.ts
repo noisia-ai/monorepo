@@ -250,6 +250,9 @@ export async function extendMassLabelingMapV1(args: { target_revision?:string; d
       SELECT workspace_id,$3,topic_key,definition_digest,group_ids,centroid FROM signal_mass_labeling_topics WHERE workspace_id=$1 AND map_id=$2`,
       [args.workspace_id, parent.id, map_id]);
     if (asked > 0) {
+      // provedAppend enumerated these exact physical additions. Only a
+      // reconciliation after a correction needs to expand prior manifests.
+      const inputs=fresh?"signal_corpus_preparation_items":"signal_corpus_manifest_v1";
       // The mentions the load brought, and the ones whose text changed: each chunk with its vector, as the first map
       // read them, and the same statements that gave every mention of the first map its closest topics.
       await client.query("DROP TABLE IF EXISTS pg_temp.mass_chunks,pg_temp.mass_assignments,pg_temp.mass_scores,pg_temp.mass_topic_vectors,pg_temp.mass_map_items,pg_temp.mass_map_roots,pg_temp.mass_batch_chunks,pg_temp.mass_root_vectors,pg_temp.mass_candidate_catalog");
@@ -257,7 +260,7 @@ export async function extendMassLabelingMapV1(args: { target_revision?:string; d
         SELECT item.root_id,item.fingerprint,asset.full_text,(chunk.ordinality-1)::int chunk_index,
           chunk.value->>'sha256' chunk_sha256,(chunk.value->>'start')::int start_offset,(chunk.value->>'end')::int end_offset,
           cache.embedding
-        FROM signal_corpus_manifest_v1 item
+        FROM ${inputs} item
         JOIN signal_corpus_text_assets asset ON asset.workspace_id=item.workspace_id AND asset.text_sha256=item.asset_sha256
           AND asset.chunk_policy_version=item.chunk_policy_version
         CROSS JOIN LATERAL jsonb_array_elements(asset.chunks->'chunks') WITH ORDINALITY chunk
@@ -272,7 +275,7 @@ export async function extendMassLabelingMapV1(args: { target_revision?:string; d
       // Every chunk of every one of them has its vector, or the map is not extended: a mention without one would be
       // left out without anybody knowing.
       const expected = (await client.query<{ chunks: number }>(`SELECT COALESCE(sum(jsonb_array_length(asset.chunks->'chunks')),0)::int chunks
-        FROM signal_corpus_manifest_v1 item
+        FROM ${inputs} item
         JOIN signal_corpus_text_assets asset ON asset.workspace_id=item.workspace_id AND asset.text_sha256=item.asset_sha256
           AND asset.chunk_policy_version=item.chunk_policy_version
         WHERE item.workspace_id=$1 AND item.run_id=$2 AND item.disposition='eligible'

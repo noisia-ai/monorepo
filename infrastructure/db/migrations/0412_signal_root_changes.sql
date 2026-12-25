@@ -162,7 +162,7 @@ BEGIN
  IF OLD.manifest_sources=NEW.manifest_sources AND
     (cardinality(OLD.manifest_sources)=0 OR OLD.previous_run_id IS NOT DISTINCT FROM NEW.previous_run_id)
  THEN RETURN NEW; END IF;
- IF cardinality(OLD.manifest_sources)>0 OR OLD.phase<>'snapshotting'
+ IF cardinality(OLD.manifest_sources)>0 OR OLD.phase<>'snapshotting' OR OLD.status<>'running'
    OR NEW.phase<>'chunking' OR NEW.status<>'running' OR NEW.manifest_snapshot IS NULL
    OR NOT EXISTS (
     SELECT FROM public.signal_corpus_preparation_runs parent
@@ -171,6 +171,12 @@ BEGIN
       AND NEW.manifest_sources=array_prepend(parent.id,parent.manifest_sources)
       AND (NEW.counts->>'reused_roots')::int=(parent.counts->>'total_roots')::int
       AND (NEW.counts->>'changed_roots')::int=0 AND (NEW.counts->>'removed_roots')::int=0
+   ) OR EXISTS (
+     SELECT FROM public.signal_corpus_preparation_items fresh
+     WHERE fresh.workspace_id=NEW.workspace_id AND fresh.run_id=NEW.id
+       AND EXISTS (SELECT FROM public.signal_corpus_preparation_items previous
+          WHERE previous.workspace_id=fresh.workspace_id AND previous.root_id=fresh.root_id
+            AND previous.run_id=ANY(NEW.manifest_sources))
    ) THEN RAISE EXCEPTION 'manifest_parent_invalid'; END IF;
  RETURN NEW;
 END $$;

@@ -20,12 +20,15 @@ export async function provedAppend(client:Pick<PoolClient,"query">,workspace:str
       AND (p.counts->>'eligible_roots')::int-m.root_count BETWEEN 1 AND 4096`,
     [workspace,parent,prepared])).rows[0];
   if (!proof?.imports?.length)return;
+  // A newly admitted root must have its own physical row. Reading the
+  // composed view here can also hash every inherited row before filtering.
   const roots=(await client.query<{root_id:string}>(`WITH incoming AS MATERIALIZED (
     SELECT DISTINCT m.canonical_mention_id AS root_id FROM signal_mention_import_memberships path
     JOIN mentions m ON m.workspace_id=path.workspace_id AND m.id=path.mention_id
     WHERE path.workspace_id=$1 AND path.import_batch_id=ANY($4::uuid[])
   ) SELECT i.root_id FROM incoming n
-    JOIN signal_corpus_manifest_v1 i ON i.workspace_id=$1 AND i.run_id=$3 AND i.root_id=n.root_id AND i.disposition='eligible'
+    CROSS JOIN LATERAL (SELECT root_id FROM signal_corpus_preparation_items i
+      WHERE i.workspace_id=$1 AND i.run_id=$3 AND i.root_id=n.root_id AND i.disposition='eligible' OFFSET 0) i
     WHERE NOT EXISTS(SELECT FROM signal_mass_labeling_items old WHERE old.workspace_id=$1 AND old.map_id=$2 AND old.root_id=n.root_id)
     LIMIT 4097`,[workspace,parent,prepared,proof.imports])).rows.map(r=>r.root_id);
   if(roots.length!==proof.added)return;

@@ -5,7 +5,9 @@
 // Both quote and admission run this inside their own statement snapshot.
 export const embeddingAssets = (profile:string) => `
   prior AS MATERIALIZED (
-    SELECT old.id,old.workspace_id,old.accepted_imports previous_imports,p.accepted_imports,
+    SELECT old.id,old.workspace_id,
+      ARRAY[old.id]||ARRAY(SELECT value::uuid FROM jsonb_array_elements_text(to_jsonb(old)->'manifest_sources')) parts,
+      old.accepted_imports previous_imports,p.accepted_imports,
       (p.counts->>'eligible_roots')::bigint-(old.counts->>'eligible_roots')::bigint added,
       (receipt.counts->>'completed_roots')::bigint roots,
       (receipt.counts->>'processed_chunk_references')::bigint refs,
@@ -40,19 +42,20 @@ export const embeddingAssets = (profile:string) => `
     SELECT item.asset_sha256
     FROM prior CROSS JOIN prepared p CROSS JOIN added_roots r
     CROSS JOIN LATERAL (
-      SELECT asset_sha256 FROM signal_corpus_manifest_v1 i
+      SELECT asset_sha256 FROM signal_corpus_preparation_items i
       WHERE i.workspace_id=prior.workspace_id AND i.run_id=p.id AND i.root_id=r.root_id AND i.disposition='eligible'
       OFFSET 0
     ) item
-    WHERE NOT EXISTS (SELECT FROM signal_corpus_manifest_v1 old WHERE old.run_id=prior.id
-        AND old.workspace_id=prior.workspace_id AND old.root_id=r.root_id OFFSET 0)
-      -- On a corpus with one highly repeated text, an equality test
-      -- predicts almost every row matches. Seek the first key >= this
-      -- hash instead. A miss must not read the whole parent.
-      AND item.asset_sha256 IS DISTINCT FROM (
-        SELECT old.asset_sha256 FROM signal_corpus_manifest_v1 old WHERE old.run_id=prior.id
-          AND old.workspace_id=prior.workspace_id AND old.disposition='eligible' AND old.asset_sha256>=item.asset_sha256
-        ORDER BY old.asset_sha256 LIMIT 1)
+    WHERE NOT EXISTS (SELECT FROM unnest(prior.parts) part(id)
+      WHERE EXISTS (SELECT FROM signal_corpus_preparation_items old WHERE old.run_id=part.id
+        AND old.workspace_id=prior.workspace_id AND old.root_id=r.root_id OFFSET 0))
+      -- One index seek per physical part, even when the parent has
+      -- multiple generations or one highly repeated text.
+      AND NOT EXISTS (SELECT FROM unnest(prior.parts) part(id)
+        WHERE item.asset_sha256=(
+          SELECT old.asset_sha256 FROM signal_corpus_preparation_items old WHERE old.run_id=part.id
+            AND old.workspace_id=prior.workspace_id AND old.disposition='eligible' AND old.asset_sha256>=item.asset_sha256
+          ORDER BY old.asset_sha256 LIMIT 1))
     LIMIT 4097
   ), covered AS MATERIALIZED (
     SELECT * FROM prior WHERE added=(SELECT count(*) FROM incoming)
