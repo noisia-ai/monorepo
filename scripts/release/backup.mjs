@@ -114,6 +114,8 @@ const lateMarkers = {
   "0403": ["source_settlement", 2],
   "0405": ["private_daily_pause", 2],
   "0409": ["monid_rights", 1],
+  "0419": ["attribute_lineage", 1],
+  "0420": ["attribute_sources", 1],
 };
 
 export function checkLateMarkers(marker, through, checkout) {
@@ -186,6 +188,14 @@ export async function verifyMigrationCut(client, through) {
        AND attname='failures' AND atttypid='integer'::regtype AND attnotnull) AS settlement_columns,
     pg_catalog.pg_get_functiondef(
        'public.enforce_signal_acquisition_import_seal_v1()'::regprocedure) AS import_seal,
+    -- Both files replace one view. Its definition tells the three shapes apart.
+    (SELECT count(*)::int FROM pg_catalog.pg_class v
+       WHERE v.oid=pg_catalog.to_regclass('public.signal_map_attributes_v1')
+         AND position('nearer' IN pg_catalog.pg_get_viewdef(v.oid)) > 0) AS attribute_lineage,
+    (SELECT count(*)::int FROM pg_catalog.pg_class v
+       WHERE v.oid=pg_catalog.to_regclass('public.signal_map_attributes_v1')
+         AND position('nearer' IN pg_catalog.pg_get_viewdef(v.oid)) > 0
+         AND position('WITH ORDINALITY' IN pg_catalog.pg_get_viewdef(v.oid)) = 0) AS attribute_sources,
     (SELECT count(*)::int FROM pg_catalog.pg_proc p
        WHERE p.oid=pg_catalog.to_regprocedure('public.guard_signal_acquisition_discard_v1()')
          AND 'search_path=public, pg_temp'=ANY(p.proconfig)

@@ -46,8 +46,9 @@ const late = {
   "0395": ["review_basis", 2], "0396": ["connector_recovery", 5],
   "0403": ["source_settlement", 2],
 };
-const lateAt = through => Object.fromEntries(Object.entries(late).map(([version,[key,count]]) =>
-  [key, version <= through ? count : 0]));
+const lateAt = through => ({attribute_lineage:0, attribute_sources:0,
+  ...Object.fromEntries(Object.entries(late).map(([version,[key,count]]) =>
+    [key, version <= through ? count : 0]))});
 
 test("each late marker detects partial, earlier and later schemas before storage", () => {
   for (const [version,[key,count]] of Object.entries(late)) {
@@ -231,6 +232,18 @@ test("0410 checks the discard guard privileges and search path", () => {
   checkLateMarkers(before, "0408");
   assert.throws(()=>checkLateMarkers({...before,private_discard:0},"0410"),/0410/);
   checkLateMarkers({...before,private_discard:1},"0410");
+});
+
+test("0419 and 0420 tell the three shapes of the attribute view apart", () => {
+  const inherited = {...lateAt("0403"), private_daily_pause:2, monid_rights:1, private_discard:1};
+  const seeking = {...inherited, attribute_lineage:1}, sources = {...seeking, attribute_sources:1};
+  checkLateMarkers(inherited, "0418");
+  checkLateMarkers(seeking, "0419");
+  checkLateMarkers(sources, "0420");
+  assert.throws(()=>checkLateMarkers(seeking, "0418"),/0419/);
+  assert.throws(()=>checkLateMarkers(inherited, "0419"),/0419/);
+  assert.throws(()=>checkLateMarkers(sources, "0419"),/0420/);
+  assert.throws(()=>checkLateMarkers(seeking, "0420"),/0420/);
 });
 
 test("0405 requires both daily pause functions to be private, even after later cuts", () => {
