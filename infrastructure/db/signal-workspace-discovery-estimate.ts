@@ -26,7 +26,7 @@ export async function loadSignalDiscoveryEstimateV1(args: { queryable: Pick<Pool
   const row=(await args.queryable.query<{roots:string;chunks:string;text_bytes:string}>(`SELECT count(*)::text roots,
     COALESCE(sum(jsonb_array_length(asset.chunks->'chunks')),0)::text chunks,
     COALESCE(sum(octet_length(asset.full_text)),0)::text text_bytes
-    FROM signal_corpus_preparation_items item
+    FROM signal_corpus_manifest_v1 item
     JOIN signal_corpus_text_assets asset ON asset.workspace_id=item.workspace_id AND asset.text_sha256=item.asset_sha256
       AND asset.chunk_policy_version=item.chunk_policy_version
     JOIN signal_mention_facets_current_v1 facet ON facet.workspace_id=item.workspace_id

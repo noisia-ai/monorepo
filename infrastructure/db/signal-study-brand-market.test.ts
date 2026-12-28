@@ -37,7 +37,7 @@ const study = (template: typeof SIGNAL_STUDY_TB_TEMPLATE_V3_11, source: "brand" 
     created_at: "", started_at: null, completed_at: null };
 };
 const counted = (calls: Call[]) => calls.find(call => call.sql.startsWith("SELECT count(*)::int roots FROM ("))!;
-const brandColumn = /\(\$(\d+)::jsonb->>\(SELECT answer\.choice FROM signal_listening_answers answer\s+JOIN signal_mass_labeling_items own ON own\.workspace_id=\$1 AND own\.map_id=\$2 AND own\.root_id=mention\.id\s+WHERE answer\.question_id=\$(\d+) AND answer\.root_id=mention\.id AND answer\.workspace_id=\$1 AND answer\.input_sha=decode\(substr\(own\.input_digest,8\),'hex'\)\)\) brand,NULLIF\(upper\(btrim\(mention\.country\)\),''\) provider/u;
+const brandColumn = /\(\$(\d+)::jsonb->>\(SELECT answer\.choice FROM signal_listening_answers answer\s+JOIN signal_map_items_v1 own ON own\.workspace_id=\$1 AND own\.map_id=\$2 AND own\.root_id=mention\.id\s+WHERE answer\.question_id=\$(\d+) AND answer\.root_id=mention\.id AND answer\.workspace_id=\$1 AND answer\.input_sha=decode\(substr\(own\.input_digest,8\),'hex'\)\)\) brand,NULLIF\(upper\(btrim\(mention\.country\)\),''\) provider/u;
 
 test("the brand's market question is read by a study of r16b-v3.11 when the brand has one and the listening asked it", async () => {
   const made = fake(withMarket);

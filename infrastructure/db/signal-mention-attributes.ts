@@ -74,7 +74,7 @@ export const SIGNAL_MENTION_FOCUS_BASE_ANSWERS_SQL_V1 =
 export const SIGNAL_MENTION_FOCUS_BASE_MATCHED_SQL_V1 =
   "SELECT count(*)::int matched FROM signal_mass_labeling_category_matches WHERE workspace_id=$1 AND policy_revision=$2::int AND matched";
 export const SIGNAL_MENTION_FOCUS_BASE_LEAVING_SQL_V1 =
-  "SELECT root_id::text root_id FROM signal_mass_labeling_root_attributes WHERE map_id=$1 AND category_focus IN('passing','other_sense') ORDER BY root_id";
+  "SELECT root_id::text root_id FROM signal_map_attributes_v1 WHERE map_id=$1 AND category_focus IN('passing','other_sense') ORDER BY root_id";
 /**
  * The digest of what the base of the category is resolved from, read without reading the mentions: the map, the
  * lexicon and its revision, the question (the classifier and the category it names), the reading rule, the lines the
@@ -179,7 +179,7 @@ export const signalMentionAttributesSqlV1 = (first = 1) => {
     ${SIGNAL_MENTION_COUNTRY_SOURCE_SQL_V1} country_source,
     CASE WHEN focus.choice='about' THEN 'about' WHEN focus.choice IS NOT NULL AND (${$(7)}::uuid[] IS NULL OR leaving.root_id IS NOT NULL) THEN focus.choice ELSE 'undetermined' END category_focus,
     CASE WHEN focus.choice='about' OR ${$(7)}::uuid[] IS NULL OR leaving.root_id IS NOT NULL THEN focus.probability END category_focus_probability
-  FROM signal_mass_labeling_items item
+  FROM signal_map_items_v1 item
   JOIN mentions mention ON mention.id=item.root_id AND mention.workspace_id=item.workspace_id
   CROSS JOIN LATERAL (SELECT ${signalMentionBrandCountrySqlV1({ workspace: `${$(0)}::uuid`, map: `${$(1)}::uuid`, question: `${$(2)}::bigint`, countries: $(3) })} brand,
     ${SIGNAL_MENTION_PROVIDER_COUNTRY_SQL_V1} provider,${signalMentionPageCountrySqlV1({ pattern: `${$(4)}::text`, pages: $(5) })} page_country) place

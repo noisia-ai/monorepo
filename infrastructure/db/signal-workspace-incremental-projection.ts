@@ -142,7 +142,7 @@ export async function readSignalWorkspaceIncrementalProjectionRootsV1(args:Signa
     FROM signal_topic_membership_overrides correction WHERE correction.workspace_id=item.workspace_id AND correction.canonical_root_id=item.root_id
      AND correction.origin_input_contract='workspace-topic-classification-v1' AND correction.root_fingerprint=item.fingerprint
      AND correction.context_digest=$4),''),'UTF8')),'hex') correction_digest
-   FROM signal_corpus_preparation_items item JOIN signal_corpus_text_assets asset ON asset.workspace_id=item.workspace_id
+   FROM signal_corpus_manifest_v1 item JOIN signal_corpus_text_assets asset ON asset.workspace_id=item.workspace_id
     AND asset.text_sha256=item.asset_sha256 AND asset.chunk_policy_version=item.chunk_policy_version
    WHERE item.run_id=$1::uuid AND item.workspace_id=$2::uuid AND item.disposition='eligible' AND ($6::uuid[] IS NULL OR item.root_id=ANY($6::uuid[])) AND ($3::uuid IS NULL OR item.root_id>$3::uuid)
    ORDER BY item.root_id LIMIT $5`,[current.snapshot.preparation_run_id,args.workspace_id,args.after_root_id??null,current.snapshot.context_digest,limit+1,current.snapshot.discovery_population?.root_ids??null])).rows;

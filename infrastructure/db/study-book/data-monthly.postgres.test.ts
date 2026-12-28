@@ -31,8 +31,10 @@ test("the monthly cut excludes named competitors just like the engine",{
     await db.query(`
       CREATE TEMP TABLE signal_mass_labeling_items AS SELECT 'w' workspace_id,1 map_id,root_id,'sha256:aa' input_digest,
         now() published_at FROM generate_series(1,5) root_id;
+      CREATE TEMP VIEW signal_map_items_v1 AS SELECT * FROM pg_temp.signal_mass_labeling_items;
       CREATE TEMP TABLE signal_mass_labeling_category_matches AS SELECT workspace_id,root_id,1 policy_revision,true matched FROM signal_mass_labeling_items;
       CREATE TEMP TABLE signal_mass_labeling_root_segments AS SELECT map_id,root_id,false hashtag_only FROM signal_mass_labeling_items;
+      CREATE TEMP VIEW signal_map_segments_v1 AS SELECT * FROM pg_temp.signal_mass_labeling_root_segments;
       CREATE TEMP TABLE signal_study_motives AS SELECT 'study' study_id,6 question_id,'m' motive_key;
       CREATE TEMP TABLE signal_listening_answers AS SELECT workspace_id,root_id,decode('aa','hex') input_sha,question_id,
         CASE WHEN question_id=2 THEN 0 ELSE 1 END::real probability,'{"trigger":1}'::jsonb probabilities,

@@ -13,6 +13,7 @@ test("MFP discovery SQL: relevant overrides, strata, reproducibility and chunks"
   await client.query("BEGIN");
   await client.query("SET LOCAL search_path=pg_temp,public,extensions");
   await client.query(`CREATE TEMP TABLE signal_corpus_preparation_items(workspace_id uuid,run_id uuid,root_id uuid,asset_sha256 text,chunk_policy_version text,disposition text);
+      CREATE TEMP VIEW signal_corpus_manifest_v1 AS SELECT * FROM signal_corpus_preparation_items;
     CREATE TEMP TABLE signal_corpus_text_assets(workspace_id uuid,text_sha256 text,chunk_policy_version text,chunks jsonb);
     CREATE TEMP TABLE signal_mention_facets_current_v1(workspace_id uuid,preparation_run_id uuid,root_id uuid,published_at timestamptz,platform text,relevance text,status text)`);
   assert.equal((await client.query(`SELECT to_regclass('signal_corpus_preparation_items')=

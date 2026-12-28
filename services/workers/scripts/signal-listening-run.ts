@@ -397,7 +397,7 @@ try {
         country: string | null; language: string | null; published_at: string | null; inclusion_status: string; exclusion_reason: string | null; in_map: boolean }>(
         `SELECT mention.id root_id,mention.provider_record_id,mention.url,COALESCE(mention.resolved_platform,mention.platform) platform,mention.content_type,
           mention.country,mention.language,mention.published_at::text,mention.inclusion_status,mention.exclusion_reason,(item.root_id IS NOT NULL) in_map
-        FROM mentions mention LEFT JOIN signal_mass_labeling_items item ON item.workspace_id=mention.workspace_id AND item.map_id=$2 AND item.root_id=mention.id
+        FROM mentions mention LEFT JOIN signal_map_items_v1 item ON item.workspace_id=mention.workspace_id AND item.map_id=$2 AND item.root_id=mention.id
         WHERE mention.workspace_id=$1 AND mention.id>$3::uuid ORDER BY mention.id LIMIT 5000`, [access.workspace_id, base_map_id, after])).rows;
       if (!page.length) break;
       for (const mention of page) {

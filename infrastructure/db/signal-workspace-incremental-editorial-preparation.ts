@@ -233,7 +233,7 @@ export async function readSignalWorkspaceIncrementalEditorialPreparationRootsV1(
        FROM signal_topic_membership_overrides correction WHERE correction.workspace_id=item.workspace_id AND correction.canonical_root_id=item.root_id
         AND correction.origin_input_contract='workspace-topic-classification-v1' AND correction.root_fingerprint=item.fingerprint
         AND correction.context_digest=$4),''),'UTF8')),'hex') correction_digest
-      FROM signal_corpus_preparation_items item JOIN signal_corpus_text_assets asset ON asset.workspace_id=item.workspace_id AND asset.text_sha256=item.asset_sha256 AND asset.chunk_policy_version=item.chunk_policy_version
+      FROM signal_corpus_manifest_v1 item JOIN signal_corpus_text_assets asset ON asset.workspace_id=item.workspace_id AND asset.text_sha256=item.asset_sha256 AND asset.chunk_policy_version=item.chunk_policy_version
       WHERE item.run_id=$1::uuid AND item.workspace_id=$2::uuid AND item.disposition='eligible' AND ($6::uuid[] IS NULL OR item.root_id=ANY($6::uuid[])) AND ($3::uuid IS NULL OR item.root_id>$3::uuid)
       ORDER BY item.root_id LIMIT $5`,[run.input_snapshot.preparation_run_id,args.lease.workspace_id,args.after_root_id?uuid(args.after_root_id):null,run.input_snapshot.context_digest,limit+1,run.input_snapshot.discovery_population?.root_ids??null])).rows;
     const items=rows.slice(0,limit);return{items,next_cursor:items.at(-1)?.root_id??null,done:rows.length<=limit};});
@@ -245,7 +245,7 @@ export async function readSignalWorkspaceIncrementalEditorialPreparationFragment
     const rows=(await c.query<SignalWorkspaceIncrementalEditorialPreparationFragmentV1 & {text:string}>(`WITH refs AS(SELECT * FROM jsonb_to_recordset($3::jsonb)
       AS x(root_id uuid,root_fingerprint text,asset_sha256 text,chunk_index integer,start integer,"end" integer,chunk_sha256 text))
       SELECT ref.*,signal_topic_utf16_fragment_v1(asset.full_text,ref.start,ref."end") text FROM refs ref
-      JOIN signal_corpus_preparation_items item ON item.root_id=ref.root_id AND item.run_id=$1::uuid AND item.workspace_id=$2::uuid
+      JOIN signal_corpus_manifest_v1 item ON item.root_id=ref.root_id AND item.run_id=$1::uuid AND item.workspace_id=$2::uuid
        AND item.disposition='eligible' AND item.fingerprint=ref.root_fingerprint AND item.asset_sha256=ref.asset_sha256
       JOIN signal_corpus_text_assets asset ON asset.workspace_id=item.workspace_id AND asset.text_sha256=item.asset_sha256 AND asset.chunk_policy_version=item.chunk_policy_version
       WHERE 'sha256:'||encode(sha256(convert_to(asset.full_text,'UTF8')),'hex')=item.asset_sha256

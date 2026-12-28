@@ -65,7 +65,7 @@ export async function loadMassLabelingProductEstimateWithClientV2(client:Pick<Po
   if(kept.roots===null||kept.characters===null){
     await client.query(`INSERT INTO signal_mass_labeling_product_estimates(workspace_id,map_id,root_count,input_characters)
       SELECT map.workspace_id,map.id,map.root_count,COALESCE(sum(length(item.text)+length(item.candidates::text)),0)::bigint
-      FROM signal_mass_labeling_maps map JOIN signal_mass_labeling_items item ON item.workspace_id=map.workspace_id AND item.map_id=map.id
+      FROM signal_mass_labeling_maps map JOIN signal_map_items_v1 item ON item.workspace_id=map.workspace_id AND item.map_id=map.id
       WHERE map.workspace_id=$1 AND map.id=$2 GROUP BY map.workspace_id,map.id,map.root_count ON CONFLICT DO NOTHING`,[args.workspace_id,args.map_id]);
     kept=(await client.query<Kept>(read,[args.workspace_id,args.map_id])).rows[0];
   }

@@ -193,7 +193,7 @@ export async function loadSignalWorkspaceTopicComputationResultsV1(args: {
     if (!Number.isSafeInteger(best.start) || !Number.isSafeInteger(best.end) || best.start < 0 || best.end <= best.start
       || best.end - best.start > 1400) return fail("workspace_topic_evidence_invalid", 503);
     const asset = (await args.database.query<{ excerpt: string }>(`SELECT signal_topic_utf16_fragment_v1(asset.full_text,$6::int,$7::int) excerpt
-      FROM signal_corpus_preparation_items item JOIN signal_corpus_text_assets asset
+      FROM signal_corpus_manifest_v1 item JOIN signal_corpus_text_assets asset
         ON asset.workspace_id=item.workspace_id AND asset.text_sha256=item.asset_sha256 AND asset.chunk_policy_version=item.chunk_policy_version
       JOIN signal_corpus_preparation_input_state state ON state.workspace_id=item.workspace_id AND state.input_revision=$4::bigint
       JOIN signal_topic_catalog_executions execution ON execution.id=$5::uuid AND execution.workspace_id=item.workspace_id

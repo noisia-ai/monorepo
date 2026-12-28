@@ -37,7 +37,7 @@ function fake(options: Options = {}) {
     if (sql.startsWith("WITH now AS (")) return { rows: [counts] };
     if (sql.includes("sum(jsonb_array_length(asset.chunks->'chunks'))")) return { rows: [{ chunks: options.chunks?.expected ?? 3300 }] };
     if (sql.includes("FROM mass_chunks")) return { rows: [{ chunks: options.chunks?.held ?? 3300, roots: options.chunks?.roots ?? counts.fresh + counts.changed }] };
-    if (sql.startsWith("SELECT max(ordinal)::int last FROM signal_mass_labeling_items")) return { rows: [{ last: 12_000 }] };
+    if (sql.startsWith("SELECT max(ordinal)::int last FROM signal_map_items_v1")) return { rows: [{ last: 12_000 }] };
     if (sql.startsWith("INSERT INTO signal_mass_labeling_items")) return { rows: [], rowCount: copies.shift() ?? 0 };
     if (sql.startsWith("SELECT count(*)::int items")) return { rows: [options.written ?? { items: counts.copied + counts.fresh + counts.changed, last: counts.copied + counts.fresh + counts.changed }] };
     if (sql.startsWith("INSERT INTO signal_mass_labeling_results")) return { rows: [], rowCount: results.shift() ?? 0 };
@@ -76,7 +76,7 @@ test("a new load extends the brand's map: same topics, old mentions as they are,
   assert.deepEqual(topics.params, [workspace, first, result.map_id]);
   // The new mentions, and those whose text changed, are the ones the map it extends does not hold with that text.
   const chunks = find(made.calls, "CREATE TEMP TABLE mass_chunks")!;
-  assert.match(chunks.sql, /NOT EXISTS\(SELECT 1 FROM signal_mass_labeling_items old WHERE old\.workspace_id=\$1 AND old\.map_id=\$4\s+AND old\.root_id=item\.root_id AND old\.root_fingerprint=item\.fingerprint\)/u);
+  assert.match(chunks.sql, /NOT EXISTS\(SELECT 1 FROM signal_map_items_v1 old WHERE old\.workspace_id=\$1 AND old\.map_id=\$4\s+AND old\.root_id=item\.root_id AND old\.root_fingerprint=item\.fingerprint\)/u);
   assert.deepEqual(chunks.params, [workspace, preparation, row(first).embedding_config_digest, first]);
   // They are scored against the topics of the new map, which are the family's, and their digest carries the family's.
   assert.deepEqual(made.scored, [[result.map_id]]);

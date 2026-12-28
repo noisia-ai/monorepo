@@ -91,7 +91,7 @@ test("the pass that checks definitions asks each post of a sample only the defin
     const rows = sql.includes("FROM signal_listening_rounds round JOIN signal_listening_cycles cycle") ? [{ base_map_id: "m1", configuration_id: "cfg", workspace_id: aside.workspace_id }]
       : sql.startsWith("SELECT configuration FROM") ? [{ configuration }]
       : sql.includes("FROM signal_listening_questions") ? (digests = params[1] as string[]).map((question_digest, index) => ({ id: String(21 + index), question_digest }))
-      : sql.includes("FROM signal_mass_labeling_items") ? (params[2] as string[]).map(root_id => ({ root_id, input_digest: `sha256:${sha(root_id.slice(-1))}`, text: `text ${root_id.slice(-1)}` }))
+      : sql.includes("FROM signal_map_items_v1") ? (params[2] as string[]).map(root_id => ({ root_id, input_digest: `sha256:${sha(root_id.slice(-1))}`, text: `text ${root_id.slice(-1)}` }))
       // The first post already has its answer to the first definition, on the text as it is; the second has one on an older text.
       : sql.includes("FROM signal_listening_answers") ? [{ root_id: root("1"), question_id: "21", input_sha: sha("1") }, { root_id: root("2"), question_id: "21", input_sha: sha("9") }] : [];
     return { rows, rowCount: rows.length || 1 };

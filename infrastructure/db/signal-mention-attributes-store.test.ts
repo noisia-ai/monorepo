@@ -16,7 +16,7 @@ function fake(options: { map?: boolean; before?: { sources_digest: string; refre
     calls.push({ sql, params });
     if (sql.startsWith("SELECT 1 FROM signal_mass_labeling_maps")) return { rows: options.map === false ? [] : [{}] };
     if (sql === SIGNAL_MENTION_ATTRIBUTES_WRITE_SQL_V1) return { rows: [{ mentions: 100, written: options.written ?? 12 }] };
-    if (sql.startsWith("SELECT country,country_source,category_focus,count(*)::int mentions FROM signal_mass_labeling_root_attributes")) return { rows: [
+    if (sql.startsWith("SELECT country,country_source,category_focus,count(*)::int mentions FROM signal_map_attributes_v1")) return { rows: [
       { country: "MX", country_source: "brand", category_focus: "about", mentions: 60 }, { country: null, country_source: null, category_focus: "undetermined", mentions: 40 }] };
     if (sql.startsWith("INSERT INTO signal_mass_labeling_attribute_states")) return { rows: [{ refreshed_at: "2026-12-11 05:00:00+00" }] };
     if (sql.startsWith("SELECT sources_digest,refreshed_at::text refreshed_at FROM signal_mass_labeling_attribute_states")) return { rows: options.before ? [options.before] : [] };
@@ -31,7 +31,7 @@ test("the attributes of a map are kept by reading them as the reader would, all 
   const done = await refreshSignalMentionAttributesV1({ database: db.database, workspace_id: workspace, map_id: map, parts: { sources: async () => sources } });
   assert.deepEqual(done, { map_id: map, mentions: 100, written: 12, sources_digest: signalMentionAttributeSourcesDigestV1(sources), refreshed_at: "2026-12-11 05:00:00+00", changed: true });
   const steps = ["BEGIN", "SET LOCAL search_path=", "SET LOCAL statement_timeout='5min'", "SELECT pg_advisory_xact_lock(hashtextextended('mfp-mention-attributes:'||$1,0))",
-    "SELECT 1 FROM signal_mass_labeling_maps WHERE workspace_id=$1 AND id=$2", "WITH fresh AS MATERIALIZED (", "SELECT country,country_source,category_focus,count(*)::int mentions FROM signal_mass_labeling_root_attributes",
+    "SELECT 1 FROM signal_mass_labeling_maps WHERE workspace_id=$1 AND id=$2", "SELECT pg_current_snapshot()", "WITH fresh AS MATERIALIZED (", "SELECT country,country_source,category_focus,count(*)::int mentions FROM signal_map_attributes_v1",
     "SELECT sources_digest,refreshed_at::text refreshed_at FROM signal_mass_labeling_attribute_states WHERE map_id=$1",
     "INSERT INTO signal_mass_labeling_attribute_states", "SELECT EXISTS(SELECT 1 FROM information_schema.columns", "UPDATE signal_mass_labeling_attribute_states", "COMMIT"];
   assert.equal(db.calls.length, steps.length);
@@ -172,7 +172,7 @@ test("a screen reads what is kept for a map in one row, with when it was written
   assert.deepEqual(await loadSignalMentionAttributeStateV1(database as never, { workspace_id: workspace, map_id: map }), row);
   assert.ok(calls[0]!.sql.includes(`NOT ${signalMentionAttributesBehindSqlV1("state.workspace_id")} current`), "up to date by the same definition the worker refreshes by");
   assert.match(calls[0]!.sql, /FROM signal_mass_labeling_attribute_states state WHERE state\.workspace_id=\$1 AND state\.map_id=\$2$/u);
-  assert.equal(calls[0]!.sql.includes("signal_mass_labeling_root_attributes"), false, "nothing is counted");
+  assert.equal(calls[0]!.sql.includes("signal_map_attributes_v1"), false, "nothing is counted");
   assert.equal(await loadSignalMentionAttributeStateV1({ query: async () => ({ rows: [] }) } as never, { workspace_id: workspace, map_id: map }), null);
 });
 
@@ -194,13 +194,13 @@ test("by default a page leaves out what names the category in passing or in anot
   const byDefault = signalMentionKeptFilterJoinSqlV1(at);
   // What is about the category, and what nobody judged yet when it names the category: a mention that does not name it
   // is never asked, so it would stay «not judged yet» and on the page for ever.
-  assert.match(byDefault, /^JOIN LATERAL \(SELECT 1 FROM \(SELECT 1\) one LEFT JOIN signal_mass_labeling_root_attributes kept ON kept\.map_id=\$2 AND kept\.root_id=member\.root_id\s+WHERE \(COALESCE\(kept\.category_focus,'undetermined'\) IN \('about'\) OR \(COALESCE\(kept\.category_focus,'undetermined'\)='undetermined' AND \(EXISTS\(SELECT 1 FROM signal_mass_labeling_category_matches named /u);
+  assert.match(byDefault, /^JOIN LATERAL \(SELECT 1 FROM \(SELECT 1\) one LEFT JOIN signal_map_attributes_v1 kept ON kept\.map_id=\$2 AND kept\.root_id=member\.root_id\s+WHERE \(COALESCE\(kept\.category_focus,'undetermined'\) IN \('about'\) OR \(COALESCE\(kept\.category_focus,'undetermined'\)='undetermined' AND \(EXISTS\(SELECT 1 FROM signal_mass_labeling_category_matches named /u);
   assert.match(byDefault, /named\.workspace_id=\(SELECT named_map\.workspace_id FROM signal_mass_labeling_maps named_map WHERE named_map\.id=\$2\) AND named\.root_id=member\.root_id AND named\.matched/u);
   assert.match(byDefault, /OR NOT EXISTS\(SELECT 1 FROM signal_mass_labeling_category_matches any_named /u);
   assert.match(byDefault, /\)\)\)\)\) kept_filter ON true$/u);
   assert.equal(signalMentionKeptFilterJoinSqlV1(at, {}), byDefault);
   // A mention with nothing kept (a map not refreshed yet) is one without a label and without a country: it is shown.
-  assert.match(byDefault, /LEFT JOIN signal_mass_labeling_root_attributes kept/u);
+  assert.match(byDefault, /LEFT JOIN signal_map_attributes_v1 kept/u);
   // Every label asked for: nothing is left out, and nothing is joined.
   assert.equal(signalMentionKeptFilterJoinSqlV1(at, { category_focus: ["about", "passing", "other_sense", "undetermined"] }), "");
   // Countries, with the empty string for «no country», beside the labels asked for.

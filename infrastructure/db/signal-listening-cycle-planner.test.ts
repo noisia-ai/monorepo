@@ -111,7 +111,7 @@ test("the orphans a round asked to place are read page by page and only a real c
     if (sql.startsWith("SELECT id FROM signal_listening_rounds")) return [{ id: "prev" }];
     if (sql.startsWith("SELECT configuration FROM")) return [{ configuration }];
     if (sql.startsWith("SELECT topic_key,question_id::text FROM signal_listening_round_topics")) return [{ topic_key: "price", question_id: "11" }, { topic_key: "bitter", question_id: "12" }, { topic_key: "ritual", question_id: "13" }];
-    if (sql.includes("FROM signal_mass_labeling_items item WHERE")) return pages++ ? [] : items;
+    if (sql.includes("FROM signal_map_items_v1 item WHERE")) return pages++ ? [] : items;
     if (sql.includes("signal_mass_labeling_category_matches")) return (params[2] as string[]).filter(id => id !== root("e")).map(root_id => ({ root_id }));
     if (sql.includes("FROM signal_listening_round_topics topic JOIN signal_listening_answers")) return (params[3] as string[])[0] === "prev" ? [
       before("a", "price", 0.6), before("a", "bitter", 0.4), before("b", "price", 0.7), before("b", "bitter", 0.2), before("c", "price", 0.55), before("c", "bitter", 0.5),
@@ -256,7 +256,7 @@ test("a topic an earlier round dropped for purity is left out of what a post is 
     if (sql.startsWith("SELECT configuration FROM")) return [{ configuration }];
     if (sql.startsWith("SELECT round_no,catalog,evidence#>'{purity,topics}' purity_topics FROM signal_listening_rounds")) return earlier;
     if (sql.startsWith("SELECT topic_key,question_id::text FROM signal_listening_round_topics")) return [{ topic_key: "price", question_id: "11" }, { topic_key: "bitter", question_id: "12" }, { topic_key: "ritual", question_id: "13" }];
-    if (sql.includes("FROM signal_mass_labeling_items item WHERE")) return pages++ ? [] : items;
+    if (sql.includes("FROM signal_map_items_v1 item WHERE")) return pages++ ? [] : items;
     if (sql.includes("signal_mass_labeling_category_matches")) return (params[2] as string[]).map(root_id => ({ root_id }));
     // a: price is its only likely topic. c: price first, bitter at the line. h: bitter first, price second.
     if (sql.includes("FROM signal_listening_round_topics topic JOIN signal_listening_answers")) return (params[3] as string[])[0] === "prev"

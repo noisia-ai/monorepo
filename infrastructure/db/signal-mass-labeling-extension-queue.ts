@@ -1,3 +1,4 @@
+import { appendCovers } from "./signal-append-cut";
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import { SignalLabelingError } from "./signal-labeling-runs";
@@ -54,7 +55,7 @@ export const MASS_LABELING_EXTENSION_NEEDED_SQL_V2 = `SELECT state.input_revisio
 
 /** Leaves the request and answers at once. Nothing is extended here. */
 export async function enqueueMassLabelingExtensionV2(args: { database: LabelingDatabaseV1; workspace_id: string; actor_user_id: string;
-  idempotency_key: string; cap_micro_usd?: number }): Promise<MassLabelingExtensionQueuedV2> {
+  idempotency_key: string; cap_micro_usd?: number; target_revision?:string }): Promise<MassLabelingExtensionQueuedV2> {
   if (!uuid.test(args.workspace_id) || !uuid.test(args.actor_user_id) || !uuid.test(args.idempotency_key)
     || args.cap_micro_usd !== undefined && (!Number.isSafeInteger(args.cap_micro_usd) || args.cap_micro_usd < 1)) fail("mass_labeling_extension_invalid", 422);
   return transaction(args.database, async client => {
@@ -70,6 +71,16 @@ export async function enqueueMassLabelingExtensionV2(args: { database: LabelingD
     const state = (await client.query<{ input_revision: string; needed: boolean }>(MASS_LABELING_EXTENSION_NEEDED_SQL_V2,
       [args.workspace_id, latest, selection.map_id])).rows[0];
     if (!state) fail("mass_labeling_extension_corpus_required");
+    if(args.target_revision && args.target_revision!==state.input_revision){
+      const target=await client.query(`SELECT 1 FROM signal_corpus_preparation_input_state s
+        JOIN signal_mass_labeling_maps m ON m.workspace_id=s.workspace_id AND m.id=$2
+        WHERE s.workspace_id=$1 AND m.input_revision<$3::bigint AND ${appendCovers("s","$3::bigint")}
+          AND EXISTS(SELECT FROM signal_corpus_preparation_runs p WHERE p.workspace_id=s.workspace_id AND p.input_revision=$3
+            AND p.status='completed' AND (p.policy_valid_until IS NULL OR p.policy_valid_until>clock_timestamp()))`,
+        [args.workspace_id,latest,args.target_revision]);
+      if(!target.rows.length) fail("mass_labeling_extension_preparation_required");
+      state.input_revision=args.target_revision;
+    }
     const found = (await client.query<{ id: string; status: MassLabelingExtensionQueuedV2["status"] }>(
       "SELECT id,status FROM signal_mass_labeling_extension_requests WHERE workspace_id=$1 AND input_revision=$2::bigint FOR UPDATE",
       [args.workspace_id, state.input_revision])).rows[0];
@@ -92,13 +103,13 @@ export async function enqueueMassLabelingExtensionV2(args: { database: LabelingD
   });
 }
 
-type Claimed = { id: string; workspace_id: string; actor_user_id: string; idempotency_key: string; cap_micro_usd: string | null; attempts: number; lease_token: string };
+type Claimed = { input_revision: string; id: string; workspace_id: string; actor_user_id: string; idempotency_key: string; cap_micro_usd: string | null; attempts: number; lease_token: string };
 /** Takes the oldest request that waits, or one whose worker stopped answering. One worker holds a request at a time. */
 export const MASS_LABELING_EXTENSION_CLAIM_SQL_V2 = `UPDATE signal_mass_labeling_extension_requests SET status='running',lease_token=$1::uuid,
     lease_until=now()+${MASS_LABELING_EXTENSION_LEASE_SQL_V2},attempts=attempts+1,started_at=COALESCE(started_at,clock_timestamp()),updated_at=clock_timestamp()
   WHERE id=(SELECT id FROM signal_mass_labeling_extension_requests WHERE status='queued' OR status='running' AND lease_until<now()
     ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED)
-  RETURNING id,workspace_id,actor_user_id,idempotency_key,cap_micro_usd::text,attempts,lease_token::text`;
+  RETURNING id,workspace_id,actor_user_id,idempotency_key,cap_micro_usd::text,attempts,lease_token::text,input_revision::text`;
 const END = `UPDATE signal_mass_labeling_extension_requests SET status=$3,error_code=$4,map_id=$5,classification=$6,lease_token=NULL,lease_until=NULL,
     completed_at=clock_timestamp(),updated_at=clock_timestamp() WHERE id=$1 AND lease_token=$2::uuid AND status='running'`;
 
@@ -127,7 +138,7 @@ export async function runMassLabelingExtensionRequestV2(args: { database: Labeli
   heartbeat.unref?.();
   try {
     const made = await request({ database: args.database, workspace_id: claimed.workspace_id, actor_user_id: claimed.actor_user_id,
-      idempotency_key: claimed.idempotency_key, provider_available: args.provider_available,
+      idempotency_key: claimed.idempotency_key, target_revision:claimed.input_revision, provider_available: args.provider_available,
       ...(claimed.cap_micro_usd === null ? {} : { cap_micro_usd: Number(claimed.cap_micro_usd) }) });
     return await end("completed", null, made.map_id, made.classification);
   } catch (error) {

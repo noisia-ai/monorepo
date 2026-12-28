@@ -72,7 +72,7 @@ test("the first thousand of a pass on an extended map are measured over what the
   assert.ok(source.includes("const rows = map.extends_map_id ? window.filter(row => row.status === null || row.run_id === args.run_id) : window;"));
   assert.ok(source.includes("const expected = map.extends_map_id ? rows.length : Math.min(1000, map.root_count);"));
   assert.ok(source.includes("technical_failure:errors/over>0.02 || intermediate/over>0.4 || nearHalf>=0.95"));
-  assert.match(source, /SELECT item\.root_id,item\.candidates,result\.status,result\.run_id,result\.probabilities FROM signal_mass_labeling_items item/u);
+  assert.match(source, /SELECT item\.root_id,item\.candidates,result\.status,result\.run_id,result\.probabilities FROM signal_map_items_v1 item/u);
 });
 
 test("asking for a pass of the mass labeling does not read every mention of the workspace: the ones its context reaches are counted", async () => {
@@ -126,8 +126,8 @@ test("a classified map that extends the brand's map takes its place, with the to
   // And the worker that closes finished passes looks for it.
   const drain = readFileSync(new URL("./signal-mass-labeling-product-finalization.ts", import.meta.url), "utf8");
   assert.match(drain, /OR mass\.smoke_root_limit IS NULL AND EXISTS\(SELECT 1 FROM signal_mass_labeling_maps map\s+JOIN signal_mass_labeling_selections selection ON selection\.workspace_id=map\.workspace_id\s+JOIN signal_mass_labeling_maps chosen ON chosen\.workspace_id=selection\.workspace_id AND chosen\.id=selection\.map_id\s+WHERE map\.workspace_id=run\.workspace_id AND map\.id=mass\.map_id AND map\.extends_map_id IS NOT NULL\s+AND COALESCE\(chosen\.family_map_id,chosen\.id\)=COALESCE\(map\.family_map_id,map\.id\) AND chosen\.input_revision<map\.input_revision\)/u);
-  // And it stops looking for an extension another load left behind, at the measure of its first thousand or at its end.
-  assert.match(drain, /AND NOT EXISTS\(SELECT 1 FROM signal_mass_labeling_maps behind\s+JOIN signal_corpus_preparation_input_state state ON state\.workspace_id=behind\.workspace_id\s+WHERE behind\.workspace_id=run\.workspace_id AND behind\.id=mass\.map_id AND behind\.extends_map_id IS NOT NULL\s+AND state\.input_revision>behind\.input_revision\)/u);
+  // A newer revision supersedes the extension only outside a proven interval of additions.
+  assert.match(drain, /AND NOT EXISTS\(SELECT 1 FROM signal_mass_labeling_maps behind\s+JOIN signal_corpus_preparation_input_state state ON state\.workspace_id=behind\.workspace_id\s+WHERE behind\.workspace_id=run\.workspace_id AND behind\.id=mass\.map_id AND behind\.extends_map_id IS NOT NULL\s+AND state\.input_revision>behind\.input_revision AND NOT \$\{liveExtension\("state","behind"\)\}\)/u);
 });
 
 const extension = (pending: number) => ({ map_id: second, extends_map_id: first, family_map_id: first, root_count: 15_000, replayed: false,

@@ -1,3 +1,4 @@
+import { liveExtension } from "./signal-append-cut";
 import type { LabelingDatabaseV1 } from "./signal-mention-facets";
 import { continueMassLabelingV1, measureMassLabelingSmokeV1 } from "./signal-mass-labeling";
 import { publishMassLabelingProductResultV2 } from "./signal-mass-labeling-product";
@@ -53,7 +54,7 @@ export async function drainMassLabelingProductFinalizationV2(args: { database: L
         AND NOT EXISTS(SELECT 1 FROM signal_mass_labeling_maps behind
           JOIN signal_corpus_preparation_input_state state ON state.workspace_id=behind.workspace_id
           WHERE behind.workspace_id=run.workspace_id AND behind.id=mass.map_id AND behind.extends_map_id IS NOT NULL
-            AND state.input_revision>behind.input_revision)
+            AND state.input_revision>behind.input_revision AND NOT ${liveExtension("state","behind")})
       ORDER BY run.next_poll_at,run.created_at,run.id LIMIT 1 FOR UPDATE OF run SKIP LOCKED
     ) UPDATE signal_labeling_runs run SET next_poll_at=clock_timestamp()+interval '5 minutes',updated_at=clock_timestamp()
       FROM candidate WHERE run.id=candidate.id RETURNING run.id`)).rows[0]?.id;

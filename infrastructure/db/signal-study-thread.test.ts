@@ -51,7 +51,7 @@ test("the comments under a publication that names the category are kept with the
   const sql = inserts[0]!.sql.replace(/\s+/gu, " ");
   assert.equal(inserts[0]!.sql, SIGNAL_STUDY_PARENT_MATCH_SQL_V1);
   // Every mention of the map with the publication it replies to, read where the provider's row keeps it.
-  assert.ok(sql.includes(`WITH comment AS MATERIALIZED ( SELECT item.root_id,${SIGNAL_STUDY_PARENT_TEXT_SQL_V1} parent FROM signal_mass_labeling_items item `
+  assert.ok(sql.includes(`WITH comment AS MATERIALIZED ( SELECT item.root_id,${SIGNAL_STUDY_PARENT_TEXT_SQL_V1} parent FROM signal_map_items_v1 item `
     + "JOIN mentions mention ON mention.workspace_id=item.workspace_id AND mention.id=item.root_id WHERE item.workspace_id=$2 AND item.map_id=$3)"));
   // The lexicon is read against each different publication once, the way it is read against a post.
   assert.ok(sql.includes("named AS MATERIALIZED (SELECT publication.parent FROM (SELECT DISTINCT parent FROM comment WHERE parent IS NOT NULL) publication "

@@ -170,7 +170,7 @@ export async function importMassLabelingInterestsV2(args:Access&{map_id:string;i
         r(root_id uuid,input_digest text,probability double precision,request_digest text,response_digest text,usage jsonb))`;
       const values=[args.workspace_id,args.map_id,interest.interest_key,definition_digest,JSON.stringify(rows),args.actor_user_id];
       const invalid=await client.query(`WITH incoming AS(SELECT * FROM jsonb_to_recordset($3::jsonb) r(root_id uuid,input_digest text))
-        SELECT 1 FROM incoming r LEFT JOIN signal_mass_labeling_items i
+        SELECT 1 FROM incoming r LEFT JOIN signal_map_items_v1 i
         ON i.workspace_id=$1 AND i.map_id=$2 AND i.root_id=r.root_id WHERE i.input_digest IS DISTINCT FROM r.input_digest LIMIT 1`,[args.workspace_id,args.map_id,JSON.stringify(rows)]);
       if(invalid.rowCount)fail("study_interest_input_changed");
       const conflict=await client.query(`${cte} SELECT 1 FROM incoming r JOIN signal_mass_labeling_study_interest_results s

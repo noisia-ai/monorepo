@@ -22,7 +22,7 @@ async function population(db: PoolClient, s: StudyScope, map: string, ctx: Conte
   const focus = signalMentionKeptConditionSqlV1({ country: "attr.country", category_focus: conversation.focus,
     names_category: "r.names_category" }, { category_focus: focusLabels(f.foco) });
   const from = `FROM signal_studio_roots r
-    JOIN signal_mass_labeling_items item USING(workspace_id,root_id)
+    JOIN signal_map_items_v1 item USING(workspace_id,root_id)
     ${mapAttributesJoin} ${conversation.join} ${voice.join}`;
   const where = `r.workspace_id=$1 AND item.map_id=$2 AND r.metrics AND r.llm
     AND ${conversation.where} AND ${voice.where} AND ${focus ?? "true"}

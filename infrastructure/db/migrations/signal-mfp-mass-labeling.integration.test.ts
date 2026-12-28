@@ -86,8 +86,8 @@ for(const authorization of ["rotation","scoped","scoped-scale","scoped-funding",
         assert.equal((await raw.query("SELECT count(*)::int n FROM signal_mass_labeling_study_policies WHERE workspace_id=$1",[values?.[0]])).rows[0]!.n,0,
           "explicit study interests never rescan superseded R13 receipts");
       }
-      if (sql.includes("expected_pairs") && sql.includes("signal_mass_labeling_root_segments")) {
-        assert.doesNotMatch(sql,/jsonb_array_length|signal_mass_labeling_items/u,"coverage uses the cardinalities materialized with each frozen root");
+      if (sql.includes("expected_pairs") && sql.includes("signal_map_segments_v1")) {
+        assert.doesNotMatch(sql,/jsonb_array_length|signal_mass_labeling_items|signal_map_items_v1/u,"coverage uses the cardinalities materialized with each frozen root");
       }
       if (sql.includes("consumer_indicators") || sql.includes("reviewed_consumers AS MATERIALIZED")) {
         assert.doesNotMatch(sql,/signal_mass_labeling_category_(?:pattern|matches)_/u,"Signal joins materialized lexical matches");
@@ -98,6 +98,12 @@ for(const authorization of ["rotation","scoped","scoped-scale","scoped-funding",
           "sampling must choose root IDs before loading mention text");
         assert.match(sql, /id=selected\.root_id OFFSET 0/u,
           "the final text lookup remains bounded when the serving transaction disables nested loops");
+      }
+      if(authorization==="scoped-funding" && sql.includes("result_created_at")){
+        const start=performance.now();
+        const rows=await raw.query(sql,values);
+        console.log("A15 funding snapshot",rows.rowCount,Math.round(performance.now()-start));
+        return rows;
       }
       return raw.query(sql, values);
     };

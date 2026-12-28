@@ -1,3 +1,4 @@
+import { publishedTopicFacts } from "./signal-topic-delta";
 import type { Pool, PoolClient } from "pg";
 import { compileSignalListeningConfigurationV1, SIGNAL_LISTENING_CONSUMER_CUT_V1 } from "@noisia/query-engine";
 import { signalListeningInternalsV1 as shared } from "./signal-listening-configuration";
@@ -50,7 +51,7 @@ async function options(db: PoolClient, workspace: string, map: string, roots: st
   const found = await db.query<{ id: string; option: string; roots: number }>(
     `WITH eligible AS MATERIALIZED (${shared.consumerRootsSql(5)})
    SELECT a.question_id::text AS id,a.choice AS option,count(DISTINCT a.root_id)::int roots
-   FROM signal_listening_answers a JOIN signal_mass_labeling_items i ON i.map_id=$2 AND i.workspace_id=$1 AND i.root_id=a.root_id
+   FROM signal_listening_answers a JOIN signal_map_items_v1 i ON i.map_id=$2 AND i.workspace_id=$1 AND i.root_id=a.root_id
      AND a.input_sha=decode(substr(i.input_digest,8),'hex')
    WHERE a.workspace_id=$1 AND a.root_id=ANY($3::uuid[]) AND a.question_id=ANY($4::bigint[])
      AND (a.question_id=ANY($10::bigint[]) OR a.root_id IN (SELECT root_id FROM eligible))
@@ -94,7 +95,7 @@ async function topics(db: PoolClient, job: ExportJob, mapId: string) {
   if (!cached) await db.query(SIGNAL_LISTENING_VALID_JOIN_SETTING_V1);
   const result = await db.query<{ root_id: string; topics: string[] }>(
     cached
-      ? "SELECT root_id,topic_keys AS topics FROM signal_topic_facts WHERE workspace_id=$1 AND map_id=$2 AND evidence AND metrics"
+      ? `SELECT root_id,topic_keys AS topics FROM ${publishedTopicFacts} AS published WHERE workspace_id=$1 AND map_id=$2 AND evidence AND metrics`
       : `WITH ${edits.EFFECTIVE} SELECT root_id,array_agg(DISTINCT topic_key ORDER BY topic_key) AS topics FROM effective GROUP BY root_id`,
     cached ? [w, mapId] : [w, mapId, map.round_id, map.policy.approval, ...edits.pairs(map.merged)],
   );

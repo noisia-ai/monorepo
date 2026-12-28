@@ -6,7 +6,7 @@ export type Period = {from:string;to:string};
 export type Filters = {periodo:Period; red?:string; idioma?:string; pais?:string; foco?:"todo"|"trata"|"de_paso"; voz?:string};
 // The map stores the result of signalMentionCountrySqlV1 for this root.
 // Keep unplaced roots when the reader has no country filter.
-export const mapAttributesJoin=`LEFT JOIN signal_mass_labeling_root_attributes attr
+export const mapAttributesJoin=`LEFT JOIN signal_map_attributes_v1 attr
   ON attr.workspace_id=item.workspace_id AND attr.map_id=item.map_id AND attr.root_id=item.root_id`;
 // Studio's classifications follow the latest load. On an older map use
 // its own segment and category labels, retaining the live rights join.
@@ -29,7 +29,7 @@ export const focusLabels = (focus:Filters["foco"]) => focus==="de_paso" ? ["pass
 export async function voiceCut(db: PoolClient,s: StudyScope,map:string,voice:string|undefined,bind:(v:unknown)=>string) {
   const ids = await db.query<{id:string}>(`SELECT q.id FROM signal_listening_questions q
     WHERE q.workspace_id=$1 AND q.label='voice' AND q.kind='choice' AND EXISTS (
-      SELECT FROM signal_listening_answers a JOIN signal_mass_labeling_items i
+      SELECT FROM signal_listening_answers a JOIN signal_map_items_v1 i
         ON i.workspace_id=a.workspace_id AND i.root_id=a.root_id AND i.map_id=$2
       WHERE a.workspace_id=$1 AND a.question_id=q.id AND a.input_sha=decode(substr(i.input_digest,8),'hex')
         AND a.choice IS NOT NULL) ORDER BY q.id DESC LIMIT 1`,[s.workspace,map]);
@@ -63,7 +63,7 @@ export function readCorpus(database:Database,s:StudyScope,f:Filters,group:Group)
     const rows = await db.query<Bucket>(`WITH collected AS (
       SELECT r.root_id, (r.published_at AT TIME ZONE $3)::date d,attr.country country,
         coalesce(nullif(trim(r.platform),''),'Web') network
-      FROM signal_studio_roots r JOIN signal_mass_labeling_items item USING(workspace_id,root_id)
+      FROM signal_studio_roots r JOIN signal_map_items_v1 item USING(workspace_id,root_id)
       ${mapAttributesJoin} ${conversation.join} ${voice.join} WHERE r.workspace_id=$1 AND item.map_id=$2 AND r.metrics AND r.llm
         AND ${conversation.where} AND ${voice.where} AND ${focus ?? "true"}
         AND r.published_at>=($6::date::timestamp AT TIME ZONE $3)

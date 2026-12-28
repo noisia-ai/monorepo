@@ -110,6 +110,7 @@ test("mass guides preserve the full eligible population and exact digests at 84k
       CREATE TEMP TABLE signal_workspace_embedding_runs(id uuid,workspace_id uuid,preparation_run_id uuid,
         config_digest text,input_contract text,status text,input_revision bigint,policy_valid_until timestamptz,completed_at timestamptz);
       CREATE TEMP TABLE signal_corpus_preparation_items(workspace_id uuid,run_id uuid,asset_sha256 text,chunk_policy_version text,disposition text);
+      CREATE TEMP VIEW signal_corpus_manifest_v1 AS SELECT * FROM signal_corpus_preparation_items;
       CREATE TEMP TABLE signal_corpus_text_assets(workspace_id uuid,text_sha256 text,chunk_policy_version text,full_text text,chunks jsonb,
         PRIMARY KEY(workspace_id,text_sha256,chunk_policy_version));
       CREATE TEMP TABLE signal_workspace_chunk_embeddings(workspace_id uuid,config_digest text,chunk_sha256 text,embedding vector(1024),

@@ -95,7 +95,7 @@ export async function createSignalPositionDirectionSourceV1(database: Database, 
       for (;;) {
         const rows = (await database.query<{ ordinal: number; root_id: string; input_digest: string; text: string; parent: string | null }>(
           `SELECT item.ordinal,item.root_id::text root_id,item.input_digest,item.text,${SIGNAL_STUDY_PARENT_TEXT_SQL_V1} parent
-          FROM signal_mass_labeling_items item
+          FROM signal_map_items_v1 item
           JOIN signal_mass_labeling_category_matches lexical ON lexical.workspace_id=item.workspace_id AND lexical.policy_revision=$5::int AND lexical.root_id=item.root_id AND lexical.matched
           LEFT JOIN mentions mention ON mention.id=item.root_id AND mention.workspace_id=item.workspace_id
           WHERE item.workspace_id=$1 AND item.map_id=$2 AND item.ordinal>$3 AND ($6::uuid[] IS NULL OR item.root_id=ANY($6::uuid[])) ORDER BY item.ordinal LIMIT $4`,

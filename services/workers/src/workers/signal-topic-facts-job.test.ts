@@ -129,3 +129,24 @@ test("a dashboard refresh cannot reset a failing map and abandoned retries expir
     assert.deepEqual(seen.at(-1),[]);
   } finally {await worker.close()}
 });
+
+test("ten overlapping commits never turn a serialization conflict into minutes of backoff", async () => {
+  let now = 0, attempts = 0;
+  const worker = startTopicFactsDrainer({
+    now: () => now, database: database(true), interval: 1_000_000,
+    seed: async () => {}, warn: () => {},
+    next: async (_db, delays = []) => delays.some(d => d.cooling) ? undefined :
+      { workspace_id: "example", step: "rebuildTopicFacts" },
+    refresh: async () => {
+      if (++attempts <= 10) throw Object.assign(new Error("concurrent update"), { code: "40001" });
+      return "built";
+    },
+  });
+  try {
+    for (let i = 0; i <= 10; i++) {
+      now = i * 15_000;
+      await worker.run();
+    }
+    assert.equal(attempts, 11);
+  } finally { await worker.close(); }
+});

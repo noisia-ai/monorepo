@@ -43,6 +43,7 @@ test('PostgreSQL parses the complete migration; activation/selection/crash repla
  INSERT INTO signal_topic_consolidation_revisions VALUES('${id(5)}','validated');
  INSERT INTO signal_topic_consolidation_snapshots VALUES('${id(4)}','${id(1)}','${id(5)}','${sha('b')}','${sha('c')}','${id(6)}','${JSON.stringify(catalog)}',true,'${id(9)}','${id(10)}');
  CREATE TABLE signal_corpus_preparation_items(workspace_id uuid,run_id uuid,root_id uuid,disposition text);
+      CREATE VIEW signal_corpus_manifest_v1 AS SELECT * FROM signal_corpus_preparation_items;
  CREATE TABLE signal_topic_atomic_group_roots(consolidation_run_id uuid,atomic_group_id uuid,canonical_root_id uuid);
  CREATE TABLE signal_topic_consolidation_decisions(revision_id uuid,atomic_group_id uuid,concept_id uuid,disposition text);
  INSERT INTO signal_corpus_preparation_items VALUES('${id(1)}','${id(10)}','${id(11)}','eligible'),('${id(1)}','${id(10)}','${id(12)}','eligible'),('${id(1)}','${id(10)}','${id(13)}','eligible');

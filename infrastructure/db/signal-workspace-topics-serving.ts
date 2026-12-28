@@ -1,3 +1,4 @@
+import { publishedTopicFacts } from "./signal-topic-delta";
 import { studyReadLimits } from "./study-read-limits";
 import {mapStatusAfterAccess} from "./signal-map-status";
 import {orderDigest,queryMode,queryNeighbors,rankedSql,searchSql,type QueryTransport} from "./mention-search";
@@ -380,8 +381,8 @@ async function context(client: PoolClient, args: Args, reader: "checked_here" | 
     const kept = await studioMap(client,args.workspace_id,mass.map.id);
     const projection=kept?.projection ?? (await client.query<MapCounts["projection"]>(`SELECT
       count(*) roots,COALESCE(sum(candidate_count),0) expected_pairs,
-      (SELECT count(*) FROM signal_mass_labeling_topic_probabilities WHERE workspace_id=$1 AND map_id=$2) pairs
-      FROM signal_mass_labeling_root_segments WHERE workspace_id=$1 AND map_id=$2`,
+      (SELECT count(*) FROM signal_map_probabilities_v1 WHERE workspace_id=$1 AND map_id=$2) pairs
+      FROM signal_map_segments_v1 WHERE workspace_id=$1 AND map_id=$2`,
       [args.workspace_id,mass.map.id])).rows[0]!;
     if(Number(projection.roots)!==mass.map.root_count || projection.pairs!==projection.expected_pairs)
       return fail("workspace_topics_materialization_incomplete",503);
@@ -555,7 +556,7 @@ async function mentionsContext(client: PoolClient, args: Args): Promise<Pick<Con
       ? await loadMassLabelingServingContextV1(client,args.workspace_id) : null;
     if (!mass) return fail("workspace_mentions_segment_unsupported",422);
     const studio = await studioMap(client,args.workspace_id,mass.map.id);
-    const projection = studio ? {count:studio.projection.roots} : (await client.query<{ count: string }>(`SELECT count(*) FROM signal_mass_labeling_root_segments
+    const projection = studio ? {count:studio.projection.roots} : (await client.query<{ count: string }>(`SELECT count(*) FROM signal_map_segments_v1
       WHERE workspace_id=$1 AND map_id=$2`, [args.workspace_id,mass.map.id])).rows[0]!;
     if (Number(projection.count)!==mass.map.root_count) return fail("workspace_topics_materialization_incomplete",503);
     filters.conversation_segment = args.conversation_segment;
@@ -611,7 +612,7 @@ export const signalConsolidationRootsSourceV1 = (facetEnabled: boolean) => facet
       WHEN bool_or(d.disposition='noise') THEN 'noise' ELSE 'abstained' END resolution_state,
     COALESCE(bool_or(d.disposition='unresolved'),false) has_unresolved_topics
     FROM signal_topic_consolidation_snapshots s
-    JOIN signal_corpus_preparation_items p ON p.workspace_id=s.workspace_id AND p.run_id=s.preparation_run_id AND p.disposition='eligible'
+    JOIN signal_corpus_manifest_v1 p ON p.workspace_id=s.workspace_id AND p.run_id=s.preparation_run_id AND p.disposition='eligible'
     LEFT JOIN signal_topic_atomic_group_roots root ON root.consolidation_run_id=s.consolidation_run_id AND root.canonical_root_id=p.root_id
     LEFT JOIN signal_topic_consolidation_decisions d ON d.revision_id=s.revision_id AND d.atomic_group_id=root.atomic_group_id
     WHERE s.workspace_id=$1::uuid
@@ -787,10 +788,10 @@ const populationSql = (imported = false, definedInterest = false, consolidated =
     ${monitoring ? ",COALESCE(received.llm,false) llm" : ""}
   FROM received_roots received JOIN ${massLabeling || compactProvenance ? "mass_mentions" : "mentions"} mention ON mention.id=received.root_id AND mention.workspace_id=$1::uuid
     AND mention.canonical_mention_id=mention.id AND mention.inclusion_status='included'
-  ${massLabeling ? `JOIN signal_mass_labeling_items frozen ON frozen.map_id=$2::uuid AND frozen.workspace_id=$1::uuid AND frozen.root_id=mention.id
-    LEFT JOIN signal_mass_labeling_results mass_outcome ON mass_outcome.map_id=frozen.map_id AND mass_outcome.root_id=frozen.root_id
-    JOIN signal_mass_labeling_root_segments segment ON segment.map_id=frozen.map_id AND segment.root_id=frozen.root_id AND segment.workspace_id=$1::uuid
-    LEFT JOIN signal_mass_labeling_root_attributes attributes ON attributes.map_id=frozen.map_id AND attributes.root_id=frozen.root_id AND attributes.workspace_id=frozen.workspace_id
+  ${massLabeling ? `JOIN signal_map_items_v1 frozen ON frozen.map_id=$2::uuid AND frozen.workspace_id=$1::uuid AND frozen.root_id=mention.id
+    LEFT JOIN signal_map_results_v1 mass_outcome ON mass_outcome.map_id=frozen.map_id AND mass_outcome.root_id=frozen.root_id
+    JOIN signal_map_segments_v1 segment ON segment.map_id=frozen.map_id AND segment.root_id=frozen.root_id AND segment.workspace_id=$1::uuid
+    LEFT JOIN signal_map_attributes_v1 attributes ON attributes.map_id=frozen.map_id AND attributes.root_id=frozen.root_id AND attributes.workspace_id=frozen.workspace_id
     ${signalMentionNamesCategoryJoinSqlV1({ workspace: "$1::uuid", root: "frozen.root_id" }).join}
     ${includeMemberships ? "LEFT JOIN mass_roots_with_concept mass_concept ON mass_concept.root_id=mention.id" : ""}` : ""}
   ${massLabeling || compactProvenance ? "" : "LEFT JOIN root_rights rights ON rights.root_id=mention.id"}` : `SELECT item.canonical_root_id root_id,item.resolution_state,mention.published_at,
@@ -823,9 +824,9 @@ const populationSql = (imported = false, definedInterest = false, consolidated =
 ), mfp_facets AS MATERIALIZED (
   ${massLabeling ? `SELECT item.workspace_id,item.root_id,item.input_digest,NULL::text labeler_digest,NULL::text entity_context_digest,
     NULL::jsonb facets,${massRelevance("result")} relevance
-    FROM signal_mass_labeling_items item LEFT JOIN signal_mass_labeling_results result
+    FROM signal_map_items_v1 item LEFT JOIN signal_map_results_v1 result
       ON result.map_id=item.map_id AND result.root_id=item.root_id AND result.status='labeled'
-    LEFT JOIN signal_mass_labeling_root_attributes attributes ON attributes.workspace_id=item.workspace_id
+    LEFT JOIN signal_map_attributes_v1 attributes ON attributes.workspace_id=item.workspace_id
       AND attributes.map_id=item.map_id AND attributes.root_id=item.root_id
     WHERE item.workspace_id=$1::uuid AND item.map_id=$2::uuid`
     : `SELECT f.workspace_id,f.root_id,f.input_digest,f.labeler_digest,f.entity_context_digest,f.facets,f.relevance
@@ -988,7 +989,7 @@ export function signalConsumerAnswerSqlV1(ctx: Pick<Context, "mass_position" | "
   const read = signalStudyPositionDirectionSqlV1(position.line), highest = "GREATEST(support.probability,opposition.probability)";
   return { answer: `(CASE WHEN support.root_id IS NULL OR opposition.root_id IS NULL THEN NULL ELSE jsonb_build_object('choice',${read.choice},'probabilities',jsonb_build_object(`
       + `'trigger',support.probability,'barrier',opposition.probability,'mixed',LEAST(support.probability,opposition.probability),'none',1-${highest}::numeric)) END)`,
-    joins: ` LEFT JOIN signal_mass_labeling_items read_item ON read_item.workspace_id=$1::uuid AND read_item.map_id=$2::uuid AND read_item.root_id=${root}.root_id`
+    joins: ` LEFT JOIN signal_map_items_v1 read_item ON read_item.workspace_id=$1::uuid AND read_item.map_id=$2::uuid AND read_item.root_id=${root}.root_id`
       + ` LEFT JOIN signal_listening_answers support ON support.question_id=${position.support} AND support.root_id=${root}.root_id AND support.workspace_id=$1::uuid AND support.input_sha=decode(substr(read_item.input_digest,8),'hex')`
       + ` LEFT JOIN signal_listening_answers opposition ON opposition.question_id=${position.opposition} AND opposition.root_id=${root}.root_id AND opposition.workspace_id=$1::uuid AND opposition.input_sha=support.input_sha`,
     over: `>=${position.line}`, under: `<${position.line}` };
@@ -1055,7 +1056,7 @@ const consumerRows = (consumer: ReturnType<typeof signalConsumerAnswerSqlV1>,rev
          ${consumer.answer} answer
        FROM period_roots eligible
        LEFT JOIN signal_mass_labeling_category_matches lexical ON lexical.workspace_id=$1::uuid AND lexical.policy_revision=${revision}::int AND lexical.root_id=eligible.root_id
-       JOIN signal_mass_labeling_results prior ON prior.map_id=$2::uuid AND prior.root_id=eligible.root_id
+       JOIN signal_map_results_v1 prior ON prior.map_id=$2::uuid AND prior.root_id=eligible.root_id
        LEFT JOIN signal_mass_labeling_r13_results review ON review.workspace_id=$1::uuid AND review.map_id=$2::uuid AND review.root_id=eligible.root_id${consumer.joins}
        WHERE eligible.metrics AND eligible.conversation_segment='conversation'
         AND prior.probabilities#>>'{voice,choice}'='individual' AND (prior.probabilities#>>'{promotion,noul}')::double precision<=0.7`;
@@ -1949,7 +1950,7 @@ async function evidenceWithin(client: PoolClient, args: EvidenceArgs, ctx: Conte
     FROM period_roots root JOIN memberships member ON member.root_id=root.root_id AND member.term_key=$7
     JOIN mentions mention ON mention.id=root.root_id AND mention.workspace_id=$1::uuid
     JOIN source_generation generation ON generation.id=$2::uuid
-    JOIN signal_corpus_preparation_items prepared ON prepared.workspace_id=$1::uuid
+    JOIN signal_corpus_manifest_v1 prepared ON prepared.workspace_id=$1::uuid
       AND prepared.run_id=generation.preparation_run_id AND prepared.root_id=root.root_id
     WHERE root.evidence AND ($8::uuid IS NULL OR root.root_id>$8::uuid)
       AND prepared.asset_sha256=mention.text_clean_sha256
@@ -2003,7 +2004,7 @@ export async function loadMassLabelingConsumerEvidenceV1(args:Omit<Args,"include
           (${consumer.answer}->'probabilities'->>$7)::double precision probability
         FROM period_roots root
         JOIN signal_mass_labeling_category_matches lexical ON lexical.workspace_id=$1::uuid AND lexical.policy_revision=$11::int AND lexical.root_id=root.root_id AND lexical.matched
-        JOIN signal_mass_labeling_results prior ON prior.map_id=$2::uuid AND prior.root_id=root.root_id
+        JOIN signal_map_results_v1 prior ON prior.map_id=$2::uuid AND prior.root_id=root.root_id
         LEFT JOIN signal_mass_labeling_r13_results review ON review.workspace_id=$1::uuid AND review.map_id=$2::uuid AND review.root_id=root.root_id${consumer.joins}
         WHERE root.metrics AND root.evidence AND root.conversation_segment='conversation'
           AND prior.probabilities#>>'{voice,choice}'='individual' AND (prior.probabilities#>>'{promotion,noul}')::double precision<=0.7
@@ -2137,7 +2138,7 @@ const mentionRootsSql = (imported = false, facetEnabled = false, segment: Signal
       CASE WHEN root.evidence THEN COALESCE(prepared.asset_sha256=mention.text_clean_sha256,false) ELSE false END text_valid
     FROM period_roots root JOIN mass_mentions mention ON mention.id=root.root_id AND mention.workspace_id=$1::uuid
     JOIN ${massLabeling ? "signal_mass_labeling_maps" : "source_generation"} generation ON ${massLabeling ? "generation.id=$2::uuid AND generation.workspace_id=$1::uuid" : "true"}
-    LEFT JOIN signal_corpus_preparation_items prepared ON prepared.workspace_id=$1::uuid
+    LEFT JOIN signal_corpus_manifest_v1 prepared ON prepared.workspace_id=$1::uuid
       AND prepared.run_id=generation.preparation_run_id AND prepared.root_id=root.root_id`}
   ) checked
 `}
@@ -2162,7 +2163,7 @@ const mentionsPopulationSql = (imported = false,facetEnabled = false,search: boo
 ), ${topic ? `selected_members AS MATERIALIZED (${topic}),` : ""} ${search ? "eligible AS NOT" : "filtered_mentions AS"} MATERIALIZED (
   SELECT root.* FROM visible_mentions root
   ${topic ? "JOIN selected_members member ON member.root_id=root.root_id" : ""} ${author || sentiment ? "JOIN mentions mention ON mention.id=root.root_id AND mention.workspace_id=$1::uuid" : ""}
-  ${attributes ? `LEFT JOIN signal_mass_labeling_root_attributes kept ON kept.map_id='${attributes.map_id}'::uuid AND kept.root_id=root.root_id` : ""}
+  ${attributes ? `LEFT JOIN signal_map_attributes_v1 kept ON kept.map_id='${attributes.map_id}'::uuid AND kept.root_id=root.root_id` : ""}
   WHERE ${search ? "true" : "$7::text IS NULL"}
     ${sentiment ? "AND " + sentimentPredicates[sentiment] : ""}
     AND ($13::text IS NULL OR root.lang=$13)
@@ -2261,7 +2262,7 @@ export async function readMentionCut(args: SignalWorkspaceMentionsArgsV1 & {
         if (selected) {
           const { topicFactStamp } = await import("./signal-topic-facts");
           if ((await topicFactStamp(client, access.workspace_id, map))?.current) {
-            topicSql = `SELECT root_id FROM signal_topic_facts WHERE workspace_id=$1 AND map_id=$15
+            topicSql = `SELECT root_id FROM ${publishedTopicFacts} AS published WHERE workspace_id=$1 AND map_id=$15
               AND metrics AND evidence AND $16::text=ANY(topic_keys)`;
             topicArgs.push(map.base_map_id, selected);
           } else {
@@ -2279,7 +2280,7 @@ export async function readMentionCut(args: SignalWorkspaceMentionsArgsV1 & {
     const search=text && {mode:queryMode(text),parameter:neighbors.length?15+topicArgs.length:null} as const;
     const population = mentionsPopulationForCut({ imported: Boolean(ctx.imported), facet_enabled: facetEnabled, search: search || false,
       segment: request.filters.conversation_segment, mass_labeling: Boolean(ctx.mass_labeling) }, attributeMapId, request.filters, topicSql, Boolean(ctx.studio) || await currentImportFacts(client,args.workspace_id,ctx));
-    const keptRow = attributeMapId ? `LEFT JOIN signal_mass_labeling_root_attributes kept_row ON kept_row.map_id='${attributeMapId.toLowerCase()}'::uuid AND kept_row.root_id=root.root_id` : "";
+    const keptRow = attributeMapId ? `LEFT JOIN signal_map_attributes_v1 kept_row ON kept_row.map_id='${attributeMapId.toLowerCase()}'::uuid AND kept_row.root_id=root.root_id` : "";
     const result = await client.query<MentionsSummary & { item: SignalWorkspaceMentionV1 | null; focus_only: boolean | null }>(`${population},
       summary AS MATERIALIZED (
       SELECT count(*) FILTER(WHERE root.metrics)::int metric_denominator,
@@ -2481,7 +2482,7 @@ export async function loadMassLabelingLexiconSuggestionsV1(args: Omit<Args, "inc
         JOIN mentions mention ON mention.workspace_id=$1::uuid AND mention.id=root.root_id
         JOIN signal_mass_labeling_category_matches lexical ON lexical.workspace_id=$1::uuid
           AND lexical.policy_revision=$7 AND lexical.root_id=root.root_id AND NOT lexical.matched
-        JOIN signal_mass_labeling_results prior ON prior.map_id=$2::uuid AND prior.root_id=root.root_id
+        JOIN signal_map_results_v1 prior ON prior.map_id=$2::uuid AND prior.root_id=root.root_id
         LEFT JOIN signal_mass_labeling_r13_results review ON review.workspace_id=$1::uuid
           AND review.map_id=$2::uuid AND review.root_id=root.root_id
         WHERE root.metrics AND root.evidence AND root.conversation_segment='conversation'
@@ -2535,7 +2536,7 @@ export async function exportDirections(client:PoolClient,args:Args,map:string){
   const rule=signalConsumerAnswerSqlV1(ctx,"eligible");
   const sql=consumerRows(rule,"$3");
   const result=await client.query<{root_id:string;direction:string}>(`WITH period_roots AS (
-      SELECT root_id,true metrics,conversation_segment FROM signal_mass_labeling_root_segments WHERE workspace_id=$1 AND map_id=$2
+      SELECT root_id,true metrics,conversation_segment FROM signal_map_segments_v1 WHERE workspace_id=$1 AND map_id=$2
     ), answers AS (${sql})
     SELECT root_id, CASE WHEN (answer->'probabilities'->>(answer->>'choice'))::double precision${rule.over}
       THEN answer->>'choice' ELSE 'intermediate' END direction FROM answers

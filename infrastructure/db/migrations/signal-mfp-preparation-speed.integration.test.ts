@@ -20,6 +20,7 @@ test("P4 | first dispatch, snapshot and chunking",{
       CREATE TEMP TABLE signal_corpus_preparation_input_state(LIKE public.signal_corpus_preparation_input_state INCLUDING ALL);
       CREATE TEMP TABLE signal_corpus_preparation_runs(LIKE public.signal_corpus_preparation_runs INCLUDING ALL);
       CREATE TEMP TABLE signal_corpus_preparation_items(LIKE public.signal_corpus_preparation_items INCLUDING ALL);
+      CREATE TEMP VIEW signal_corpus_manifest_v1 AS SELECT * FROM signal_corpus_preparation_items;
       CREATE TEMP TABLE signal_corpus_text_assets(LIKE public.signal_corpus_text_assets INCLUDING ALL);
       CREATE TEMP TABLE import_batches(id uuid,workspace_id uuid,created_at timestamptz,status text,imported_by_user_id uuid,
         processing_started_at timestamptz,updated_at timestamptz,completed_at timestamptz);
