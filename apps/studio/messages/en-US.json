@@ -581,6 +581,7 @@
     "infraestructura": "A service did not respond. Check the saved changes.",
     "sugerencia": "The assistant left suggestions for your edits. Ask for them in the conversation.",
     "revision_alta": "Review the outstanding high-priority findings.",
+    "revision_agotada": "Review ended with open findings. Check them before publishing.",
     "revision_no_disponible": "Independent review unavailable. Check the study manually.",
     "title": "Study composition",
     "late": "This study may take more than three hours.",

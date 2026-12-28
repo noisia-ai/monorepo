@@ -103,3 +103,22 @@ test("17 · print without a poster cannot request any remote images",()=>{
     assert.doesNotMatch(render(block,"print"),/mark\.png/);
   }
 });
+
+test("B6d chapter_dashboard shows estudio.motivos with low direction counts and a share column",async()=>{
+  const {dim,num}=await import("../study-data/project");
+  const ref="q_000000000002";
+  const motives=syntheticRefs[ref];
+  const doc=structuredClone(syntheticDocument);
+  doc.page.slides[1]!.blocks=[{id:"b1",area:"main",component:"chapter_dashboard",data:{motivos:ref}}];
+  const data={...motives,columns:[dim("motivo"),dim("original"),dim("definicion"),dim("capa"),dim("permiso"),
+    num("mentions"),num("cuota","percent"),num("up"),num("down"),num("tension"),num("saldo","count")],
+    rows:motives.rows.map(row=>({...row,original:row.motivo!,definicion:row.motivo!,capa:row.motivo!,permiso:row.motivo!,
+      cuota:0.1,tension:9}))};
+  const block=resolveDocument(doc,{...syntheticRefs,[ref]:data},options).page.slides[1]!.blocks[0]!;
+  assert.equal(block.tables.motivos?.rows.length,7);
+  for(const mode of ["print","read"] as const){
+    const html=render(block,mode);
+    assert.doesNotMatch(html,/No data|Nothing to show|Sin datos|No information/i);
+    assert.match(html,/data-study-chart="bar"/);
+  }
+});

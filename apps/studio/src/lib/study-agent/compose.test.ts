@@ -30,7 +30,7 @@ function setup() {
       },
       async save(v) {
         if (docs.length !== v.base) throw Error("revision_cambio");
-        const row = { id: v.key, revision: docs.length + 1, document: v.document };
+        const row = { id: v.key, revision: docs.length + 1, document: v.document, pending:v.pending };
         docs.push(row);
         keys.set(v.key, row);
         return row;
@@ -414,4 +414,83 @@ test("automatic stories save a short verified voice in the opening and its match
     assert.deepEqual(saved.story_list!.items[i]!.scenes,story.scenes.map(({type,from_slide})=>({type,from_slide})));
   }
   assert.ok(!inspect(saved,src,true).findings.some(f=>f.grupo==="historias"));
+});
+
+test("B6d a rejected shared quote or story leaves the whole dependency group intact",async()=>{
+  for(const shared of ["quote","story"]){
+    const {docs,env}=setup();
+    const doc=structuredClone(d);
+    if(shared==="quote"){
+      delete doc.stories;
+      delete doc.story_list;
+      doc.page.slides[7]!.blocks=structuredClone(doc.page.slides[4]!.blocks);
+    }
+    const ids=shared==="quote"?["s05","s08"]:[...new Set(doc.stories!.stories[0]!.scenes.map(scene=>scene.from_slide))].slice(0,2);
+    assert.equal(ids.length,2);
+    docs.push({id:"before",revision:1,document:doc});
+    const cambios=ids.map((lamina,i)=>({lamina,op:"reemplazar",valor:{...doc.page.slides.find(slide=>slide.id===lamina),title:i?"Mal — texto":"La percepción mejora"}}));
+    const result=await compose({...env,reviewSlides:ids},"pagina.guardar",{base_revision:1,cambios},"shared");
+    assert.equal(docs.length,1);
+    assert.match(JSON.stringify(result.data),/depend|junt/i);
+  }
+});
+test("B6d review gives a field limit in the edition language",async()=>{
+  const {docs,env}=setup();
+  const doc=structuredClone(d);
+  doc.edition.language="en-US";
+  docs.push({id:"before",revision:1,document:doc});
+  const valor={...doc.page.slides[1],blocks:[{component:"method",id:"b1",area:"main",data:{},text:{body_4:"x".repeat(212)}}]};
+  const result=await compose({...env,reviewSlides:["s02"]},"pagina.guardar",{base_revision:1,cambios:[{op:"reemplazar",lamina:"s02",valor}]},"limit");
+  assert.match(JSON.stringify(result.data),/body_4: 212 of 120 characters/);
+});
+test("B6d an unchanged chart with a small base does not block a correction",async()=>{
+  const {docs,env}=setup();
+  const doc=structuredClone(d);
+  delete doc.stories;
+  delete doc.story_list;
+  const chart=doc.page.slides[2]!.blocks[0]!;
+  assert.ok("chart" in chart && "ref" in chart.chart.data);
+  const data=structuredClone(refs);
+  const source=data[chart.chart.data.ref as keyof typeof data];
+  assert.ok("rows" in source);
+  source.columns.push({name:"cuota",role:"measure",type:"ratio",unit:"percent",format:"pct"});
+  source.rows[0]!.mentions=15;
+  source.rows.forEach(r=>r.cuota=0.1);
+  env.sources=async()=>({refs:data,theme:syntheticResolvedPage.theme,rules:[],approvals:{plan:true,tres_frases:true}});
+  docs.push({id:"base",revision:1,document:doc});
+  assert.ok(inspect(doc,await env.sources(doc)).findings.some(f=>f.id==="tipo_cuenta" && f.detalle==="base_chica"));
+  const cambios=[{lamina:"s03",op:"reemplazar",valor:doc.page.slides[2]},
+    {lamina:"s02",op:"reemplazar",valor:{...doc.page.slides[1],title:"Conversación observada"}}];
+  const result=await compose({...env,reviewSlides:["s02","s03"]},"pagina.guardar",{base_revision:1,cambios},"prior");
+  assert.equal(docs.length,2,JSON.stringify(result.data));
+});
+test("B6d empty and small-base charts give a usable repair in both edition languages",async()=>{
+  const {feedback}=await import("./review-batch");
+  for(const [cause,es,en] of [
+    ["base_chica",/30 menciones.*mentions/,/30 mentions.*mentions/],
+    ["empty",/filas visibles.*conversation_total/,/visible rows.*conversation_total/],
+  ] as const){
+    const finding={lamina:"s03",bloque:"b1",grupo:"grafica",id:"tipo_cuenta",severidad:"bloquea",detalle:cause,arreglo:"Try table"} as const;
+    assert.match(feedback(finding,true),es);
+    assert.match(feedback(finding,false),en);
+  }
+});
+test("B6d one unknown dataset cannot discard an independent correction or bypass authorization",async()=>{
+  for(const revoked of [false,true]){
+    const {docs,env}=setup(),doc=structuredClone(d);
+    delete doc.stories;
+    delete doc.story_list;
+    docs.push({id:"base",revision:1,document:doc});
+    let checked=false;
+    env.sources=async candidate=>{
+      if(JSON.stringify(candidate).includes("q_ffffffffffff") || checked && revoked){
+        checked=true;throw Error("acceso_denegado");
+      }
+      return {refs,theme:syntheticResolvedPage.theme,rules:[],approvals:{plan:true,tres_frases:true}};
+    };
+    const broken={...doc.page.slides[1],blocks:[{id:"b1",area:"main",component:"conversation_total",data:{total:"q_ffffffffffff.mentions"}}]};
+    const cambios=[{lamina:"s02",op:"reemplazar",valor:broken},{lamina:"s01",op:"reemplazar",valor:{...doc.page.slides[0],title:"La conversación de la marca"}}];
+    const result=await compose({...env,reviewSlides:["s01","s02"]},"pagina.guardar",{base_revision:1,cambios},"unknown");
+    assert.equal(docs.length,revoked?1:2,JSON.stringify(result.data));
+  }
 });

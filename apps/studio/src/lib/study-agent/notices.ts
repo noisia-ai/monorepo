@@ -119,7 +119,7 @@ export function currentPending(
     note.startsWith("falta_") ? unresolved(note.slice(6)) : true;
   return boundedNotes([
     ...[...latest].flatMap(([name,unit]) => (unit.pending ?? []).filter(note => durable.has(note) ||
-      (name==="revision" && head?.revision===last?.revision && visible(name,note)) ||
+      (name==="revision" && (unit.pending?.includes("revision_agotada") || head?.revision===last?.revision) && visible(name,note)) ||
       (name==="revision" && note==="revision_no_disponible") ||
       ((note === "unidad_incompleta" || note.startsWith("falta_")) && visible(name,note)))),
     ...(head?.pending ?? []),
