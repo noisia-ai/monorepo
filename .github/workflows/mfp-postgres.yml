@@ -20,7 +20,7 @@ jobs:
       matrix:
         # The PostgreSQL checks run on their own so the remaining suite stays under the job limit.
         suite: [labeling, engine, remaining, incremental, extension, delivery, checks]
-    timeout-minutes: 30
+    timeout-minutes: 45
     runs-on: ubuntu-latest
     services:
       postgres:
