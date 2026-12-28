@@ -372,3 +372,5 @@
 0410_acquisition_discard_privileges.sql
 0411_corpus_append_checkpoints.sql
 0412_signal_root_changes.sql
+0419_signal_map_attribute_lookup.sql
+0420_signal_map_attribute_sources.sql

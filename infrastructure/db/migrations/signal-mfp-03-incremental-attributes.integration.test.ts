@@ -106,6 +106,25 @@ test("A15 | only changed roots are resolved again, including country and focus c
       await refresh();
       const visible=await q("SELECT map_id,country FROM signal_map_attributes_v1 WHERE root_id=$1 ORDER BY map_id",[root]);
       assert.deepEqual(visible.rows,[{map_id,country:"DE"},{map_id:child,country:"ES"}]);
+      // Joining a few mentions must seek them, both new ones and inherited ones.
+      // Rows read is stable across machines; the elapsed time is not.
+      await q("ANALYZE pg_temp.signal_mass_labeling_root_attributes");
+      await q("SET LOCAL enable_hashjoin=off");
+      await q("SET LOCAL enable_mergejoin=off");
+      for(const target of [map_id,child]){
+        const result=(await q(`EXPLAIN (ANALYZE,FORMAT JSON) SELECT count(kept.root_id) FROM (
+            SELECT root_id FROM signal_mass_labeling_items WHERE map_id='${target}' AND (ordinal<=3 OR ordinal BETWEEN 101 AND 105)) item
+          LEFT JOIN signal_map_attributes_v1 kept ON kept.map_id='${target}' AND kept.root_id=item.root_id`)).rows[0];
+        let read=0;
+        const visit=(node:Record<string,any>)=>{
+          if(node["Relation Name"]==="signal_mass_labeling_root_attributes")
+            read+=(node["Actual Rows"]+(node["Rows Removed by Filter"]??0))*node["Actual Loops"];
+          for(const next of node.Plans??[])visit(next);
+        };
+        visit(result["QUERY PLAN"][0].Plan);
+        console.log("A15 attribute lookup",JSON.stringify({n,inherited:target===child,read}));
+        assert.ok(read>0&&read<=100,`an attribute lookup read ${read} rows for eight mentions`);
+      }
       await q("ROLLBACK");
     }
     assert.deepEqual({scanned,extended},{scanned:[100,100],extended:[100,100]});
