@@ -147,8 +147,8 @@ test("brand research only accepts the reference for the exact preview and never 
   const source = readFileSync(new URL("../../app/api/brands/intake-suggestions/route.ts", import.meta.url), "utf8");
   const handlers: Record<string, unknown> = {};
   let actor = "actor";
-  const bindings = { brandResearchInputSchema, estimateBrandResearch, runBrandResearch, openLimit, sealLimit,
-    getAuthenticatedAppUser: async () => actor ? { appUser: { id: actor } } : null, unauthorized: () => new Response(null, { status: 401 }),
+  const bindings = { ...await import("./client-reader"), brandResearchInputSchema, estimateBrandResearch, runBrandResearch, openLimit, sealLimit,
+    getAuthenticatedAppUser: async () => actor ? { appUser: { id: actor, userType: "noisia_internal", primaryRole: "analyst" } } : null, unauthorized: () => new Response(null, { status: 401 }),
     canCreateBrandOrTheme: () => true, clientBrandCreationDecisionV1: () => ({ allowed: false }), brandResearchDeps: () => deps };
   new Function("require", "exports", ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }

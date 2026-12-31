@@ -1,4 +1,5 @@
 import { briefTeamRole } from "@noisia/db/brief-access";
+import { teamReader } from "../data-os/client-reader";
 import { forbidden, unauthorized } from "@/lib/api/responses";
 import { getAuthenticatedAppUser } from "@/lib/auth/session";
 import { type BriefAnswers } from "./brief";
@@ -7,7 +8,7 @@ import type { loadBrandEngagementV1 } from "@noisia/db";
 
 export { publicFields };
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu;
-export async function briefActor(params: Promise<{ id: string; engagementId?: string }>) {
+export async function briefActor(params: Promise<{ id: string; engagementId?: string }>, request: Request) {
   const user = (await getAuthenticatedAppUser())?.appUser;
   if (!user) return { response: unauthorized("/brands") } as const;
   const team = user.userType === "noisia_internal" && briefTeamRole(user.primaryRole);
@@ -18,7 +19,7 @@ export async function briefActor(params: Promise<{ id: string; engagementId?: st
     return { response: Response.json({ error: "not_found" }, { status: 404 }) } as const;
   return {
     actor: { brand_id: id.toLowerCase(), actor_user_id: user.id, chat: true },
-    team,
+    team: team && teamReader(request, user),
     engagementId: engagementId?.toLowerCase(),
   } as const;
 }

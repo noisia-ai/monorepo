@@ -1,3 +1,4 @@
+import { clientFields, teamReader } from "@/lib/data-os/client-reader";
 import { openLimit, sealLimit } from "@/lib/api/operation-quote";
 import { BrandIntakeAgentError } from "@noisia/db";
 
@@ -38,8 +39,8 @@ export async function POST(request: Request) {
   try {
     if (new URL(request.url).searchParams.get("estimate") === "1") {
       const { allowed, cap_micro_usd, max_web_searches, model } = await estimateBrandResearch(scope, brandResearchDeps(LIMITS.model));
-      return Response.json({ estimate: { allowed, max_web_searches, model,
-        reference: allowed ? sealLimit(binding, cap_micro_usd) : null } }, { headers: NO_STORE });
+      return Response.json(clientFields("POST brands/intake-suggestions", { estimate: { allowed, max_web_searches, model,
+        reference: allowed ? sealLimit(binding, cap_micro_usd) : null } }, teamReader(request, session.appUser)), { headers: NO_STORE });
     }
     const idempotency_key = request.headers.get("Idempotency-Key")?.trim() ?? "";
     if (idempotency_key.length < 8 || idempotency_key.length > 200) return Response.json({ error: "idempotency_key_required" }, { status: 400 });
@@ -49,7 +50,7 @@ export async function POST(request: Request) {
     const result = await runBrandResearch({
       ...scope, actor_user_id: session.appUser.id, idempotency_key, accepted_cap_micro_usd: limit
     }, brandResearchDeps(LIMITS.model));
-    return Response.json({
+    return Response.json(clientFields("POST brands/intake-suggestions", {
       status: "draft",
       provider: "anthropic",
       model: LIMITS.model,
@@ -58,7 +59,7 @@ export async function POST(request: Request) {
         web_searches: result.web_searches, replayed: result.replayed
       },
       suggestions: result.suggestions
-    }, { headers: NO_STORE });
+    }, teamReader(request, session.appUser)), { headers: NO_STORE });
   } catch (error) {
     if (error instanceof BrandResearchError || error instanceof BrandIntakeAgentError) {
       return Response.json({ error: error.code }, { status: error.status, headers: NO_STORE });

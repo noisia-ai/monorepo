@@ -10,18 +10,18 @@ export const dynamic = "force-dynamic";
 
 type Context = { params: Promise<{ id: string; engagementId: string }> };
 
-export async function GET(_request: Request, context: Context) {
-  const access = await briefActor(context.params);
+export async function GET(request: Request, context: Context) {
+  const access = await briefActor(context.params, request);
   if ("response" in access) return access.response;
   return engagementResponse(async() => {
     const value=await loadBrandEngagementV1({ database: pool, ...access.actor, engagement_id: access.engagementId! });
     return access.team?value:clientDocument(value);
-  });
+  }, 200, access.team ? undefined : "GET brands/[id]/engagements/[engagementId]");
 }
 
 /** Saves the brief as a new revision. The body names the revision that was edited and the name the engagement had then. */
 export async function PUT(request: Request, context: Context) {
-  const access = await briefActor(context.params);
+  const access = await briefActor(context.params, request);
   if ("response" in access) return access.response;
   const body = await jsonBody(request);
   if (!Number.isInteger(body.expected_revision) || typeof body.expected_title !== "string") {
@@ -45,5 +45,5 @@ export async function PUT(request: Request, context: Context) {
     expected_title: body.expected_title,
     template_key: template.key, template_version: template.version,publicFields:publicFields(template.key),
     answers: body.answers ?? {}, field_sources: access.team ? body.field_sources : accepted, note: body.note, title: body.title, provenance: "human"
-  }));
+  }), 200, access.team ? undefined : "PUT brands/[id]/engagements/[engagementId]");
 }

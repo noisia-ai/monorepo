@@ -1,3 +1,4 @@
+import { clientFields, teamReader } from "@/lib/data-os/client-reader";
 import { and, eq, isNull } from "drizzle-orm";
 import { brandKnowledgeSources, signalWorkspaces } from "@noisia/db";
 
@@ -107,7 +108,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       fallbackIdempotencyKey: `${idempotencyKey}:prepare`,
       reconciliationIdempotencyKey: `${idempotencyKey}:brand-os`
     });
-    return Response.json({ data: mutation.row, replayed: mutation.replayed, brand_context_preparation: preparation });
+    return Response.json(clientFields("PATCH brands/[id]/knowledge/[sourceId]", { data: mutation.row, replayed: mutation.replayed, brand_context_preparation: preparation }, teamReader(request, session.appUser)), { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     if (error instanceof ClientBrandContextAuthorityChanged) return knowledgeSourceNotFound();
     if (error instanceof KnowledgeSourceNotFound) return knowledgeSourceNotFound();
@@ -183,7 +184,7 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
       fallbackIdempotencyKey: `${idempotencyKey}:prepare`,
       reconciliationIdempotencyKey: `${idempotencyKey}:brand-os`
     });
-    return Response.json({ data: mutation.row, replayed: mutation.replayed, brand_context_preparation: preparation });
+    return Response.json(clientFields("DELETE brands/[id]/knowledge/[sourceId]", { data: mutation.row, replayed: mutation.replayed, brand_context_preparation: preparation }, teamReader(request, session.appUser)), { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     if (error instanceof ClientBrandContextAuthorityChanged) return knowledgeSourceNotFound();
     if (error instanceof KnowledgeSourceNotFound) return knowledgeSourceNotFound();

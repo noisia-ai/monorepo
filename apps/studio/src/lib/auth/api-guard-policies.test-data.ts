@@ -322,3 +322,14 @@ export const apiGuardPolicies = {
     "GET auth/setup",
   ],
 } as const;
+
+// Scoped handlers with explicit client denial tests in signal-client-routes.test.ts.
+export const denied = [
+  "GET labeling", "POST labeling", "GET labeling/settings/suggestions", "POST labeling/settings/suggestions",
+  "GET listening/cycle", "POST listening/cycle", "PUT listening", "POST listening",
+  "GET memberships", "POST memberships", "GET memberships/configuration", "PATCH memberships/configuration",
+  "GET memberships/preview", "POST memberships/preview", "POST monitoring/monthly-insights",
+  "GET monitoring/monthly-insights/quote", "POST releases", "POST studies", "POST studies/[studyId]",
+  "POST studies/[studyId]/promotions", "GET study-stance", "PUT study-stance",
+  "GET topics-narratives/consumers/evidence", "GET topics/incremental-candidates"
+];

@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 /** A person marks the revision on screen as good. */
 export async function POST(request: Request, context: { params: Promise<{ id: string; engagementId: string }> }) {
-  const access = await briefActor(context.params);
+  const access = await briefActor(context.params, request);
   if ("response" in access) return access.response;
   const body = await jsonBody(request);
   if (!Number.isInteger(body.revision)) return Response.json({ error: "engagement_revision_required" }, { status: 422 });
@@ -22,5 +22,5 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         proposeSources: proposal => proposeApprovedSources(proposal) });
     });
     return approved;
-  });
+  }, 200, access.team ? undefined : "POST brands/[id]/engagements/[engagementId]/approve");
 }

@@ -9,19 +9,29 @@ export function fields(names: string, nested: Record<string, ReaderShape> = {}):
   return { kind: "record", properties };
 }
 
-export function pickReaderFields(shape: ReaderShape, input: unknown): unknown {
+function omitted(path?: string) {
+  if (path && (process.env.NODE_ENV === "development" || process.env.NODE_ENV === "test")) {
+    console.warn("Omitted client field", path);
+  }
+  return undefined;
+}
+
+export function pickReaderFields(shape: ReaderShape, input: unknown, path?: string): unknown {
   if (input == null) return input;
   if (shape === leaf) {
     if (input instanceof Date) return input.toISOString();
-    return ["number", "string", "boolean"].includes(typeof input) ? input : undefined;
+    return ["number", "string", "boolean"].includes(typeof input) ? input : omitted(path);
   }
   if (shape.kind === "list") return Array.isArray(input)
-    ? input.map(row => pickReaderFields(shape.item, row)).filter(row => row !== undefined) : undefined;
-  if (typeof input !== "object" || Array.isArray(input)) return undefined;
+    ? input.map(row => pickReaderFields(shape.item, row, path && path + "[]")).filter(row => row !== undefined) : omitted(path);
+  if (typeof input !== "object" || Array.isArray(input)) return omitted(path);
+  if (path && (process.env.NODE_ENV === "development" || process.env.NODE_ENV === "test")) {
+    for (const key of Object.keys(input)) if (!shape.properties.has(key)) omitted(path + "." + key);
+  }
   const output: Record<string, unknown> = {};
   for (const [key, child] of shape.properties) {
     if (!Object.hasOwn(input, key)) continue;
-    const value = pickReaderFields(child, (input as Record<string, unknown>)[key]);
+    const value = pickReaderFields(child, (input as Record<string, unknown>)[key], path && path + "." + key);
     if (value !== undefined) output[key] = value;
   }
   return output;

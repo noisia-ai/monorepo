@@ -1,3 +1,4 @@
+import { clientFields, teamReader } from "@/lib/data-os/client-reader";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { brandKnowledgeSources } from "@noisia/db";
 
@@ -39,7 +40,7 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
     .where(and(eq(brandKnowledgeSources.brandId, brand.id), isNull(brandKnowledgeSources.studyCorpusId)))
     .orderBy(desc(brandKnowledgeSources.createdAt));
 
-  return Response.json({ data: rows });
+  return Response.json(clientFields("GET brands/[id]/knowledge", { data: rows }, teamReader(_request, session.appUser)), { headers: { "Cache-Control": "private, no-store" } });
 }
 
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
@@ -136,7 +137,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     })
     : null;
 
-  return Response.json({ data: row, replayed: !inserted, brand_context_preparation: preparation }, { status: 201 });
+  return Response.json(clientFields("POST brands/[id]/knowledge", { data: row, replayed: !inserted, brand_context_preparation: preparation }, teamReader(request, session.appUser)), { status: 201 });
 }
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;

@@ -1,3 +1,4 @@
+import { clientFields, teamReader } from "@/lib/data-os/client-reader";
 import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import {
   brandKnowledgeSources, brandSeeds, brands, competitors as competitorRelations, organizations, pgClientOnDrizzleV1, signalRefreshPolicies,
@@ -251,7 +252,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     });
 
     await reconcileMemory(mutation.row.status==="active"?current.id:undefined);
-    return Response.json({ data: mutation.row, replayed: mutation.replayed, brand_context_preparation: preparation });
+    return Response.json(clientFields("PATCH brands/[id]", { data: mutation.row, replayed: mutation.replayed, brand_context_preparation: preparation }, teamReader(request, session.appUser)), { headers: { "Cache-Control": "private, no-store" } });
   } catch (err) {
     if (err instanceof ClientBrandContextAuthorityChanged) {
       return Response.json({ error: "not_found", message: "Brand not found or not accessible." }, { status: 404 });

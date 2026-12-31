@@ -1,6 +1,8 @@
 import { BrandCallTranscriptError, BrandClientAccessError, BrandEngagementError, BrandIntakeAgentError, SignalLabelingError } from "@noisia/db";
 
 import { AnthropicCallError, anthropicErrorStatus } from "@/lib/anthropic/messages";
+import { clientFields } from "../data-os/client-reader";
+import type { ClientContract } from "../data-os/client-contracts";
 import { forbidden, unauthorized } from "@/lib/api/responses";
 import { getAuthenticatedAppUser } from "@/lib/auth/session";
 import { BrandOsProposalError } from "@/lib/engagements/brand-os-proposal-service";
@@ -73,10 +75,11 @@ export async function engagementValue<T>(work: () => Promise<T>) {
 }
 
 /** The same, answered as JSON. */
-export async function engagementResponse<T>(work: () => Promise<T>, status = 200) {
+export async function engagementResponse<T>(work: () => Promise<T>, status = 200, contract?: ClientContract) {
   const result = await engagementValue(work);
   if ("response" in result) return result.response;
-  return Response.json({ data: result.value }, { status, headers: { "Cache-Control": "private, no-store" } });
+  const payload = { data: result.value };
+  return Response.json(contract ? clientFields(contract, payload) : payload, { status, headers: { "Cache-Control": "private, no-store" } });
 }
 
 export async function jsonBody(request: Request): Promise<Record<string, unknown>> {

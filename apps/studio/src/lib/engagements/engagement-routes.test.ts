@@ -22,7 +22,7 @@ test("every engagement route identifies an authorized actor before it touches th
     assert.ok(handlers.length > 0, file);
     for (const handler of handlers) {
       const scoped=!file.includes("brand-os-proposal")&&!file.includes("/archive/");
-      const guard = handler.indexOf(scoped?"await briefActor(context.params)":"await engagementActor(context.params)");
+      const guard = handler.indexOf(scoped?"await briefActor(context.params, request)":"await engagementActor(context.params)");
       const refusal = handler.indexOf('if ("response" in access) return access.response;');
       // Either the database directly, or the agent, which brings the database and the provider with it.
       const reach = [handler.indexOf("database: pool"), handler.indexOf("briefChat(pool"), handler.indexOf("runBriefChat(pool"), handler.indexOf("brandOsProposalDeps(")].filter((index) => index >= 0);
